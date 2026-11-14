@@ -72,26 +72,21 @@ fun Context.sendFile(file: File) {
 
 fun Context.sessionToken(): String? = this.attribute<String>("session")
 
-fun Context.getOrCreateSessionToken(): String {
-    val attributeId = this.attribute<String>("session")
-    if (attributeId != null) {
-        return attributeId
-    }
-
-    val random = Random(System.nanoTime())
-    val id = List(AccessManager.SESSION_TOKEN_LENGTH) { AccessManager.SESSION_TOKEN_CHAR_POOL.random(random) }.joinToString("")
-
-    this.attribute("session", id)
-
-    return id
-
-}
+/** Cryptographically secure source of randomness for session tokens. */
+private val SESSION_TOKEN_RANDOM = java.security.SecureRandom()
 
 /**
- * Returns the [UserId] for the current [Context].
- *
- * @return [UserId]
+ * Creates a new, unpredictable session token for this [Context]. A token presented by the client is never
+ * adopted (session fixation); the session that belonged to it is terminated.
  */
+fun Context.createSessionToken(): String {
+    this.attribute<String>("session")?.let { AccessManager.deregisterUserSession(it) }
+    val pool = AccessManager.SESSION_TOKEN_CHAR_POOL
+    val id = String(CharArray(AccessManager.SESSION_TOKEN_LENGTH) { pool[SESSION_TOKEN_RANDOM.nextInt(pool.size)] })
+    this.attribute("session", id)
+    return id
+}
+
 fun Context.userId(): UserId = AccessManager.userIdForSession(this.sessionToken())
     ?: throw ErrorStatusException(401, "No user registered for session ${this.sessionToken()}.", this)
 

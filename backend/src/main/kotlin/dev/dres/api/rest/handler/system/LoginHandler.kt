@@ -11,7 +11,7 @@ import dev.dres.data.model.admin.Password
 import dev.dres.mgmt.admin.UserManager
 import dev.dres.run.audit.AuditLogSource
 import dev.dres.run.audit.AuditLogger
-import dev.dres.utilities.extensions.getOrCreateSessionToken
+import dev.dres.utilities.extensions.createSessionToken
 import io.javalin.http.BadRequestResponse
 import io.javalin.http.Context
 import io.javalin.openapi.*
@@ -63,7 +63,7 @@ class LoginHandler() : RestHandler, PostRestHandler<ApiUser> {
             ctx
         )
 
-        val sessionToken = ctx.getOrCreateSessionToken()
+        val sessionToken = ctx.createSessionToken()
 
         AccessManager.registerUserForSession(sessionToken, user)
         AuditLogger.login(loginRequest.username, AuditLogSource.REST, sessionToken)
