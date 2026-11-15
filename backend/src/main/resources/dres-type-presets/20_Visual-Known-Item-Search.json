@@ -1,0 +1,20 @@
+{
+ "name": "Visual Known Item Search",
+ "duration": 300,
+ "targetOption": "SINGLE_MEDIA_SEGMENT",
+ "hintOptions": [
+  "VIDEO_ITEM_SEGMENT"
+ ],
+ "submissionOptions": [
+  "NO_DUPLICATES",
+  "LIMIT_CORRECT_PER_TEAM",
+  "LIMIT_TOTAL_PER_MEMBER",
+  "TEMPORAL_SUBMISSION"
+ ],
+ "taskOptions": [],
+ "scoreOption": "KIS",
+ "configuration": {
+  "LIMIT_CORRECT_PER_TEAM.limit": "1",
+  "LIMIT_TOTAL_PER_MEMBER.limit": "10"
+ }
+}
