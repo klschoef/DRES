@@ -9,6 +9,7 @@ import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
 import dev.dres.data.model.run.RunActionContext
 import dev.dres.data.model.run.RunActionContext.Companion.runActionContext
+import dev.dres.run.ViewerRegistry
 import dev.dres.run.InteractiveRunManager
 import dev.dres.run.RunManagerStatus
 import io.javalin.http.Context
@@ -32,7 +33,8 @@ class GetEvaluationStateHandler : AbstractEvaluationViewerHandler(), GetRestHand
             OpenApiResponse("200", [OpenApiContent(ApiEvaluationState::class)]),
             OpenApiResponse("401", [OpenApiContent(ErrorStatus::class)]),
             OpenApiResponse("403", [OpenApiContent(ErrorStatus::class)]),
-            OpenApiResponse("404", [OpenApiContent(ErrorStatus::class)])
+            OpenApiResponse("404", [OpenApiContent(ErrorStatus::class)]),
+            OpenApiResponse("409", [OpenApiContent(ErrorStatus::class)], description = "The viewer has been replaced by a viewer the same user opened later.")
         ],
         methods = [HttpMethod.GET]
     )
@@ -45,6 +47,14 @@ class GetEvaluationStateHandler : AbstractEvaluationViewerHandler(), GetRestHand
             throw ErrorStatusException(403, "Access Denied", ctx)
         }
         val rac = ctx.runActionContext()
+
+        /* A participant may only have a single viewer open; the viewer that was opened last replaces the others. */
+        if (ctx.isParticipant()) {
+            val viewerId = ctx.header(ViewerRegistry.HEADER)
+            if (!viewerId.isNullOrBlank() && !ViewerRegistry.claim(manager.id, rac.userId, viewerId)) {
+                throw ErrorStatusException(409, "This viewer has been replaced by a viewer that was opened later.", ctx)
+            }
+        }
         return ApiEvaluationState(manager, rac)
     }
 }

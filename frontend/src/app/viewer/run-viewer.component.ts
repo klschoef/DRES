@@ -1,13 +1,13 @@
 import {AfterViewInit, Component, Inject, OnDestroy, OnInit, ViewContainerRef, DOCUMENT} from '@angular/core';
 import { ActivatedRoute, ActivationEnd, Params, Router } from "@angular/router";
-import {interval, merge, mergeMap, Observable, of, zip} from 'rxjs';
+import {BehaviorSubject, interval, merge, mergeMap, Observable, of, zip} from 'rxjs';
 import {
   catchError,
   filter,
   map,
   pairwise,
   shareReplay,
-  switchMap, tap
+  switchMap, takeWhile, tap
 } from "rxjs/operators";
 import { AppConfig } from '../app.config';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -18,6 +18,7 @@ import {Title} from '@angular/platform-browser';
 import {ApiEvaluationInfo, ApiEvaluationState, EvaluationService} from '../../../openapi';
 import {Overlay} from "@angular/cdk/overlay";
 import { ViewerPreset } from './model/run-viewer-preset';
+import { ViewerIdentity } from './viewer-identity.interceptor';
 
 @Component({
     selector: 'app-run-viewer',
@@ -58,6 +59,12 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
   bottomWidget: Observable<Widget>;
 
   noUi: Observable<boolean>;
+
+  /** True once this viewer has been replaced by a viewer the same user opened later (only one viewer per user is allowed). */
+  replaced = new BehaviorSubject<boolean>(false);
+
+  /** True once polling of the evaluation state has been given up (evaluation ended or access denied). */
+  private stopped = false;
 
   // Pre-defined layout configurations
   layoutPresets: ViewerPreset[] = [
@@ -158,20 +165,36 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
       shareReplay({ bufferSize: 1, refCount: true })
     );
 
-    this.state = interval(1000).pipe(mergeMap(() => this.evaluationId)).pipe(
-      switchMap((id) => this.runService.getApiV2EvaluationByEvaluationIdState(id)),
-      catchError((err, o) => {
-        console.log(
-          `[RunViewerComponent] There was an error while loading information in the current run state: ${err?.message}`
-        );
-        this.snackBar.open(`There was an error while loading information in the current run: ${err?.message}`, null, {
-          duration: 5000,
-        });
-        if (err.status === 404) {
-          this.router.navigate(['/evaluation/list']);
-        }
-        return of(null);
-      }),
+    /* From now on, the state polls of this tab identify it as a viewer (see ViewerIdentityInterceptor). */
+    ViewerIdentity.active = true;
+
+    this.state = interval(1000).pipe(
+      takeWhile(() => !this.replaced.value && !this.stopped),
+      mergeMap(() => this.evaluationId)
+    ).pipe(
+      switchMap((id) => this.runService.getApiV2EvaluationByEvaluationIdState(id).pipe(
+        /* Errors are handled per request: a single failed poll (e.g., a network hiccup) must not stop the viewer. */
+        catchError((err) => {
+          if (err?.status === 409) {
+            /* The user has opened another viewer; this one stops. */
+            this.replaced.next(true);
+            return of(null);
+          }
+          console.log(
+            `[RunViewerComponent] There was an error while loading information in the current run state: ${err?.message}`
+          );
+          this.snackBar.open(`There was an error while loading information in the current run: ${err?.message}`, null, {
+            duration: 5000,
+          });
+          if (err?.status === 404 || err?.status === 403) {
+            this.stopped = true;
+          }
+          if (err?.status === 404) {
+            this.router.navigate(['/evaluation/list']);
+          }
+          return of(null);
+        })
+      )),
       filter((q) => q != null),
       shareReplay({ bufferSize: 1, refCount: true })
     );
@@ -224,7 +247,15 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
    * Unregisters this RunViewerComponent on view destruction and cleans the WebSocket subscription.
    */
   ngOnDestroy(): void {
+    ViewerIdentity.active = false;
     this.titleService.setTitle('DRES');
+  }
+
+  /**
+   * Reloads the page; the reloaded viewer is a new viewer and takes over from the one that replaced this viewer.
+   */
+  public useThisViewer() {
+    this.document.defaultView.location.reload();
   }
 
   /**

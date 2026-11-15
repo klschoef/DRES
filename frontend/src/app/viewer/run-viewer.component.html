@@ -1,3 +1,12 @@
+<div class="viewer-replaced" *ngIf="replaced | async">
+  <mat-card appearance="outlined">
+    <mat-card-content>
+      <p><strong>This viewer has been stopped.</strong></p>
+      <p>You have opened the viewer in another tab or browser. Only one viewer per user is allowed.</p>
+      <button mat-raised-button color="primary" (click)="useThisViewer()">Use the viewer here instead</button>
+    </mat-card-content>
+  </mat-card>
+</div>
 <div class="grid">
   <div *ngIf="!(noUi | async)" class="header">
     <mat-card appearance="outlined">

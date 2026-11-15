@@ -7,6 +7,7 @@ import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
+import { ViewerIdentityInterceptor } from "./viewer/viewer-identity.interceptor";
 import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi } from "@angular/common/http";
 import { ServicesModule } from './services/services.module';
 import { MatMenuModule } from '@angular/material/menu';
@@ -73,6 +74,7 @@ export function initializeApp(appConfig: AppConfig) {
         { provide: APP_INITIALIZER, useFactory: initializeApp, deps: [AppConfig], multi: true },
         AccessRoleService,
         { provide: HTTP_INTERCEPTORS, useClass: DresBackendUnauthorisedHandlerService, deps: [AppConfig], multi: true },
+        { provide: HTTP_INTERCEPTORS, useClass: ViewerIdentityInterceptor, multi: true },
         provideHttpClient(withInterceptorsFromDi())
     ] })
 export class AppModule {}

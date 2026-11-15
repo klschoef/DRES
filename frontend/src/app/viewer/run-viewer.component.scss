@@ -32,3 +32,15 @@
 .right {
   margin-left: auto;
 }
+
+/* Shown on top of the viewer once it has been replaced by a viewer the same user opened later. */
+.viewer-replaced {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.75);
+  text-align: center;
+}
