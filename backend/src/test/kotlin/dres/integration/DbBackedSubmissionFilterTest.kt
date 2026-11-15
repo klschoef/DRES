@@ -230,4 +230,50 @@ class DbBackedSubmissionFilterTest : AbstractDresIntegrationTest() {
             assertTrue(filter.test(submission))
         }
     }
+
+    // ── MaximumTotalPerTeamMemberFilter ────────────────────────────────────────
+
+    @Test
+    fun `MaximumTotalPerTeamMemberFilter accepts while the user is below the limit`() {
+        val (task, team, user) = createFilterFixture()
+        repeat(9) { createSubmission(task, team, user, if (it % 2 == 0) "WRONG" else "CORRECT") }
+        val submission = clientSubmission(task, team, user)
+        store.transactional {
+            assertTrue(MaximumTotalPerTeamMemberFilter(10).test(submission))
+        }
+    }
+
+    @Test
+    fun `MaximumTotalPerTeamMemberFilter rejects when the user has reached the limit`() {
+        val (task, team, user) = createFilterFixture()
+        repeat(3) { createSubmission(task, team, user, if (it % 2 == 0) "WRONG" else "CORRECT") }
+        val submission = clientSubmission(task, team, user)
+        store.transactional {
+            assertFalse(MaximumTotalPerTeamMemberFilter(3).test(submission))
+        }
+    }
+
+    @Test
+    fun `MaximumTotalPerTeamMemberFilter does not count submissions of other team members`() {
+        val (task, team, user) = createFilterFixture()
+        val other = createTestUser("other-${UUID.randomUUID().toString().take(8)}")
+        repeat(3) { createSubmission(task, team, other, "WRONG") }
+        store.transactional {
+            val filter = MaximumTotalPerTeamMemberFilter(3)
+            assertTrue(filter.test(clientSubmission(task, team, user)))
+            assertFalse(filter.test(clientSubmission(task, team, other)))
+        }
+    }
+
+    @Test
+    fun `MaximumTotalPerTeamMemberFilter defaults to a limit of 10`() {
+        val (task, team, user) = createFilterFixture()
+        repeat(10) { createSubmission(task, team, user, "WRONG") }
+        val submission = clientSubmission(task, team, user)
+        store.transactional {
+            assertFalse(MaximumTotalPerTeamMemberFilter(emptyMap()).test(submission))
+            assertFalse(MaximumTotalPerTeamMemberFilter(mapOf(MaximumTotalPerTeamMemberFilter.PARAMETER_KEY_LIMIT to "abc")).test(submission))
+            assertTrue(MaximumTotalPerTeamMemberFilter(mapOf(MaximumTotalPerTeamMemberFilter.PARAMETER_KEY_LIMIT to "11")).test(submission))
+        }
+    }
 }

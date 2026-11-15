@@ -110,7 +110,7 @@ abstract class AbstractDresIntegrationTest {
                 DbTargetType.JUDGEMENT; DbTargetType.JUDGEMENT_WITH_VOTE; DbTargetType.TEXT
                 DbSubmissionOption.NO_DUPLICATES; DbSubmissionOption.LIMIT_CORRECT_PER_TEAM
                 DbSubmissionOption.LIMIT_WRONG_PER_TEAM; DbSubmissionOption.LIMIT_TOTAL_PER_TEAM
-                DbSubmissionOption.LIMIT_CORRECT_PER_MEMBER; DbSubmissionOption.TEMPORAL_SUBMISSION
+                DbSubmissionOption.LIMIT_CORRECT_PER_MEMBER; DbSubmissionOption.LIMIT_TOTAL_PER_MEMBER; DbSubmissionOption.TEMPORAL_SUBMISSION
                 DbSubmissionOption.TEXTUAL_SUBMISSION; DbSubmissionOption.ITEM_SUBMISSION
                 DbSubmissionOption.MINIMUM_TIME_GAP
                 DbTaskOption.HIDDEN_RESULTS; DbTaskOption.MAP_TO_SEGMENT; DbTaskOption.PROLONG_ON_SUBMISSION

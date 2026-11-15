@@ -56,6 +56,17 @@ export class CreateTaskTypeDialogComponent implements OnInit, AfterViewInit {
       return { type: v, activated: false } as ActivatedType<ApiTaskOption>;
     });
 
+  /**
+   * Submission filters that come with a parameter. The parameter is added (with its default value) when the filter
+   * is activated and removed when the filter is deactivated.
+   */
+  private static readonly FILTER_PARAMETER_DEFAULTS: { [filter: string]: [string, string] } = {
+    [ApiSubmissionOption.LIMIT_TOTAL_PER_MEMBER]: ['limit', '10'],
+  };
+
+  /** Submission filters that are activated by default for a new task type (they can be deactivated). */
+  private static readonly DEFAULT_FILTERS: ApiSubmissionOption[] = [ApiSubmissionOption.LIMIT_TOTAL_PER_MEMBER];
+
   /** The task type this dialog was opened with. */
   data: ApiTaskType;
 
@@ -96,6 +107,30 @@ export class CreateTaskTypeDialogComponent implements OnInit, AfterViewInit {
     } else if (idx > -1) {
       arr.removeAt(idx);
     }
+
+    if (name === 'filters') {
+      this.syncFilterParameter(e.source.value, e.checked);
+    }
+  }
+
+  /**
+   * Adds the default parameter of a submission filter when it is activated and removes the filter's parameters
+   * when it is deactivated.
+   */
+  private syncFilterParameter(filter: string, activated: boolean) {
+    const defaults = CreateTaskTypeDialogComponent.FILTER_PARAMETER_DEFAULTS[filter];
+    if (!defaults) {
+      return;
+    }
+    const parameters = this.form.get('parameters') as UntypedFormArray;
+    const ofFilter = parameters.controls.filter((c) => (c as UntypedFormArray).controls[0].value === filter);
+    if (activated && ofFilter.length === 0) {
+      parameters.push(
+        new UntypedFormArray([new UntypedFormControl(filter), new UntypedFormControl(defaults[0]), new UntypedFormControl(defaults[1])])
+      );
+    } else if (!activated) {
+      ofFilter.forEach((c) => parameters.removeAt(parameters.controls.indexOf(c)));
+    }
   }
 
   uploaded = (data: string | ApiTaskType) => {
@@ -115,7 +150,7 @@ export class CreateTaskTypeDialogComponent implements OnInit, AfterViewInit {
     });
 
     this.filterTypes.forEach((t) => {
-      if (this.data?.submissionOptions?.find((p) => p === t.type)) {
+      if ((this.form.get('filters') as UntypedFormArray).controls.find((c) => c.value === t.type)) {
         t.activated = true;
       }
     });
@@ -193,6 +228,15 @@ export class CreateTaskTypeDialogComponent implements OnInit, AfterViewInit {
       parameters.push(param);
     }
 
+    /* A new task type (not based on a preset) starts with the default submission filters and their parameters. */
+    const defaultFilters = this.data ? [] : CreateTaskTypeDialogComponent.DEFAULT_FILTERS;
+    defaultFilters.forEach((f) => {
+      const defaults = CreateTaskTypeDialogComponent.FILTER_PARAMETER_DEFAULTS[f];
+      if (defaults) {
+        parameters.push([f, defaults[0], defaults[1]]);
+      }
+    });
+
     /* Prepare empty FormControl. */
     this.form = new UntypedFormGroup({
       /* Name. Required */
@@ -216,7 +260,7 @@ export class CreateTaskTypeDialogComponent implements OnInit, AfterViewInit {
       scoring: new UntypedFormControl(this.data?.scoreOption, [Validators.required]),
 
       /* Submission Filters: Optional*/
-      filters: this.data?.submissionOptions ? new UntypedFormArray(this.data.submissionOptions.map((v) => new UntypedFormControl(v))) : new UntypedFormArray([]),
+      filters: new UntypedFormArray((this.data?.submissionOptions ?? defaultFilters).map((v) => new UntypedFormControl(v))),
 
       /* Options: Optional */
       options: this.data?.taskOptions ? new UntypedFormArray(this.data.taskOptions.map((v) => new UntypedFormControl(v))) : new UntypedFormArray([]),
