@@ -11,7 +11,8 @@
             <MarkerFilter marker="REST" onMatch="DENY" onMismatch="ACCEPT"/>
         </Console>
 
-        <File name="RestRequests" fileName="logs/rest.log">
+        <!-- One line per request: buffered, not flushed for each line (the last lines may be missing after a crash). -->
+        <File name="RestRequests" fileName="logs/rest.log" bufferedIO="true" immediateFlush="false">
             <PatternLayout pattern="${LOG_PATTERN}"/>
             <MarkerFilter marker="REST" onMatch="ACCEPT" onMismatch="DENY"/>
         </File>
@@ -27,6 +28,8 @@
 
         <File name="Everything" fileName="logs/42.log">
             <PatternLayout pattern="${LOG_PATTERN}"/>
+            <!-- Requests are already written to rest.log; do not write every request a second time. -->
+            <MarkerFilter marker="REST" onMatch="DENY" onMismatch="ACCEPT"/>
         </File>
     </Appenders>
 

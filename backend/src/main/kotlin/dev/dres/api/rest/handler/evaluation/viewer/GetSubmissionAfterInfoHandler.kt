@@ -65,9 +65,8 @@ class GetSubmissionAfterInfoHandler(private val store: TransientEntityStore) : A
             ) == true
         /* With hidden results, a team still sees its own submissions. */
         val ownTeams = if (blind) ownTeamIds(ctx, manager) else emptySet()
-        /* Submissions are database entities; they must be accessed within a transaction. */
-        return this.store.transactional(true) {
-            manager.currentSubmissions(rac).filter { it.timestamp >= timestamp }.map { it.toApi(blind && it.team.teamId !in ownTeams) }
+        return currentTask.getSubmissions().filter { it.timestamp >= timestamp }.map {
+            if (blind && it.teamId !in ownTeams) it.blinded() else it
         }
 
     }

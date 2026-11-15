@@ -1,6 +1,6 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { Observable, combineLatest, of } from 'rxjs';
-import { catchError, map, switchMap, filter } from 'rxjs/operators';
+import { catchError, map, switchMap, filter, sampleTime } from 'rxjs/operators';
 import { ApiEvaluationInfo, ApiEvaluationState, EvaluationScoresService } from '../../../../openapi';
 import { CommonModule } from '@angular/common';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -22,6 +22,7 @@ export class LeaderboardViewerComponent implements OnInit {
   ngOnInit(): void {
     const rawScores$ = this.state.pipe(
       filter(s => !!s && !!s.evaluationId),
+      sampleTime(2000),
       switchMap(s => this.scoreService.getApiV2ScoreEvaluationByEvaluationId(s.evaluationId).pipe(
         catchError(() => of([]))
       ))

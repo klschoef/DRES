@@ -821,6 +821,7 @@ class InteractiveSynchronousRunManager(
                         val t = this.taskForId(RunActionContext.INTERNAL, task.id)
                         if (t != null) {
                             t.scorer.invalidate()
+                            t.invalidateSubmissions()
                             this.scoreboards.forEach { it.invalidate() }
 //                            RunExecutor.broadcastWsMessage(ServerMessage(this.id, ServerMessageType.TASK_UPDATED, task.id))
                         }

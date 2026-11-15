@@ -20,6 +20,7 @@ import kotlinx.dnq.query.asSequence
 import kotlinx.dnq.query.filter
 import kotlinx.dnq.query.mapDistinct
 import kotlinx.dnq.util.findById
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * An abstract [Run] implementation that can be used by different subtypes.
@@ -176,7 +177,55 @@ abstract class AbstractTask(protected val store: TransientEntityStore, task: DbT
         this.teamGroupAggregators.values.forEach { it.aggregate(teamScores) }
     }
 
-    override fun getSubmissions(): List<ApiSubmission> = this.store.transactional(true) {
-        this.getDbSubmissions().map { it.toApi() }.toList()
+    /** Snapshot of the submissions of this task; see [getSubmissions]. */
+    private class SubmissionSnapshot(val version: Long, val created: Long, val submissions: List<ApiSubmission>)
+
+    /** Incremented whenever the submissions of this task have changed; see [invalidateSubmissions]. */
+    private val submissionVersion = AtomicLong(0L)
+
+    @Volatile
+    private var submissionSnapshot: SubmissionSnapshot? = null
+
+    private val submissionSnapshotLock = Any()
+
+    /**
+     * Signals that the submissions of this task (or their verdicts) have changed.
+     */
+    fun invalidateSubmissions() {
+        this.submissionVersion.incrementAndGet()
+    }
+
+    /**
+     * Returns the submissions of this task.
+     *
+     * The list is polled by every viewer; it is therefore only read from the database when submissions have changed
+     * (see [invalidateSubmissions]) or the snapshot is older than [SUBMISSION_SNAPSHOT_MAX_AGE_MS].
+     */
+    override fun getSubmissions(): List<ApiSubmission> {
+        this.currentSubmissionSnapshot()?.let { return it }
+        synchronized(this.submissionSnapshotLock) {
+            this.currentSubmissionSnapshot()?.let { return it }
+            /* The version is read before the database: a change during loading leads to a reload upon the next call. */
+            val version = this.submissionVersion.get()
+            val submissions = this.store.transactional(true) {
+                this.getDbSubmissions().map { it.toApi() }.toList()
+            }
+            this.submissionSnapshot = SubmissionSnapshot(version, System.currentTimeMillis(), submissions)
+            return submissions
+        }
+    }
+
+    private fun currentSubmissionSnapshot(): List<ApiSubmission>? {
+        val snapshot = this.submissionSnapshot ?: return null
+        return if (snapshot.version == this.submissionVersion.get() && System.currentTimeMillis() - snapshot.created < SUBMISSION_SNAPSHOT_MAX_AGE_MS) {
+            snapshot.submissions
+        } else {
+            null
+        }
+    }
+
+    companion object {
+        /** Maximum age of a submission snapshot; safety net in case a change was not signalled. */
+        private const val SUBMISSION_SNAPSHOT_MAX_AGE_MS = 2_000L
     }
 }

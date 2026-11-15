@@ -156,6 +156,7 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
 
     /* Observable that tracks the current score per team. */
     this.scores = this.state.pipe(
+      sampleTime(2000), //only check once every two seconds
       switchMap((st) =>
         this.scoresService.getApiV2ScoreEvaluationByEvaluationIdCurrent(st.evaluationId).pipe(
           retry(3),

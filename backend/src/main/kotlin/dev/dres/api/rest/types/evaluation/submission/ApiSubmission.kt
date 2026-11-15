@@ -29,4 +29,14 @@ data class ApiSubmission(
     }
     override fun answerSets(): Sequence<AnswerSet> = answers.asSequence()
 
+    /**
+     * Returns a copy of this [ApiSubmission] that does not reveal what was submitted (only by whom, when and the verdict).
+     * Equivalent to [dev.dres.data.model.submissions.DbSubmission.toApi] with blind = true.
+     */
+    fun blinded(): ApiSubmission = this.copy(
+        answers = this.answers.map { set ->
+            set.copy(answers = set.answers.map { it.copy(item = null, text = null, start = null, end = null) })
+        }
+    )
+
 }

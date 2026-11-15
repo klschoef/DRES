@@ -40,6 +40,7 @@ export class CompactTeamsViewerComponent implements OnInit, OnDestroy {
     );
 
     const scores$ = this.state.pipe(
+      sampleTime(2000),
       switchMap(st => this.scoresService.getApiV2ScoreEvaluationByEvaluationIdCurrent(st.evaluationId).pipe(
         retry(3),
         catchError(() => of(null))

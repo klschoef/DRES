@@ -396,9 +396,14 @@ object RestApi {
     }
 
 
+    /*
+     * Jetty serves requests with blocking threads: a response that is sent to a slow client (e.g., a task hint
+     * with an embedded video) occupies a thread until it has been transferred. The pool must therefore be considerably
+     * larger than the number of viewers, otherwise state polls and submissions queue up behind such responses.
+     */
     private val pool = QueuedThreadPool(
-        32,
-        10,
+        250,
+        16,
         60000,
         -1,
         null,

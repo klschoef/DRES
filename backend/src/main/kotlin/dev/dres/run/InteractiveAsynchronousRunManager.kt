@@ -872,6 +872,7 @@ class InteractiveAsynchronousRunManager(
                             val t = this.evaluation.tasksForTeam(teamId).find { it.taskId == task.id }
                             if (t != null) {
                                 t.scorer.invalidate()
+                                t.invalidateSubmissions()
                                 this.scoreboards.forEach { it.invalidate() }
 
                             }

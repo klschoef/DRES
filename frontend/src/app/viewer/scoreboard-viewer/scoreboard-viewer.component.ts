@@ -11,7 +11,7 @@ import {
   ApexTheme,
   ChartComponent
 } from 'ng-apexcharts';
-import { catchError, map, switchMap } from 'rxjs/operators';
+import { catchError, map, sampleTime, switchMap } from 'rxjs/operators';
 import {ApiEvaluationInfo, ApiEvaluationState, ApiScore, ApiScoreOverview, ApiTeamInfo, EvaluationScoresService} from '../../../../openapi';
 import { HttpErrorResponse } from '@angular/common/http';
 
@@ -133,6 +133,7 @@ export class ScoreboardViewerComponent implements OnInit {
   private taskGroupOverview(): Observable<ApexAxisChartSeries> {
     /* Download scores. */
     const score = this.state.pipe(
+      sampleTime(2000), //only check once every two seconds
       switchMap((s) => {
         return this.scoreService.getApiV2ScoreEvaluationByEvaluationIdCurrent(s.evaluationId).pipe(
           catchError((err: HttpErrorResponse) => {
@@ -202,6 +203,7 @@ export class ScoreboardViewerComponent implements OnInit {
   private competitionOverviewSeries(): Observable<ApexAxisChartSeries> {
     /* Fetch scores. */
     const score: Observable<Array<ApiScoreOverview>> = this.state.pipe(
+      sampleTime(2000), //only check once every two seconds
       switchMap((s) => {
         return this.scoreService.getApiV2ScoreEvaluationByEvaluationId(s.evaluationId).pipe(
           catchError((err) => {

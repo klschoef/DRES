@@ -56,13 +56,14 @@ class GetSubmissionInfoHandler(private val store: TransientEntityStore): Abstrac
         /* With hidden results, a team still sees its own submissions. */
         val ownTeams = if (blind) ownTeamIds(ctx, manager) else emptySet()
 
-        /* Obtain current task run and check status. */
-        return this.store.transactional (true) {
-            if (limit > 0) {
-                limitSubmissions(manager.currentSubmissions(rac), limit, blind, ownTeams)
-            } else {
-                manager.currentSubmissions(rac).map { it.toApi(blind && it.team.teamId !in ownTeams) }
-            }
+        /* The submissions of the task are shared by all viewers; only the blinding depends on the requesting user. */
+        val submissions = currentTask.getSubmissions()
+        return if (limit > 0) {
+            limitSubmissions(submissions, limit, blind, ownTeams)
+        } else if (blind) {
+            submissions.map { if (it.teamId !in ownTeams) it.blinded() else it }
+        } else {
+            submissions
         }
     }
 
@@ -71,16 +72,16 @@ class GetSubmissionInfoHandler(private val store: TransientEntityStore): Abstrac
      *
      * TODO: Delegate to database?
      *
-     * @param submissions The [List] of [DbSubmission]s to limit.
+     * @param submissions The [List] of [ApiSubmission]s to limit.
      * @param limit The number of items to limit to.
      * @param blind If [DbSubmission] should be anonymised.
      * @param ownTeams Teams whose submissions are never anonymised (the teams of the requesting user).
      * @return Limited [List] of [DbSubmission]
      */
-    private fun limitSubmissions(submissions: List<DbSubmission>, limit: Int, blind: Boolean = false, ownTeams: Set<String> = emptySet()): List<ApiSubmission>
-        = submissions.groupBy { it.team.id }.values.map {
+    private fun limitSubmissions(submissions: List<ApiSubmission>, limit: Int, blind: Boolean = false, ownTeams: Set<String> = emptySet()): List<ApiSubmission>
+        = submissions.groupBy { it.teamId }.values.map {
             it.sortedBy { s -> s.timestamp }.take(limit)
         }.flatMap {
-            it.map { s -> s.toApi(blind && s.team.teamId !in ownTeams) }
+            it.map { s -> if (blind && s.teamId !in ownTeams) s.blinded() else s }
         }
 }
