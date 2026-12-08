@@ -37,9 +37,14 @@ class DbTaskTemplateTarget(entity: Entity) : XdEntity(entity) {
     /** The start of a (potential) range. */
     var end by xdNullableLongProp { requireIf { this.type == DbTargetType.MEDIA_ITEM_TEMPORAL_RANGE } }
 
-    /** Returns the [TemporalRange] of this [DbTaskTemplateTarget]. */
+    /**
+     * Returns the [TemporalRange] of this [DbTaskTemplateTarget].
+     *
+     * @throws IllegalArgumentException If the stored range ends before it starts.
+     */
     val range: TemporalRange?
         get() = if (this.start != null && this.end != null) {
+            ApiTemporalRange.requireOrdered(this.start, this.end, "target of task '${this.task.name}'")
             TemporalRange(TemporalPoint.Millisecond(this.start!!), TemporalPoint.Millisecond(this.end!!))
         } else {
             null
@@ -59,7 +64,8 @@ class DbTaskTemplateTarget(entity: Entity) : XdEntity(entity) {
         DbTargetType.MEDIA_ITEM_TEMPORAL_RANGE -> ApiTarget(
             type=this.type.toApi(),
             target =  this.item?.id,
-            range= this.range?.let { ApiTemporalRange(it) },
+            /* Built from the stored values directly, so that an invalid range does not prevent export and correction. */
+            range = if (this.start != null && this.end != null) ApiTemporalRange.ofMilliseconds(this.start!!, this.end!!) else null,
             item = this.item?.toApi()
         )
         DbTargetType.TEXT -> ApiTarget(this.type.toApi(), this.text)

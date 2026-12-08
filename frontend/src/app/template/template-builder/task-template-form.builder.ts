@@ -292,6 +292,30 @@ export class TaskTemplateFormBuilder {
     };
   }
 
+  /**
+   * Validates that the segment end of the given form group does not lie before its segment start.
+   * Start and end always share the same time unit, so they can be compared without knowing the frame rate.
+   */
+  private segmentEndNotBeforeStartValidator(group: UntypedFormGroup): ValidatorFn {
+    return (control: AbstractControl): { [key: string]: any } | null => {
+      const start = group.get('segment_start')?.value;
+      const end = control.value;
+      if (start === null || start === undefined || start === '' || end === null || end === undefined || end === '') {
+        return null; /* Missing values are reported by the required validator. */
+      }
+      const unit = group.get('segment_time_unit')?.value;
+      const toNumber = (v: any): number => unit === 'TIMECODE'
+          ? (TimeUtilities.timeCodeRegex.test(`${v}`) ? TimeUtilities.timeCode2Milliseconds(`${v}`, 25) : NaN)
+          : Number.parseFloat(`${v}`);
+      const startValue = toNumber(start);
+      const endValue = toNumber(end);
+      if (Number.isNaN(startValue) || Number.isNaN(endValue)) {
+        return null; /* Malformed values are reported by the temporal point validator. */
+      }
+      return endValue < startValue ? { endBeforeStart: 'The segment end lies before the segment start.' } : null;
+    };
+  }
+
   private maxDurationValidator(): ValidatorFn {
     return (control: AbstractControl): { [key: string]: any } | null => {
       if(control.value > (this.form.get('duration').value as number)){
@@ -453,7 +477,14 @@ export class TaskTemplateFormBuilder {
       .setValidators([Validators.required, this.temporalPointValidator(formGroup.get('segment_time_unit') as UntypedFormControl)]);
     formGroup
       .get('segment_end')
-      .setValidators([Validators.required, this.temporalPointValidator(formGroup.get('segment_time_unit') as UntypedFormControl)]);
+      .setValidators([
+        Validators.required,
+        this.temporalPointValidator(formGroup.get('segment_time_unit') as UntypedFormControl),
+        this.segmentEndNotBeforeStartValidator(formGroup),
+      ]);
+    /* The end has to be checked again whenever the start or the unit changes. */
+    formGroup.get('segment_start').valueChanges.subscribe(() => formGroup.get('segment_end').updateValueAndValidity({emitEvent: false}));
+    formGroup.get('segment_time_unit').valueChanges.subscribe(() => formGroup.get('segment_end').updateValueAndValidity({emitEvent: false}));
     formGroup.get('segment_start').updateValueAndValidity();
     formGroup.get('segment_end').updateValueAndValidity();
 
@@ -649,7 +680,14 @@ export class TaskTemplateFormBuilder {
       .setValidators([Validators.required, this.temporalPointValidator(group.get('segment_time_unit') as UntypedFormControl)]);
     group
       .get('segment_end')
-      .setValidators([Validators.required, this.temporalPointValidator(group.get('segment_time_unit') as UntypedFormControl)]);
+      .setValidators([
+        Validators.required,
+        this.temporalPointValidator(group.get('segment_time_unit') as UntypedFormControl),
+        this.segmentEndNotBeforeStartValidator(group),
+      ]);
+    /* The end has to be checked again whenever the start or the unit changes. */
+    group.get('segment_start').valueChanges.subscribe(() => group.get('segment_end').updateValueAndValidity({emitEvent: false}));
+    group.get('segment_time_unit').valueChanges.subscribe(() => group.get('segment_end').updateValueAndValidity({emitEvent: false}));
     group.get('segment_start').updateValueAndValidity();
     group.get('segment_end').updateValueAndValidity();
 
@@ -754,7 +792,14 @@ export class TaskTemplateFormBuilder {
       .setValidators([Validators.required, this.temporalPointValidator(group.get('segment_time_unit') as UntypedFormControl)]);
     group
       .get('segment_end')
-      .setValidators([Validators.required, this.temporalPointValidator(group.get('segment_time_unit') as UntypedFormControl)]);
+      .setValidators([
+        Validators.required,
+        this.temporalPointValidator(group.get('segment_time_unit') as UntypedFormControl),
+        this.segmentEndNotBeforeStartValidator(group),
+      ]);
+    /* The end has to be checked again whenever the start or the unit changes. */
+    group.get('segment_start').valueChanges.subscribe(() => group.get('segment_end').updateValueAndValidity({emitEvent: false}));
+    group.get('segment_time_unit').valueChanges.subscribe(() => group.get('segment_end').updateValueAndValidity({emitEvent: false}));
     group.get('segment_start').updateValueAndValidity();
     group.get('segment_end').updateValueAndValidity();
     return group;

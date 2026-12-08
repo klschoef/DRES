@@ -281,6 +281,14 @@ class EvaluationTemplateCommand(private val cache: CacheManager) :
                 writer.writeValue(it, template)
             }
             println("Successfully wrote template '${template.name}' (ID = ${template.id}) to $path.")
+
+            /* Ranges that end before they start cannot be imported again and prevent the template from being used in an evaluation. */
+            val reversed = template.tasks.flatMap { task ->
+                task.targets.mapNotNull { it.range }.map { task.name to it } + task.hints.mapNotNull { it.range }.map { task.name to it }
+            }.filter { (_, range) -> range.endsBeforeStart() }.map { it.first }.distinct()
+            if (reversed.isNotEmpty()) {
+                println("WARNING: The following tasks have a target or hint whose time range ends before it starts. Fix them in the template builder before using the template: ${reversed.joinToString { "'$it'" }}")
+            }
         }
     }
 

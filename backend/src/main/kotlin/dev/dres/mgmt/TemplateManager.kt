@@ -1,5 +1,6 @@
 package dev.dres.mgmt
 
+import dev.dres.api.rest.types.collection.time.ApiTemporalRange
 import dev.dres.DRES
 import dev.dres.api.rest.types.template.ApiEvaluationTemplate
 import dev.dres.api.rest.types.template.ApiEvaluationTemplateOverview
@@ -221,34 +222,40 @@ object TemplateManager {
                     DbMediaItem.query(DbMediaItem::id eq id).firstOrNull()
                         ?: throw IllegalArgumentException("Unknown media item $id for target of task '${apiTask.name}'.")
                 }
+                val targetStart = target.range?.start?.toTemporalPoint(targetItem?.fps ?: 0.0f)?.toMilliseconds()
+                val targetEnd = target.range?.end?.toTemporalPoint(targetItem?.fps ?: 0.0f)?.toMilliseconds()
+                ApiTemporalRange.requireOrdered(targetStart, targetEnd, "target of task '${apiTask.name}'")
                 task.targets.add(DbTaskTemplateTarget.new {
                     this.type = target.type.toDb()
                     when (target.type) {
                         ApiTargetType.TEXT -> this.text = target.target
                         else -> this.item = targetItem
                     }
-                    this.start = target.range?.start?.toTemporalPoint(targetItem?.fps ?: 0.0f)?.toMilliseconds()
-                    this.end = target.range?.end?.toTemporalPoint(targetItem?.fps ?: 0.0f)?.toMilliseconds()
+                    this.start = targetStart
+                    this.end = targetEnd
                 })
             }
 
             /* Update task hints. */
             task.hints.clear()
             for (hint in apiTask.hints) {
+                val hintItem = hint.item?.let {
+                    DbMediaItem.query(DbMediaItem::id eq hint.item.mediaItemId).firstOrNull()
+                        ?: throw IllegalArgumentException("Unknown media item ${hint.item.mediaItemId} for hint of task '${apiTask.name}'.")
+                }
+                val hintRangeStart = hint.range?.start?.toTemporalPoint(hintItem?.fps ?: 0.0f)?.toMilliseconds()
+                val hintRangeEnd = hint.range?.end?.toTemporalPoint(hintItem?.fps ?: 0.0f)?.toMilliseconds()
+                ApiTemporalRange.requireOrdered(hintRangeStart, hintRangeEnd, "hint of task '${apiTask.name}'")
                 task.hints.add(DbHint.new {
                     this.type = hint.type.toDb()
-                    this.item =
-                        hint.item?.let {
-                            DbMediaItem.query(DbMediaItem::id eq hint.item.mediaItemId).firstOrNull()
-                                ?: throw IllegalArgumentException("Unknown media item ${hint.item.mediaItemId} for hint of task '${apiTask.name}'.")
-                        }
+                    this.item = hintItem
                     this.text = hint.description
 
                     this.path = hint.path
                     this.start = hint.start
                     this.end = hint.end
-                    this.temporalRangeStart = hint.range?.start?.toTemporalPoint(item?.fps ?: 0.0f)?.toMilliseconds()
-                    this.temporalRangeEnd = hint.range?.end?.toTemporalPoint(item?.fps ?: 0.0f)?.toMilliseconds()
+                    this.temporalRangeStart = hintRangeStart
+                    this.temporalRangeEnd = hintRangeEnd
                 })
             }
         }

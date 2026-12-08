@@ -181,6 +181,7 @@
                   placeholder="Segment end"
                   [formControl]="target.get('segment_end')"
                 />
+                <mat-error *ngIf="target.get('segment_end').errors?.endBeforeStart">End lies before start</mat-error>
               </mat-form-field>
               <mat-form-field class="flex-30">
                 <mat-select

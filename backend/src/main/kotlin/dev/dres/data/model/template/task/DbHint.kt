@@ -45,9 +45,14 @@ class DbHint(entity: Entity) : XdEntity(entity) {
     /** The start of a (potential) range. */
     var temporalRangeEnd by xdNullableLongProp { requireIf { type == DbHintType.VIDEO  } }
 
-    /** Returns the [TemporalRange] of this [DbTaskTemplateTarget]. */
+    /**
+     * Returns the [TemporalRange] of this [DbHint].
+     *
+     * @throws IllegalArgumentException If the stored range ends before it starts.
+     */
     val range: TemporalRange?
         get() = if (this.temporalRangeStart != null && this.temporalRangeEnd != null) {
+            ApiTemporalRange.requireOrdered(this.temporalRangeStart, this.temporalRangeEnd, "hint of task '${this.task.name}'")
             TemporalRange(TemporalPoint.Millisecond(this.temporalRangeStart!!), TemporalPoint.Millisecond(this.temporalRangeEnd!!))
         } else {
             null
@@ -68,7 +73,12 @@ class DbHint(entity: Entity) : XdEntity(entity) {
         item = this.item?.toApi(),
         dataType = this.type.mimeType,
         path = this.path,
-        range = this.range?.let { ApiTemporalRange(it) }
+        /* Built from the stored values directly, so that an invalid range does not prevent export and correction. */
+        range = if (this.temporalRangeStart != null && this.temporalRangeEnd != null) {
+            ApiTemporalRange.ofMilliseconds(this.temporalRangeStart!!, this.temporalRangeEnd!!)
+        } else {
+            null
+        }
     )
 
     /**
