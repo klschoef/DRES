@@ -11,7 +11,7 @@ import { ApiVerdictCounts } from '../../../openapi';
       <span class="v open" [class.pending]="counts.indeterminate > 0" matTooltip="Submissions not judged yet">
         <mat-icon inline>hourglass_top</mat-icon>{{ counts.indeterminate }}
       </span>
-      <span class="v undecidable" *ngIf="counts.undecidable > 0" matTooltip="Submissions judged as undecidable">
+      <span class="v undecidable" *ngIf="counts.undecidable > 0" matTooltip="Submissions judged as undecidable or ignored">
         <mat-icon inline>help</mat-icon>{{ counts.undecidable }}
       </span>
     </span>

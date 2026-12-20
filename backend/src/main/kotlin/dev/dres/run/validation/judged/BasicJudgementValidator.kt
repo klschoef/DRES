@@ -7,6 +7,7 @@ import dev.dres.api.rest.types.template.tasks.ApiTaskType
 import dev.dres.data.model.submissions.*
 import dev.dres.run.audit.AuditLogger
 import dev.dres.run.exceptions.JudgementTimeoutException
+import dev.dres.run.validation.RepeatedItemRule
 import dev.dres.run.validation.interfaces.JudgementValidator
 import dev.dres.run.validation.interfaces.AnswerSetValidator
 import jetbrains.exodus.database.TransientEntityStore
@@ -71,7 +72,7 @@ open class BasicJudgementValidator(
     private val updateLock = ReentrantReadWriteLock()
 
     /** Internal queue that keeps track of all the [AnswerSetId]s and associated [ItemRange]s that require judgement. */
-    private val queue: Deque<Pair<AnswerSetId,ItemRange>> = LinkedList()
+    private val queue = LinkedList<Pair<AnswerSetId,ItemRange>>()
 
     /** Internal map of all [AnswerSetId]s and associated [ItemRange]s that have been retrieved by a judge and are pending a verdict. */
     private val waiting = HashMap<String, Pair<AnswerSetId,ItemRange>>()
@@ -90,6 +91,9 @@ open class BasicJudgementValidator(
         "lifo" -> true
         else -> false
     }
+
+    /** True, if submissions of a member for a media item are ignored once that member has a correct submission for the item; see [RepeatedItemRule]. */
+    private val ignoreRepeatedItems = RepeatedItemRule.appliesTo(this.taskType)
 
     init {
         knownCorrectRanges.forEach { this.cache[it] = DbVerdictStatus.CORRECT }
@@ -160,7 +164,13 @@ open class BasicJudgementValidator(
      */
     override fun next(): Pair<String, ApiAnswerSet>? = this.updateLock.write {
         checkTimeOuts()
-        val next = this.queue.poll() ?: return@write null
+        var polled = this.queue.poll() ?: return@write null
+        /* Skip entries all answer sets of which have been withdrawn from judgement in the meantime (see dequeue()). */
+        while (this.queuedItemRanges[polled.second]?.isEmpty() == true) {
+            this.queuedItemRanges.remove(polled.second)
+            polled = this.queue.poll() ?: return@write null
+        }
+        val next = polled
         return@write this.store.transactional(true) {
             val answerSet = DbAnswerSet.query(DbAnswerSet::id eq next.first).singleOrNull() ?: return@transactional null
             val token = UUID.randomUUID().toString()
@@ -189,25 +199,75 @@ open class BasicJudgementValidator(
      * @param token The token used to identify the [DbSubmission].
      * @param verdict The verdict of the judge.
      */
-    protected fun judgeInternal(token: String, verdict: ApiVerdictStatus): AnswerSetId {
+    protected fun judgeInternal(token: String, verdict: ApiVerdictStatus): AnswerSetId = this.updateLock.write {
         val next = this.waiting.remove(token)
             ?: throw JudgementTimeoutException("This JudgementValidator does not contain a submission for the token '$token'.") //submission with token not found TODO: this should be logged
 
         /* Remove from queue set. */
         val otherSubmissions = this.queuedItemRanges.remove(next.second) ?: emptyList()
-        this.store.transactional {
+        val ignored = this.store.transactional {
             val dbVerdict = verdict.toDb()
-            for ((i, answerSetId) in (otherSubmissions + next.first).withIndex()) {
+            val withdrawn = mutableListOf<AnswerSetId>()
+            val judged = mutableListOf<DbAnswerSet>()
+            for ((i, answerSetId) in (otherSubmissions + next.first).distinct().withIndex()) {
                 val answerSet = DbAnswerSet.query(DbAnswerSet::id eq answerSetId).singleOrNull()
                 if (answerSet != null) {
-                    answerSet.status = dbVerdict
                     if (i == 0) {
                         this.cache[ItemRange(answerSet.answers.first())] = dbVerdict //TODO reason about semantics
                     }
+                    /* An answer set that has been withdrawn from judgement in the meantime keeps its status. */
+                    if (this.ignoreRepeatedItems && answerSet.status != DbVerdictStatus.INDETERMINATE) {
+                        continue
+                    }
+                    answerSet.status = dbVerdict
+                    judged.add(answerSet)
                 }
             }
+
+            /* Submissions a member made for the same item after a submission that is now correct are no longer judged. */
+            if (this.ignoreRepeatedItems && dbVerdict == DbVerdictStatus.CORRECT) {
+                for (answerSet in judged.sortedBy { it.submission.timestamp }) {
+                    if (answerSet.status == DbVerdictStatus.CORRECT) {
+                        withdrawn.addAll(RepeatedItemRule.ignoreLaterPending(answerSet))
+                    }
+                }
+            }
+            withdrawn
         }
-        return next.first
+        this.dequeue(ignored)
+        next.first
+    }
+
+    /**
+     * Removes the given [AnswerSetId]s from the queue of this [BasicJudgementValidator], so that they are not presented
+     * to a judge. An item range that is currently presented to a judge remains with that judge; the verdict is then
+     * applied to the remaining answer sets for that item range.
+     *
+     * The caller must hold the write lock.
+     *
+     * @param answerSetIds The [AnswerSetId]s to remove.
+     */
+    private fun dequeue(answerSetIds: Collection<AnswerSetId>) {
+        if (answerSetIds.isEmpty()) return
+        val remove = answerSetIds.toSet()
+        val presented = this.waiting.values.map { it.second }.toSet()
+        val iterator = this.queuedItemRanges.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val range = entry.key
+            val remaining = entry.value
+            if (!remaining.removeAll(remove)) continue
+            if (range in presented) continue
+            val index = this.queue.indexOfFirst { it.second == range }
+            if (remaining.isEmpty()) {
+                iterator.remove()
+                if (index >= 0) {
+                    this.queue.removeAt(index)
+                }
+            } else if (index >= 0 && this.queue[index].first in remove) {
+                this.queue[index] = remaining.first() to range
+            }
+        }
     }
 
 

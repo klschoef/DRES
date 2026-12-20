@@ -25,6 +25,7 @@ import dev.dres.run.exceptions.IllegalRunStateException
 import dev.dres.run.exceptions.IllegalTeamIdException
 import dev.dres.run.score.scoreboard.Scoreboard
 import dev.dres.run.updatables.*
+import dev.dres.run.validation.RepeatedItemRule
 import dev.dres.run.validation.interfaces.JudgementValidator
 import jetbrains.exodus.database.TransientEntityChange
 import jetbrains.exodus.database.TransientEntityStore
@@ -580,8 +581,14 @@ class InteractiveAsynchronousRunManager(
             }
 
             /* Apply validators to each answer set. */
+            val ignoreRepeatedItems = RepeatedItemRule.appliesTo(this.template.taskTypes.find { type -> type.name == task.template.taskType })
             db.answerSets.asSequence().forEach {
-                task.validator.validate(it)
+                if (ignoreRepeatedItems && RepeatedItemRule.hasCorrect(it)) {
+                    /* The member already has a correct submission for this item: the answer set is neither validated nor judged. */
+                    it.status = DbVerdictStatus.UNDECIDABLE
+                } else {
+                    task.validator.validate(it)
+                }
             }
 
             db.toApi()

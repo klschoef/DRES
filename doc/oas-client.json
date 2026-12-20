@@ -2218,7 +2218,7 @@
       },
       "ApiTaskOption" : {
         "type" : "string",
-        "enum" : [ "HIDDEN_RESULTS", "MAP_TO_SEGMENT", "PROLONG_ON_SUBMISSION" ]
+        "enum" : [ "HIDDEN_RESULTS", "MAP_TO_SEGMENT", "PROLONG_ON_SUBMISSION", "IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER" ]
       },
       "ApiTeam" : {
         "type" : "object",

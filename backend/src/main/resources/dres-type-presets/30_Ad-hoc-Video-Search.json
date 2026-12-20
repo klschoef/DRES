@@ -7,11 +7,15 @@
  ],
  "submissionOptions": [
   "NO_DUPLICATES",
+  "LIMIT_TOTAL_PER_MEMBER",
   "TEMPORAL_SUBMISSION"
  ],
  "taskOptions": [
-  "MAP_TO_SEGMENT"
+  "MAP_TO_SEGMENT",
+  "IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER"
  ],
  "scoreOption": "AVS",
- "configuration": {}
+ "configuration": {
+  "LIMIT_TOTAL_PER_MEMBER.limit": "30"
+ }
 }

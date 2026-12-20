@@ -18,6 +18,8 @@ class DbTaskOption(entity: Entity) : XdEnumEntity(entity) {
         val HIDDEN_RESULTS by enumField { description = "HIDDEN_RESULTS" }               /** Do not show submissions while task is running. */
         val MAP_TO_SEGMENT by enumField { description = "MAP_TO_SEGMENT" }               /** Map the time of a submission to a pre-defined segment. */
         val PROLONG_ON_SUBMISSION by enumField { description = "PROLONG_ON_SUBMISSION" } /** Prolongs a task if a submission arrives within a certain time limit towards the end. */
+        /** Once a team member has a correct submission for a media item, later submissions of that member for the same item are not validated and marked as undecidable. */
+        val IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER by enumField { description = "IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER" }
     }
 
     /** Name / description of the [DbScoreOption]. */

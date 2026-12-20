@@ -114,6 +114,7 @@ abstract class AbstractDresIntegrationTest {
                 DbSubmissionOption.TEXTUAL_SUBMISSION; DbSubmissionOption.ITEM_SUBMISSION
                 DbSubmissionOption.MINIMUM_TIME_GAP
                 DbTaskOption.HIDDEN_RESULTS; DbTaskOption.MAP_TO_SEGMENT; DbTaskOption.PROLONG_ON_SUBMISSION
+                DbTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER
                 DbEvaluationType.INTERACTIVE_SYNCHRONOUS; DbEvaluationType.INTERACTIVE_ASYNCHRONOUS
                 DbEvaluationType.NON_INTERACTIVE
                 DbEvaluationStatus.CREATED; DbEvaluationStatus.ACTIVE; DbEvaluationStatus.TERMINATED

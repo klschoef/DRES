@@ -9,7 +9,7 @@ import dev.dres.data.model.template.task.options.DbTaskOption
  * @version 1.0.0
  */
 enum class ApiTaskOption {
-    HIDDEN_RESULTS, MAP_TO_SEGMENT, PROLONG_ON_SUBMISSION;
+    HIDDEN_RESULTS, MAP_TO_SEGMENT, PROLONG_ON_SUBMISSION, IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER;
 
     /**
      * Converts this [ApiTaskOption] to a [DbTaskOption] representation. Requires an ongoing transaction.
@@ -20,5 +20,6 @@ enum class ApiTaskOption {
         HIDDEN_RESULTS -> DbTaskOption.HIDDEN_RESULTS
         MAP_TO_SEGMENT -> DbTaskOption.MAP_TO_SEGMENT
         PROLONG_ON_SUBMISSION -> DbTaskOption.PROLONG_ON_SUBMISSION
+        IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER -> DbTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER
     }
 }

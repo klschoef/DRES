@@ -5,6 +5,7 @@ import dev.dres.api.rest.RestApi
 import dev.dres.api.rest.handler.AccessManagedRestHandler
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.evaluation.submission.ApiClientSubmission
+import dev.dres.api.rest.types.evaluation.submission.ApiSubmission
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
@@ -12,6 +13,7 @@ import dev.dres.api.rest.types.status.SuccessStatus
 import dev.dres.api.rest.types.status.SuccessfulSubmissionsStatus
 import dev.dres.api.rest.types.users.ApiRole
 import dev.dres.data.model.run.RunActionContext.Companion.runActionContext
+import dev.dres.data.model.submissions.DbAnswerSet
 import dev.dres.data.model.submissions.DbSubmission
 import dev.dres.data.model.submissions.DbVerdictStatus
 import dev.dres.data.model.submissions.VerdictStatus
@@ -20,6 +22,7 @@ import dev.dres.run.audit.AuditLogger
 import dev.dres.run.exceptions.IllegalRunStateException
 import dev.dres.run.exceptions.IllegalTeamIdException
 import dev.dres.run.filter.SubmissionRejectedException
+import dev.dres.run.validation.RepeatedItemRule
 import dev.dres.utilities.extensions.sessionToken
 import io.javalin.http.BadRequestResponse
 import io.javalin.http.Context
@@ -166,7 +169,11 @@ class SubmissionHandler(private val store: TransientEntityStore) : PostRestHandl
             wrong -> SuccessfulSubmissionsStatus(ApiVerdictStatus.WRONG, "Submission wrong, try again!")
             undcidable -> SuccessfulSubmissionsStatus(
                 ApiVerdictStatus.UNDECIDABLE,
-                "Submission undecidable, try again!"
+                if (this.ignoredAsRepeated(apiSubmission)) {
+                    "Submission ignored: you already have a correct submission for this item."
+                } else {
+                    "Submission undecidable, try again!"
+                }
             )
 
             indeterminate -> {
@@ -181,5 +188,24 @@ class SubmissionHandler(private val store: TransientEntityStore) : PostRestHandl
             )
         }
 
+    }
+
+    /**
+     * Checks, if the given [ApiSubmission] was ignored, because its member already has a correct submission for the
+     * same media item (see [RepeatedItemRule]).
+     *
+     * @param submission The [ApiSubmission] to check.
+     * @return True, if the submission was ignored.
+     */
+    private fun ignoredAsRepeated(submission: ApiSubmission): Boolean = try {
+        this.store.transactional(true) {
+            submission.answers.any { answerSet ->
+                val dbAnswerSet = DbAnswerSet.filter { it.id eq answerSet.id }.firstOrNull()
+                dbAnswerSet != null && RepeatedItemRule.isIgnored(dbAnswerSet)
+            }
+        }
+    } catch (e: Exception) {
+        logger.warn("Could not determine whether submission ${submission.submissionId} was ignored: ${e.message}")
+        false
     }
 }
