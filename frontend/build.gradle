@@ -25,18 +25,20 @@ node {
 def distDir = layout.buildDirectory.dir("dist")
 
 def buildFrontend = tasks.register('buildFrontend', YarnTask) {
-    outputs.upToDateWhen {
-        return distDir.get().asFile.isDirectory()
-    }
+    /*
+     * The frontend is built anew whenever its sources, its configuration or the generated API client have changed.
+     * (Before, an existing build was reused as long as the output folder existed, i.e., until the next 'clean'.)
+     */
+    inputs.dir("src").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files("package.json", "angular.json", "tsconfig.json", "tsconfig.app.json").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("openapi").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(distDir)
     args = ['run', 'pbuild']
     dependsOn tasks.named('yarn')
     dependsOn rootProject.tasks.named('openApiGenerate')
 }
 
 def packageFrontend = tasks.register('packageFrontend', Zip) {
-    outputs.upToDateWhen {
-        return layout.buildDirectory.file("lib/dres-frontend.jar").get().asFile.exists()
-    }
     dependsOn buildFrontend
     archiveBaseName = 'dres-frontend'
     archiveExtension = 'jar'
