@@ -36,8 +36,6 @@ data class Config(
     val externalMediaEndpointsEnabled: Boolean = false,
     /** Whether to enable http3 protocol, requires enableSsl to be true, to have an effect. THIS IS CURRENTLY NOT YET SUPPORTED */
     val enableHttp3: Boolean = false,
-    /** Maximum number of users a team may have. A value of 0 (default) or less means that there is no limit. */
-    val maxUsersPerTeam: Int = 0,
 ) {
 
     companion object{

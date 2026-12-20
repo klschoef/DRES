@@ -115,7 +115,6 @@ object DRES {
         MediaCollectionManager.init(store)
         MediaCollectionMaintenance.init(store) { CONFIG.cache.ffmpegPath() }
         TemplateManager.init(store)
-        TemplateManager.maxUsersPerTeam = CONFIG.maxUsersPerTeam
         EvaluationManager.init(store)
 
         /* Initialize RunExecutor. */

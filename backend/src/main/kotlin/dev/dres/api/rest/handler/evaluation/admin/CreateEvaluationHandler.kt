@@ -19,7 +19,6 @@ import io.javalin.http.bodyAsClass
 import io.javalin.openapi.*
 import jetbrains.exodus.database.TransientEntityStore
 import kotlinx.dnq.query.and
-import kotlinx.dnq.query.asSequence
 import kotlinx.dnq.query.eq
 import kotlinx.dnq.query.firstOrNull
 import kotlinx.dnq.query.query
@@ -82,13 +81,6 @@ class CreateEvaluationHandler(private val store: TransientEntityStore, private v
                     "Synchronous run of evaluation template ${template.name} already exists.",
                     ctx
                 )
-            }
-
-            /* Ensure that no team has more users than allowed. */
-            try {
-                template.teams.asSequence().forEach { TemplateManager.requireTeamSize(it.name, it.users.asSequence().count()) }
-            } catch (e: IllegalArgumentException) {
-                throw ErrorStatusException(400, e.message ?: "A team has too many users.", ctx)
             }
 
             /* Check and prepare videos */

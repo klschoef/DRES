@@ -35,28 +35,6 @@ object TemplateManager {
         this.store = store
     }
 
-    /**
-     * Maximum number of users a team may have; a value of 0 or less means that there is no limit.
-     * Set from the configuration (maxUsersPerTeam) when DRES starts.
-     */
-    @Volatile
-    var maxUsersPerTeam: Int = 0
-
-    /**
-     * Checks that a team does not have more users than [maxUsersPerTeam].
-     *
-     * @param teamName The name of the team; used in the error message.
-     * @param userCount The number of users of the team.
-     * @throws IllegalArgumentException If the team has too many users.
-     */
-    @Throws(IllegalArgumentException::class)
-    fun requireTeamSize(teamName: String?, userCount: Int) {
-        val limit = this.maxUsersPerTeam
-        require(limit <= 0 || userCount <= limit) {
-            "Team '${teamName ?: ""}' has $userCount users, but a team may have at most $limit users (maxUsersPerTeam in the configuration of DRES)."
-        }
-    }
-
     fun createEvaluationTemplate(name: String, description: String): ApiEvaluationTemplate = this.store.transactional {
         val template = DbEvaluationTemplate.new {
             this.instance = false
@@ -295,7 +273,6 @@ object TemplateManager {
             )
         )
         for (apiTeam in apiEvaluationTemplate.teams) {
-            requireTeamSize(apiTeam.name, apiTeam.users.map { it.id }.distinct().size)
             val team = if (apiTeam.id != null) {
                 dbEvaluationTemplate.teams.filter { it.id eq apiTeam.id }.firstOrNull()
                     ?: throw IllegalArgumentException("Unknown team ${apiTeam.id} for evaluation ${apiEvaluationTemplate.id}.")

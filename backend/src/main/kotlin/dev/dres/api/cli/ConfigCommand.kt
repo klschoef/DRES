@@ -13,7 +13,6 @@ class ConfigCommand:CliktCommand(name="config", help="Command that prints the cu
         println(" HTTP Port: ${DRES.CONFIG.httpPort}")
         println(" HTTPS Port: ${DRES.CONFIG.httpsPort}")
         println(" Enable SSL: ${DRES.CONFIG.enableSsl}")
-        println(" Max users per team: ${if (DRES.CONFIG.maxUsersPerTeam > 0) DRES.CONFIG.maxUsersPerTeam.toString() else "unlimited"}")
         println(" Cache information")
         println("  Cleanup interval (ms): ${DRES.CONFIG.cache.cleanupIntervalMs}")
         println("  Eviction threshold (ms): ${DRES.CONFIG.cache.evictionThresholdMs}")

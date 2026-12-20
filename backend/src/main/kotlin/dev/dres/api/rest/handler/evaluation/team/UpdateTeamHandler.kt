@@ -10,7 +10,6 @@ import dev.dres.api.rest.types.status.SuccessStatus
 import dev.dres.api.rest.types.users.ApiRole
 import dev.dres.data.model.admin.DbUser
 import dev.dres.data.model.template.team.DbTeam
-import dev.dres.mgmt.TemplateManager
 import io.javalin.http.BadRequestResponse
 import io.javalin.http.Context
 import io.javalin.http.bodyAsClass
@@ -50,12 +49,6 @@ class UpdateTeamHandler(private val store: TransientEntityStore) : PatchRestHand
             ctx.bodyAsClass<ApiTeam>()
         } catch (e: BadRequestResponse) {
             throw ErrorStatusException(400, "Invalid parameters. This is a programmers error!", ctx)
-        }
-
-        try {
-            TemplateManager.requireTeamSize(apiTeam.name, apiTeam.users.map { it.id }.distinct().size)
-        } catch (e: IllegalArgumentException) {
-            throw ErrorStatusException(400, e.message ?: "The team has too many users.", ctx)
         }
 
         return this.store.transactional(readonly = false) {
