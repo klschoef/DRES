@@ -19,7 +19,7 @@ import kotlin.concurrent.write
  * @author Luca Rossetto
  * @version 1.0.0
  */
-class CachingTaskScorer(private val wrapped: TaskScorer) : TaskScorer {
+class CachingTaskScorer(private val wrapped: TaskScorer, private val team: TaskScorer? = null) : TaskScorer {
 
     /** The [Scoreable] held by the wrapped [TaskScorer].  */
     override val scoreable: Scoreable
@@ -31,6 +31,13 @@ class CachingTaskScorer(private val wrapped: TaskScorer) : TaskScorer {
     /** A flag indicating, that this [CachingTaskScorer] is dirty and must re-calculate its content. */
     @Volatile
     private var dirty = true
+
+    /** Map of the latest team scores (see [teamScoreMap]) that has been cached by this [TaskScorer]. */
+    private val latestTeam: MutableMap<TeamId, Double> = HashMap()
+
+    /** A flag indicating, that the team scores of this [CachingTaskScorer] are dirty and must be re-calculated. */
+    @Volatile
+    private var dirtyTeam = true
 
     /** */
     private val lock = ReentrantReadWriteLock()
@@ -53,9 +60,29 @@ class CachingTaskScorer(private val wrapped: TaskScorer) : TaskScorer {
     }
 
     /**
+     * Returns a map of [TeamId] to the team score, i.e., the score of the group of teams the team belongs to
+     * (see [GroupedTaskScorer]). Without a scorer for team scores, this is the same as [scoreMap].
+     *
+     * @return A [Map] of [TeamId] to team score value
+     */
+    fun teamScoreMap(): Map<TeamId, Double> {
+        val scorer = this.team ?: return this.scoreMap()
+        return this.lock.read {
+            if (this.dirtyTeam) {
+                this.lock.write {
+                    this.latestTeam.putAll(scorer.scoreMap())
+                    this.dirtyTeam = false
+                }
+            }
+            this.latestTeam
+        }
+    }
+
+    /**
      * Invalidates the content held by this [CachingTaskScorer].
      */
     fun invalidate() = this.lock.write {
         this.dirty = true
+        this.dirtyTeam = true
     }
 }

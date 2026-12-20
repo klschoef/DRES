@@ -14,6 +14,8 @@ import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.filter.basics.AcceptAllSubmissionFilter
 import dev.dres.run.filter.basics.SubmissionFilter
 import dev.dres.run.filter.basics.CombiningSubmissionFilter
+import dev.dres.run.score.Scoreable
+import dev.dres.run.score.TeamGrouping
 import dev.dres.run.score.scoreboard.MaxNormalizingScoreBoard
 import dev.dres.run.score.scoreboard.Scoreboard
 import dev.dres.run.score.scorer.*
@@ -186,23 +188,38 @@ class InteractiveSynchronousEvaluation(store: TransientEntityStore, evaluation: 
 
             /* Initialize task scorer. */
             this.scorer = store.transactional {
-                CachingTaskScorer(
-                    when (val scoreOption = task.template.taskGroup.type.score) {
-                        DbScoreOption.KIS -> KisTaskScorer(
-                            this,
-                            task.template.taskGroup.type.configurations.query(DbConfiguredOption::key.startsWith("${scoreOption.description}."))
-                                /* the split[1] is okay, as DOMAIN.KEY is enforced in template manager (here, DOMAIN is scoreOption.description)*/
-                                .asSequence().map { it.key.substringAfter(".") to it.value }.toMap(),
-                            store,
-                            dev.dres.run.InteractiveRunManager.COUNTDOWN_DURATION.toLong()
-                        )
+                /* Creates the scorer of this task for the given Scoreable. */
+                fun newScorer(scoreable: Scoreable): TaskScorer = when (val scoreOption = task.template.taskGroup.type.score) {
+                    DbScoreOption.KIS -> KisTaskScorer(
+                        scoreable,
+                        task.template.taskGroup.type.configurations.query(DbConfiguredOption::key.startsWith("${scoreOption.description}."))
+                            /* the split[1] is okay, as DOMAIN.KEY is enforced in template manager (here, DOMAIN is scoreOption.description)*/
+                            .asSequence().map { it.key.substringAfter(".") to it.value }.toMap(),
+                        store,
+                        dev.dres.run.InteractiveRunManager.COUNTDOWN_DURATION.toLong()
+                    )
 
-                        DbScoreOption.AVS -> AvsTaskScorer(this, store)
-                        DbScoreOption.LEGACY_AVS -> LegacyAvsTaskScorer(this, store)
-                        DbScoreOption.NOOP -> NoOpTaskScorer(this)
-                        else -> throw IllegalStateException("The task score option $scoreOption is currently not supported.")
-                    }
+                    DbScoreOption.AVS -> AvsTaskScorer(scoreable, store)
+                    DbScoreOption.LEGACY_AVS -> LegacyAvsTaskScorer(scoreable, store)
+                    DbScoreOption.NOOP -> NoOpTaskScorer(scoreable)
+                    else -> throw IllegalStateException("The task score option $scoreOption is currently not supported.")
+                }
+
+                /*
+                 * The team score: teams that belong together (same name, apart from a trailing number) are scored by
+                 * the same kind of scorer as if they were a single team.
+                 */
+                val representatives = TeamGrouping.representatives(
+                    this@InteractiveSynchronousEvaluation.template.teams.map { it.teamId to (it.name ?: "") }
                 )
+                val groupScorer = newScorer(GroupedTaskScorer.groupScoreable(this, representatives))
+                val teamScorer = if (groupScorer is AbstractTaskScorer) {
+                    GroupedTaskScorer(groupScorer, representatives, store)
+                } else {
+                    null
+                }
+
+                CachingTaskScorer(newScorer(this), teamScorer)
             }
 
             /* Only register the task run once it has been fully initialised, so that a failure does not leave a broken run behind. */

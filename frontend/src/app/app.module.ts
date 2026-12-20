@@ -8,6 +8,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { ViewerIdentityInterceptor } from "./viewer/viewer-identity.interceptor";
+import { ScoreScopeInterceptor } from "./viewer/score-scope.interceptor";
 import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi } from "@angular/common/http";
 import { ServicesModule } from './services/services.module';
 import { MatMenuModule } from '@angular/material/menu';
@@ -75,6 +76,7 @@ export function initializeApp(appConfig: AppConfig) {
         AccessRoleService,
         { provide: HTTP_INTERCEPTORS, useClass: DresBackendUnauthorisedHandlerService, deps: [AppConfig], multi: true },
         { provide: HTTP_INTERCEPTORS, useClass: ViewerIdentityInterceptor, multi: true },
+        { provide: HTTP_INTERCEPTORS, useClass: ScoreScopeInterceptor, multi: true },
         provideHttpClient(withInterceptorsFromDi())
     ] })
 export class AppModule {}

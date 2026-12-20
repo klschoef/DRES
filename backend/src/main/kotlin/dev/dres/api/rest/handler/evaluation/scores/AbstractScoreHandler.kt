@@ -6,6 +6,7 @@ import dev.dres.api.rest.handler.RestHandler
 import dev.dres.api.rest.types.users.ApiRole
 import dev.dres.data.model.run.DbEvaluation
 import dev.dres.run.score.scoreboard.ScoreOverview
+import io.javalin.http.Context
 import io.javalin.security.RouteRole
 import jetbrains.exodus.database.TransientEntityStore
 
@@ -21,4 +22,12 @@ abstract class AbstractScoreHandler : RestHandler, AccessManagedRestHandler {
 
     /** All [AbstractScoreHandler]s are part of the v1 API. */
     override val apiVersion = RestApi.LATEST_API_VERSION
+
+    /**
+     * Checks, if the team scores were requested (query parameter scope=team) instead of the scores of every team on its own.
+     *
+     * @param ctx The [Context] of the request.
+     * @return True, if the team scores were requested.
+     */
+    protected fun teamScope(ctx: Context): Boolean = ctx.queryParam("scope")?.lowercase() == "team"
 }

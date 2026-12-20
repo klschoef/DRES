@@ -28,6 +28,10 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
     @Volatile
     private var scores: Map<TeamId,Double> = emptyMap()
 
+    /** Tracks the team score per [TeamId], i.e., the score of the group of teams a team belongs to. */
+    @Volatile
+    private var teamScores: Map<TeamId,Double> = emptyMap()
+
     /** Flag indicating, that this [MaxNormalizingScoreBoard] is dirty and needs re-calculation. */
     @Volatile
     override var dirty: Boolean = true
@@ -68,6 +72,19 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
     override fun overview(): ScoreOverview = ScoreOverview(this.name, this.taskGroupName, this.scores())
 
     /**
+     * Returns a summary of all current team scores in this [MaxNormalizingScoreBoard]: every team is assigned the
+     * score of the group of teams it belongs to.
+     */
+    override fun teamOverview(): ScoreOverview {
+        this.lock.read {
+            if (this.dirty) {
+                this.recalculate()
+            }
+            return ScoreOverview(this.name, this.taskGroupName, this.teamIds.map { Score(it, this.teamScores[it] ?: 0.0) })
+        }
+    }
+
+    /**
      * Invalidates the content held by this [MaxNormalizingScoreBoard].
      */
     override fun invalidate() = this.lock.write {
@@ -94,9 +111,16 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
 
         val maxScore = max(1.0, scoreSums.values.maxOrNull() ?: return)
 
+        /* The team scores are summed up and normalised in the same way. */
+        val teamScoreSums = scorers.flatMap { it.teamScoreMap().entries }.groupBy { it.key }.mapValues {
+            it.value.sumOf { i -> i.value }
+        }
+        val maxTeamScore = max(1.0, teamScoreSums.values.maxOrNull() ?: 0.0)
+
         /* Update local score map. */
         this.lock.write {
             this.scores = scoreSums.mapValues { it.value * maxScoreNormalized / maxScore }
+            this.teamScores = teamScoreSums.mapValues { it.value * maxScoreNormalized / maxTeamScore }
             this.dirty = false
         }
 

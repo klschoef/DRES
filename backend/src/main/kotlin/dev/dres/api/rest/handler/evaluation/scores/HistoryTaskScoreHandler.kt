@@ -62,7 +62,7 @@ class HistoryTaskScoreHandler : AbstractScoreHandler(), GetRestHandler<ApiScoreO
         val task = manager.taskForId(rac, taskId)
             ?: current?.takeIf { it.template.id == taskId }
             ?: throw ErrorStatusException(404, "No task run with ID $taskId in run ${manager.id}.", ctx)
-        val scores = task.scorer.scoreMap()
+        val scores = if (this.teamScope(ctx)) task.scorer.teamScoreMap() else task.scorer.scoreMap()
         return ApiScoreOverview(
             "task",
             task.template.taskGroup,

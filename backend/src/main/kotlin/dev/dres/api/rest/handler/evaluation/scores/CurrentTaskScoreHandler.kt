@@ -36,6 +36,9 @@ class CurrentTaskScoreHandler : AbstractScoreHandler(),
         operationId = OpenApiOperation.AUTO_GENERATE,
         tags = ["Evaluation Scores"],
         pathParams = [OpenApiParam("evaluationId", String::class, "The evaluation ID.", required = true)],
+        queryParams = [
+            OpenApiParam("scope", String::class, "The scores to return: 'user' (default) for the score of every team on its own, 'team' for the score of the group of teams a team belongs to (same name, apart from a trailing number).", required = false)
+        ],
         responses = [
             OpenApiResponse("200", [OpenApiContent(ApiScoreOverview::class)]),
             OpenApiResponse("400", [OpenApiContent(ErrorStatus::class)]),
@@ -53,7 +56,8 @@ class CurrentTaskScoreHandler : AbstractScoreHandler(),
 
         val rac = ctx.runActionContext()
         val template = manager.currentTaskTemplate(rac)
-        val scores = manager.currentTask(rac)?.scorer?.scoreMap() ?: emptyMap()
+        val scorer = manager.currentTask(rac)?.scorer
+        val scores = (if (this.teamScope(ctx)) scorer?.teamScoreMap() else scorer?.scoreMap()) ?: emptyMap()
 
         return ApiScoreOverview(
             template.name,

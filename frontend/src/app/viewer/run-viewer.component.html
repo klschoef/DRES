@@ -20,6 +20,14 @@
         <app-task-controls *ngIf="(info | async)?.type === 'ASYNCHRONOUS'" [asynchronous]="(info | async)?.type === 'ASYNCHRONOUS'" [runState]="state"></app-task-controls>
         <div class="spacer-flex"></div>
 
+        <button mat-icon-button
+                [color]="teamScores ? 'accent' : undefined"
+                (click)="toggleTeamScores()"
+                [attr.aria-label]="teamScores ? 'Showing team scores. Switch to user scores.' : 'Showing user scores. Switch to team scores.'"
+                [matTooltip]="teamScores ? 'Showing team scores. Click to show user scores.' : 'Showing user scores. Click to show team scores.'">
+          <mat-icon>{{ teamScores ? 'groups' : 'person' }}</mat-icon>
+        </button>
+
         <button mat-icon-button [matMenuTriggerFor]="layoutPresetsMenu" matTooltip="Layout Presets">
           <mat-icon>auto_awesome_motion</mat-icon>
         </button>

@@ -28,6 +28,9 @@ class ListEvaluationScoreHandler : AbstractScoreHandler(), GetRestHandler<List<A
             operationId = OpenApiOperation.AUTO_GENERATE,
             tags = ["Evaluation Scores"],
             pathParams = [OpenApiParam("evaluationId", String::class, "The evaluation ID.", required = true)],
+            queryParams = [
+                OpenApiParam("scope", String::class, "The scores to return: 'user' (default) for the score of every team on its own, 'team' for the score of the group of teams a team belongs to (same name, apart from a trailing number).", required = false)
+            ],
             responses = [
                 OpenApiResponse("200", [OpenApiContent(Array<ApiScoreOverview>::class)]),
                 OpenApiResponse("401", [OpenApiContent(ErrorStatus::class)]),
@@ -37,6 +40,7 @@ class ListEvaluationScoreHandler : AbstractScoreHandler(), GetRestHandler<List<A
     )
     override fun doGet(ctx: Context): List<ApiScoreOverview> {
         val manager = ctx.eligibleManagerForId<RunManager>()
-        return manager.scoreboards.map { it.overview().toApi() }
+        val team = this.teamScope(ctx)
+        return manager.scoreboards.map { if (team) it.teamOverview().toApi() else it.overview().toApi() }
     }
 }

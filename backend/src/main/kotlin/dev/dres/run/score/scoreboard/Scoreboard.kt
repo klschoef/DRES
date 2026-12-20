@@ -43,6 +43,12 @@ interface Scoreboard {
     fun overview(): ScoreOverview
 
     /**
+     * Returns a summary of all current team scores in a [ScoreOverview]: every team is assigned the score of the group
+     * of teams it belongs to. By default, this is the same as [overview].
+     */
+    fun teamOverview(): ScoreOverview = this.overview()
+
+    /**
      * Invalidates this [Scoreboard] and marks its content as dirty.
      */
     fun invalidate()

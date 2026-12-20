@@ -19,6 +19,7 @@ import {ApiEvaluationInfo, ApiEvaluationState, EvaluationService} from '../../..
 import {Overlay} from "@angular/cdk/overlay";
 import { ViewerPreset } from './model/run-viewer-preset';
 import { ViewerIdentity } from './viewer-identity.interceptor';
+import { ScoreScope } from './score-scope.interceptor';
 
 @Component({
     selector: 'app-run-viewer',
@@ -228,6 +229,19 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
     })
   }
 
+  /** True, if this viewer displays team scores instead of user scores (see ScoreScope). */
+  get teamScores(): boolean {
+    return ScoreScope.team;
+  }
+
+  /**
+   * Switches between user scores and team scores. The scores are fetched periodically, so the change becomes
+   * visible with the next update.
+   */
+  toggleTeamScores(): void {
+    ScoreScope.team = !ScoreScope.team;
+  }
+
   /**
    * Registers this RunViewerComponent on view initialization and creates the WebSocket subscription.
    */
@@ -248,6 +262,7 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
    */
   ngOnDestroy(): void {
     ViewerIdentity.active = false;
+    ScoreScope.team = false;
     this.titleService.setTitle('DRES');
   }
 

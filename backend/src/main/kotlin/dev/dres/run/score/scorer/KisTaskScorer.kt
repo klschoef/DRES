@@ -18,8 +18,8 @@ class KisTaskScorer(
     private val countdownDuration: Long = 0L
 ) : AbstractTaskScorer(scoreable, store) {
 
-    constructor(run: TaskRun, parameters: Map<String, String>, store: TransientEntityStore?, countdownDuration: Long = 0L) : this(
-        run,
+    constructor(scoreable: Scoreable, parameters: Map<String, String>, store: TransientEntityStore?, countdownDuration: Long = 0L) : this(
+        scoreable,
         parameters.getOrDefault("maxPointsPerTask", "$defaultmaxPointsPerTask").toDoubleOrNull() ?: defaultmaxPointsPerTask,
         parameters.getOrDefault("maxPointsAtTaskEnd", "$defaultmaxPointsAtTaskEnd").toDoubleOrNull() ?: defaultmaxPointsAtTaskEnd,
         parameters.getOrDefault("penaltyPerWrongSubmission", "$defaultpenaltyPerWrongSubmission").toDoubleOrNull() ?: defaultpenaltyPerWrongSubmission,
