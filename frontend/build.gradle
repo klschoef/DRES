@@ -40,6 +40,12 @@ def buildFrontend = tasks.register('buildFrontend', YarnTask) {
 
 def packageFrontend = tasks.register('packageFrontend', Zip) {
     dependsOn buildFrontend
+    /*
+     * Keep the real dates of the files. Gradle 9 sets the date of every file in an archive to 1980-02-01; the web
+     * server derives 'Last-Modified' and 'ETag' from it, so index.html looked unchanged after every update and
+     * browsers kept using their old copy (and with it the old viewer).
+     */
+    preserveFileTimestamps = true
     archiveBaseName = 'dres-frontend'
     archiveExtension = 'jar'
     destinationDirectory = layout.buildDirectory.dir("lib")
