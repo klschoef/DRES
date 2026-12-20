@@ -2,6 +2,7 @@ import { Component, Input, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, O
 import { Observable, combineLatest, of } from 'rxjs';
 import { catchError, map, switchMap, sampleTime, shareReplay, retry, startWith } from 'rxjs/operators';
 import { ApiEvaluationInfo, ApiEvaluationState, EvaluationScoresService, EvaluationService } from '../../../../openapi';
+import { ScoreScope } from '../score-scope.interceptor';
 import { CommonModule } from '@angular/common';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
@@ -61,8 +62,10 @@ export class CompactTeamsViewerComponent implements OnInit, OnDestroy {
       map(([info, scoreMap, submissions]) => {
         if (!info || !info.teams) return [];
 
-        const teamsWithScores = info.teams.map(team => {
-          const teamSubmissions = submissions.filter(s => s.teamId === team.id).flatMap(s => s.answers);
+        /* One entry per user, or one entry per team (with the submissions of all its users) while team scores are displayed. */
+        const teamsWithScores = ScoreScope.displayTeams(info.teams).map(team => {
+          const members = ScoreScope.memberIds(team, info.teams);
+          const teamSubmissions = submissions.filter(s => members.includes(s.teamId)).flatMap(s => s.answers);
           
           return {
             id: team.id,

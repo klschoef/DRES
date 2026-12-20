@@ -2,6 +2,7 @@ import { Component, Input, OnInit } from '@angular/core';
 import { Observable, combineLatest, of } from 'rxjs';
 import { catchError, map, switchMap, filter, sampleTime } from 'rxjs/operators';
 import { ApiEvaluationInfo, ApiEvaluationState, EvaluationScoresService } from '../../../../openapi';
+import { ScoreScope } from '../score-scope.interceptor';
 import { CommonModule } from '@angular/common';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
@@ -32,7 +33,8 @@ export class LeaderboardViewerComponent implements OnInit {
       map(([info, scores]) => {
         if (!info || !info.teams || !scores || scores.length === 0) return [];
 
-        const players = info.teams.map(team => {
+        /* One entry per user, or one entry per team while team scores are displayed. */
+        const players = ScoreScope.displayTeams(info.teams).map(team => {
           let totalScore = 0;
           // Tally up the total score from all groups, ignoring the 'sum' and 'average' meta-fields
           scores.filter(s => s.name !== 'sum' && s.name !== 'average').forEach(group => {

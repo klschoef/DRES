@@ -2,6 +2,7 @@ import { Component, Input, OnInit } from '@angular/core';
 import { Observable, combineLatest, of } from 'rxjs';
 import { catchError, map, switchMap, filter, sampleTime } from 'rxjs/operators';
 import { ApiEvaluationInfo, ApiEvaluationState, EvaluationScoresService } from '../../../../openapi';
+import { ScoreScope } from '../score-scope.interceptor';
 import { CommonModule } from '@angular/common';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
@@ -47,7 +48,8 @@ export class CompactScoreGraphComponent implements OnInit {
 
         let globalMaxScore = 0;
 
-        const teamsData = info.teams.map(team => {
+        /* One row per user, or one row per team while team scores are displayed. */
+        const teamsData = ScoreScope.displayTeams(info.teams).map(team => {
           let totalScore = 0;
           const segments: any[] = [];
 

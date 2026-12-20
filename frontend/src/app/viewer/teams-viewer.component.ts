@@ -14,8 +14,9 @@ import {AppConfig} from '../app.config';
 import {animate, keyframes, style, transition, trigger} from '@angular/animations';
 import {
   ApiAnswerType, ApiEvaluationInfo, ApiEvaluationState, ApiMediaItem, ApiScoreOverview,
-  ApiSubmission, ApiTeam, ApiVerdictStatus, EvaluationScoresService, EvaluationService
+  ApiSubmission, ApiTeam, ApiTeamInfo, ApiVerdictStatus, EvaluationScoresService, EvaluationService
 } from '../../../openapi';
+import { ScoreScope } from './score-scope.interceptor';
 import { HttpErrorResponse } from '@angular/common/http';
 
 /**
@@ -147,7 +148,9 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
       map(([submissions, info]) => {
         const submissionsPerTeam = new Map<string, ApiSubmission[]>();
         info.teams.forEach((t) => {
-          submissionsPerTeam.set(t.id, submissions.filter((s) => s.teamId === t.id));
+          /* While team scores are displayed, a team is shown with the submissions of all its users. */
+          const members = ScoreScope.memberIds(t, info.teams);
+          submissionsPerTeam.set(t.id, submissions.filter((s) => members.includes(s.teamId)));
         });
         return submissionsPerTeam;
       }),
@@ -264,6 +267,23 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
    */
   public teamLogo(teamId: string): string {
     return this.config.resolveApiUrl(`/template/logo/${teamId}`);
+  }
+
+  /** Input and result of the last call of displayTeams(); the result is kept, so that the tiles are not rendered anew. */
+  private displayedFor: ApiTeamInfo[] = null;
+  private displayedTeamScores = false;
+  private displayed: ApiTeamInfo[] = null;
+
+  /**
+   * Returns the tiles to display: one per user, or one per team while team scores are displayed (see ScoreScope).
+   */
+  public displayTeams(teams: ApiTeamInfo[]): ApiTeamInfo[] {
+    if (teams !== this.displayedFor || ScoreScope.team !== this.displayedTeamScores) {
+      this.displayedFor = teams;
+      this.displayedTeamScores = ScoreScope.team;
+      this.displayed = ScoreScope.displayTeams(teams);
+    }
+    return this.displayed;
   }
 
   /**

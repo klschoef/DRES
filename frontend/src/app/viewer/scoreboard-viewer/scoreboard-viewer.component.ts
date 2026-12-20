@@ -13,6 +13,7 @@ import {
 } from 'ng-apexcharts';
 import { catchError, map, sampleTime, switchMap } from 'rxjs/operators';
 import {ApiEvaluationInfo, ApiEvaluationState, ApiScore, ApiScoreOverview, ApiTeamInfo, EvaluationScoresService} from '../../../../openapi';
+import { ScoreScope } from '../score-scope.interceptor';
 import { HttpErrorResponse } from '@angular/common/http';
 
 /**
@@ -148,7 +149,9 @@ export class ScoreboardViewerComponent implements OnInit {
 
     /* Generate series. */
     const series = combineLatest([score, this.teams, this.currentTaskGroup]).pipe(
-      map(([scores, team, taskGroup]) => {
+      map(([scores, allTeams, taskGroup]) => {
+        /* One bar per user, or one bar per team while team scores are displayed. */
+        const team = ScoreScope.displayTeams(allTeams);
         if (scores == null) {
           /* If we know the team, at least we can zero the teams */
           if (team != null) {
@@ -217,7 +220,9 @@ export class ScoreboardViewerComponent implements OnInit {
 
     /* Generate series. */
     const series = combineLatest([score, this.teams]).pipe(
-      map(([scores, team]) => {
+      map(([scores, allTeams]) => {
+        /* One bar per user, or one bar per team while team scores are displayed. */
+        const team = ScoreScope.displayTeams(allTeams);
         if (scores == null) {
           return [{ name: 'Empty', data: [] }];
         }
