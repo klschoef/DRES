@@ -2,6 +2,13 @@
   <h2>Teams</h2>
   <div class="spacer-flex"></div>
   <button mat-button
+          aria-label="Add teams from a CSV file."
+          matTooltip="Add many teams at once from a CSV file, with their users and logos."
+          (click)="addTeamsBulk()">
+    <mat-icon>playlist_add</mat-icon>
+    Add teams from CSV
+  </button>
+  <button mat-button
           aria-label="Add new team."
           matTooltip="Add new team."
           (click)="addTeam()">

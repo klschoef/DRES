@@ -1,0 +1,34 @@
+.bulk-example {
+  margin: 0 0 1em 0;
+  padding: 0.5em 1em;
+  overflow-x: auto;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  border-radius: 4px;
+}
+
+.bulk-preview {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: 4px 8px;
+    text-align: left;
+    vertical-align: middle;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.4);
+  }
+}
+
+.bulk-logo {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.bulk-skipped {
+  opacity: 0.6;
+}
+
+.bulk-problem {
+  color: #f2994a;
+}
