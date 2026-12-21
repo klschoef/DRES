@@ -1,0 +1,516 @@
+/*
+ * Styles of the views of the "Ranked View" of the viewer (see ranked-views.ts). The elements are created by the
+ * views themselves, so these styles are not scoped to an Angular component; all classes start with "rk-".
+ * The colours work on the dark and on the light theme: text colours are inherited, backgrounds are translucent.
+ */
+
+/* ── Scrollable list sorted by score ─────────────────────────────────────────────────────────────────────────── */
+
+.rk-list-host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  font-size: clamp(13px, 0.95vw, 20px);
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-summary {
+  flex: 0 0 auto;
+  padding: 0 0.6em 0.4em 0.6em;
+  font-size: 0.85em;
+  opacity: 0.7;
+}
+
+.rk-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.rk-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.2em 1.7em minmax(5em, 38%) minmax(2em, 1fr) 3.6em;
+  align-items: center;
+  column-gap: 0.5em;
+  height: 2.1em;
+  padding: 0 0.6em 0 0.2em;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
+  border-radius: 4px;
+  background: transparent;
+}
+
+.rk-row .rk-rank {
+  justify-self: end;
+  min-width: 1.7em;
+  padding: 0.05em 0.3em;
+  border-radius: 0.8em;
+  text-align: center;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.rk-row .rk-logo {
+  width: 1.6em;
+  height: 1.6em;
+  object-fit: contain;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.rk-row .rk-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.rk-row .rk-track {
+  display: block;
+  height: 0.95em;
+  border-radius: 0.5em;
+  background: rgba(128, 128, 128, 0.2);
+  overflow: hidden;
+}
+
+.rk-row .rk-bar {
+  display: flex;
+  width: 0;
+  height: 100%;
+  border-radius: 0.5em;
+  background: var(--rk-color, #888888);
+  transition: width 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* A bar that is divided into the parts of the score (e.g., one part per task group). */
+.rk-row .rk-bar:has(.rk-seg) {
+  background: transparent;
+}
+
+.rk-row .rk-seg {
+  flex: 1 0 0;
+  min-width: 0;
+  height: 100%;
+  background: var(--rk-color, #888888);
+}
+
+.rk-row .rk-seg + .rk-seg {
+  margin-left: 1px;
+}
+
+.rk-row .rk-score {
+  justify-self: end;
+  font-weight: 700;
+}
+
+.rk-row .rk-delta {
+  position: absolute;
+  right: 4.6em;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 0.45em;
+  border-radius: 0.8em;
+  font-size: 0.85em;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ── Horizontally scrollable strip of tiles sorted by score ──────────────────────────────────────────────────── */
+
+.rk-tiles-host {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-scroller {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+}
+
+.rk-strip {
+  display: flex;
+  flex-direction: row;
+  column-gap: 8px;
+  width: max-content;
+  padding: 6px 4px;
+}
+
+.rk-tile {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 118px;
+  height: 158px;
+  padding: 8px 6px 6px 6px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  /* The colour of the team, darkened so that white text is readable on it. */
+  background: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.45)), var(--rk-color, #888888);
+  color: #ffffff;
+}
+
+.rk-tile .rk-rank {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  min-width: 1.6em;
+  padding: 0 0.35em;
+  border-radius: 0.8em;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.rk-tile .rk-delta {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  padding: 0 0.4em;
+  border-radius: 0.8em;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rk-tile .rk-logo {
+  width: 50px;
+  height: 50px;
+  margin-top: 16px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.rk-tile .rk-name {
+  width: 100%;
+  margin-top: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rk-tile .rk-score {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.rk-counts {
+  display: flex;
+  column-gap: 4px;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.rk-counts > span {
+  min-width: 1.6em;
+  padding: 0 0.3em;
+  border-radius: 4px;
+  text-align: center;
+  color: #ffffff;
+}
+
+.rk-correct {
+  background: #2e7d32;
+}
+
+.rk-wrong {
+  background: #c62828;
+}
+
+.rk-pending {
+  background: #8d6e00;
+}
+
+/* ── States shared by rows and tiles ─────────────────────────────────────────────────────────────────────────── */
+
+/* Without points yet. */
+.rk-row.rk-zero,
+.rk-tile.rk-zero {
+  opacity: 0.6;
+}
+
+/* The first three ranks. */
+.rk-first .rk-rank {
+  background: #d4a017;
+  color: #1a1a1a;
+  opacity: 1;
+}
+
+.rk-second .rk-rank {
+  background: #b8bcc2;
+  color: #1a1a1a;
+  opacity: 1;
+}
+
+.rk-third .rk-rank {
+  background: #b87333;
+  color: #1a1a1a;
+  opacity: 1;
+}
+
+/* An entry on its way to a better position is drawn above the others. */
+.rk-climbing {
+  z-index: 2;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.rk-row.rk-climbing {
+  background: rgba(128, 128, 128, 0.35);
+}
+
+/* A score that has just changed: the entry lights up and shows by how much. */
+.rk-up .rk-delta {
+  background: #2e7d32;
+  animation: rk-delta 2600ms ease-out forwards;
+}
+
+.rk-down .rk-delta {
+  background: #c62828;
+  animation: rk-delta 2600ms ease-out forwards;
+}
+
+.rk-row.rk-up {
+  animation: rk-flash-up 2600ms ease-out;
+}
+
+.rk-row.rk-down {
+  animation: rk-flash-down 2600ms ease-out;
+}
+
+.rk-tile.rk-up {
+  animation: rk-ring-up 2600ms ease-out;
+}
+
+.rk-tile.rk-down {
+  animation: rk-ring-down 2600ms ease-out;
+}
+
+@keyframes rk-delta {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes rk-flash-up {
+  0% {
+    background: rgba(76, 175, 80, 0.55);
+  }
+  100% {
+    background: rgba(76, 175, 80, 0);
+  }
+}
+
+@keyframes rk-flash-down {
+  0% {
+    background: rgba(244, 67, 54, 0.55);
+  }
+  100% {
+    background: rgba(244, 67, 54, 0);
+  }
+}
+
+@keyframes rk-ring-up {
+  0% {
+    box-shadow: 0 0 0 4px rgba(102, 220, 110, 1), 0 0 18px 6px rgba(102, 220, 110, 0.7);
+  }
+  100% {
+    box-shadow: 0 0 0 4px rgba(102, 220, 110, 0), 0 0 18px 6px rgba(102, 220, 110, 0);
+  }
+}
+
+@keyframes rk-ring-down {
+  0% {
+    box-shadow: 0 0 0 4px rgba(255, 99, 88, 1), 0 0 18px 6px rgba(255, 99, 88, 0.7);
+  }
+  100% {
+    box-shadow: 0 0 0 4px rgba(255, 99, 88, 0), 0 0 18px 6px rgba(255, 99, 88, 0);
+  }
+}
+
+/* ── Text fitted to its box ──────────────────────────────────────────────────────────────────────────────────── */
+
+.rk-fit-host {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+.rk-fit-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* A text that is too long starts at the top and fades out at the edges of the box while it scrolls. */
+.rk-fit-box.rk-fit-overflowing {
+  align-items: flex-start;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 93%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 93%, transparent 100%);
+}
+
+.rk-fit-text {
+  width: 100%;
+  margin: 0;
+  padding: 0 0.6em;
+  box-sizing: border-box;
+  text-align: center;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rk-row .rk-bar {
+    transition: none;
+  }
+
+  .rk-up,
+  .rk-down,
+  .rk-up .rk-delta,
+  .rk-down .rk-delta {
+    animation-duration: 1ms;
+  }
+}
+
+/* A tile that moves far, while the strip is zoomed out: outlined, with the outline as thick as on a full-size tile. */
+.rk-tile.rk-far {
+  z-index: 3;
+  outline: calc(3px / var(--rk-zoom, 1)) solid #ffffff;
+  outline-offset: calc(2px / var(--rk-zoom, 1));
+}
+
+/* ── The cards the views are placed in (see the components in this folder) ────────────────────────────────────── */
+
+.rk-card {
+  box-sizing: border-box;
+  padding: 12px;
+}
+
+/* A list needs a limited height to scroll in. */
+.rk-card-list {
+  display: flex;
+  flex-direction: column;
+  height: clamp(260px, 56vh, 1400px);
+}
+
+.rk-title {
+  flex: 0 0 auto;
+  margin: 0 0 6px 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.rk-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The box a text hint is fitted to. */
+.rk-fit-area {
+  height: clamp(180px, 44vh, 1100px);
+}
+
+/* ── Information about the entry the mouse pointer is on ─────────────────────────────────────────────────────── */
+
+.rk-tip {
+  position: fixed;
+  z-index: 1200;
+  display: none;
+  min-width: 180px;
+  max-width: 340px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(20, 20, 24, 0.96);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.rk-tip-head,
+.rk-tip-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rk-tip-head {
+  font-weight: 700;
+}
+
+.rk-tip-name,
+.rk-tip-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rk-tip-score,
+.rk-tip-value {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.rk-tip-line {
+  opacity: 0.75;
+}
+
+.rk-tip-line + .rk-tip-part {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.rk-tip-swatch {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+/* With the viewer in full-screen mode there is more room. */
+html.dres-viewer-fullscreen .rk-card-list {
+  height: clamp(260px, 66vh, 1700px);
+}
+
+html.dres-viewer-fullscreen .rk-fit-area {
+  height: clamp(180px, 54vh, 1400px);
+}

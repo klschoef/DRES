@@ -1,4 +1,6 @@
 @use '@angular/material' as mat;
+/* The views of the "Ranked View" of the viewer build their elements themselves, so their styles are global. */
+@use './app/viewer/ranked/ranked-views';
 /* You can add global styles to this file, and also import other style files */
 @include mat.core();
 
@@ -130,4 +132,16 @@ app-judgement-media-viewer .mat-progress-bar-buffer {
 
 .strong {
   font-weight: bold;
+}
+
+/*
+ * Full-screen mode of the viewer (see RunViewerComponent.toggleFullScreen): the DRES menu is hidden and the viewer
+ * uses the whole window. The header of the viewer is hidden by the viewer itself.
+ */
+html.dres-viewer-fullscreen app-root > mat-toolbar {
+  display: none !important;
+}
+
+html.dres-viewer-fullscreen #container {
+  margin: 10px 14px 0 14px;
 }

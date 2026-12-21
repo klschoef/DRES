@@ -56,6 +56,9 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
   /** Observable that fires whenever the active task template changes. Emits the {@link ApiEvaluationState} that triggered the fire. */
   @Input() taskChanged: Observable<ApiEvaluationState>;
 
+  /** True to fit text hints to the available space (see TextObjectPreviewComponent.fit). */
+  @Input() fitText = false;
+
   /** Seconds duration remaining for early warning. Default is 60 */
   @Input() earlyWarningThreshold: number = 60;
 

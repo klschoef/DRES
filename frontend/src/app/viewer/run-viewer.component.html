@@ -7,8 +7,20 @@
     </mat-card-content>
   </mat-card>
 </div>
+<!-- Shown in full-screen mode instead of the header; hardly visible until the mouse pointer is on it. -->
+<div class="viewer-fullscreen-buttons" *ngIf="fullScreen">
+  <button mat-icon-button
+          (click)="toggleTeamScores()"
+          [attr.aria-label]="teamScores ? 'Showing team scores. Switch to user scores.' : 'Showing user scores. Switch to team scores.'"
+          [matTooltip]="teamScores ? 'Showing team scores. Click to show user scores.' : 'Showing user scores. Click to show team scores.'">
+    <mat-icon>{{ teamScores ? 'groups' : 'person' }}</mat-icon>
+  </button>
+  <button mat-icon-button (click)="toggleFullScreen()" aria-label="Leave full-screen mode" matTooltip="Leave full-screen mode (Esc)">
+    <mat-icon>fullscreen_exit</mat-icon>
+  </button>
+</div>
 <div class="grid">
-  <div *ngIf="!(noUi | async)" class="header">
+  <div *ngIf="!(noUi | async) && !fullScreen" class="header">
     <mat-card appearance="outlined">
       <mat-card-header>
         <mat-card-title>
@@ -26,6 +38,10 @@
                 [attr.aria-label]="teamScores ? 'Showing team scores. Switch to user scores.' : 'Showing user scores. Switch to team scores.'"
                 [matTooltip]="teamScores ? 'Showing team scores. Click to show user scores.' : 'Showing user scores. Click to show team scores.'">
           <mat-icon>{{ teamScores ? 'groups' : 'person' }}</mat-icon>
+        </button>
+
+        <button mat-icon-button (click)="toggleFullScreen()" aria-label="Full-screen mode" matTooltip="Full screen, without the DRES menu and this bar">
+          <mat-icon>fullscreen</mat-icon>
         </button>
 
         <button mat-icon-button [matMenuTriggerFor]="layoutPresetsMenu" matTooltip="Layout Presets">
@@ -151,6 +167,28 @@
         [info]="info"
         [state]="state"
       ></app-compact-score-graph>
+      <app-task-viewer
+        *ngSwitchCase="'player_fit'"
+        [evaluationId]="evaluationId"
+        [info]="info"
+        [state]="state"
+        [taskChanged]="taskChanged"
+        [taskStarted]="taskStarted"
+        [taskEnded]="taskEnded"
+        [fitText]="true"
+      ></app-task-viewer>
+      <app-ranked-score-list
+        *ngSwitchCase="'ranked_group_score'"
+        [competitionOverview]="false"
+        [info]="info"
+        [state]="state"
+      ></app-ranked-score-list>
+      <app-ranked-score-list
+        *ngSwitchCase="'ranked_competition_score'"
+        [competitionOverview]="true"
+        [info]="info"
+        [state]="state"
+      ></app-ranked-score-list>
     </div>
 
     <div
@@ -195,6 +233,28 @@
         [info]="info"
         [state]="state"
       ></app-compact-score-graph>
+      <app-task-viewer
+        *ngSwitchCase="'player_fit'"
+        [evaluationId]="evaluationId"
+        [info]="info"
+        [state]="state"
+        [taskChanged]="taskChanged"
+        [taskStarted]="taskStarted"
+        [taskEnded]="taskEnded"
+        [fitText]="true"
+      ></app-task-viewer>
+      <app-ranked-score-list
+        *ngSwitchCase="'ranked_group_score'"
+        [competitionOverview]="false"
+        [info]="info"
+        [state]="state"
+      ></app-ranked-score-list>
+      <app-ranked-score-list
+        *ngSwitchCase="'ranked_competition_score'"
+        [competitionOverview]="true"
+        [info]="info"
+        [state]="state"
+      ></app-ranked-score-list>
     </div>
 
     <div
@@ -239,6 +299,28 @@
         [info]="info"
         [state]="state"
       ></app-compact-score-graph>
+      <app-task-viewer
+        *ngSwitchCase="'player_fit'"
+        [evaluationId]="evaluationId"
+        [info]="info"
+        [state]="state"
+        [taskChanged]="taskChanged"
+        [taskStarted]="taskStarted"
+        [taskEnded]="taskEnded"
+        [fitText]="true"
+      ></app-task-viewer>
+      <app-ranked-score-list
+        *ngSwitchCase="'ranked_group_score'"
+        [competitionOverview]="false"
+        [info]="info"
+        [state]="state"
+      ></app-ranked-score-list>
+      <app-ranked-score-list
+        *ngSwitchCase="'ranked_competition_score'"
+        [competitionOverview]="true"
+        [info]="info"
+        [state]="state"
+      ></app-ranked-score-list>
     </div>
   </div>
 
@@ -256,6 +338,18 @@
       [state]="state"
       [taskEnded]="taskEnded"
     ></app-compact-teams-viewer>
+    <app-ranked-teams
+      *ngSwitchCase="'ranked_team_score'"
+      [ranked]="true"
+      [info]="info"
+      [state]="state"
+    ></app-ranked-teams>
+    <app-ranked-teams
+      *ngSwitchCase="'follow_team_score'"
+      [ranked]="false"
+      [info]="info"
+      [state]="state"
+    ></app-ranked-teams>
   </div>
 </div>
 

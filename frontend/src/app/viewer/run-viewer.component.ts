@@ -83,6 +83,18 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
       name: 'View with Submissions',
       icon: 'assignment_turned_in',
       config: { left: 'scoreboard', center: 'player', right: 'recent_submissions', bottom: 'compact_team_score' }
+    },
+    {
+      /* For many teams: scrollable score lists sorted by score, and team tiles that are sorted by score, too. */
+      name: 'Ranked View',
+      icon: 'leaderboard',
+      config: { left: 'ranked_group_score', center: 'player_fit', right: 'ranked_competition_score', bottom: 'ranked_team_score' }
+    },
+    {
+      /* As the Ranked View, but the team tiles keep their order and the bar scrolls to the teams whose score changes. */
+      name: 'Ranked View, fixed team bar',
+      icon: 'view_week',
+      config: { left: 'ranked_group_score', center: 'player_fit', right: 'ranked_competition_score', bottom: 'follow_team_score' }
     }
   ];
 
@@ -229,6 +241,47 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
     })
   }
 
+  /** True while the viewer is in full-screen mode: without the DRES menu and without the header of the viewer. */
+  fullScreen = false;
+
+  /** The class the page has while the viewer is in full-screen mode (see styles.scss). */
+  private static readonly FULL_SCREEN_CLASS = 'dres-viewer-fullscreen';
+
+  /** Leaves the full-screen mode of the viewer, when the browser leaves its full-screen mode (e.g., with Esc). */
+  private readonly onFullScreenChange = () => {
+    if (this.fullScreen && this.document.fullscreenElement == null) {
+      this.setFullScreen(false);
+    }
+  };
+
+  /**
+   * Switches the full-screen mode of the viewer on or off: in full-screen mode the DRES menu and the header of the
+   * viewer are hidden, and the browser is asked to display the page in full screen.
+   */
+  toggleFullScreen(): void {
+    const on = !this.fullScreen;
+    this.setFullScreen(on);
+    try {
+      if (on && this.document.fullscreenElement == null) {
+        /* If the browser refuses, the viewer still fills the window without menu and header. */
+        this.document.documentElement.requestFullscreen?.()?.catch(() => {});
+      } else if (!on && this.document.fullscreenElement != null) {
+        this.document.exitFullscreen?.()?.catch(() => {});
+      }
+    } catch (e) {
+      /* No full-screen mode in this browser. */
+    }
+  }
+
+  private setFullScreen(on: boolean): void {
+    this.fullScreen = on;
+    this.document.documentElement.classList.toggle(RunViewerComponent.FULL_SCREEN_CLASS, on);
+    this.document.removeEventListener('fullscreenchange', this.onFullScreenChange);
+    if (on) {
+      this.document.addEventListener('fullscreenchange', this.onFullScreenChange);
+    }
+  }
+
   /** True, if this viewer displays team scores instead of user scores (see ScoreScope). */
   get teamScores(): boolean {
     return ScoreScope.team;
@@ -263,6 +316,9 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     ViewerIdentity.active = false;
     ScoreScope.team = false;
+    if (this.fullScreen) {
+      this.toggleFullScreen();
+    }
     this.titleService.setTitle('DRES');
   }
 
