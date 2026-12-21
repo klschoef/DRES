@@ -1,4 +1,4 @@
-import { findTeamLogo, TeamLogo } from "./team-logo-zip";
+import { findTeamLogo, teamGroupName, TeamLogo } from "./team-logo-zip";
 
 /**
  * The logic of the bulk import of teams from a CSV file, independent of the dialog: reading the CSV text, working
@@ -55,6 +55,18 @@ export interface BulkPlan {
   rows: BulkRow[];
   /** Folders of the ZIP file with a logo that no team uses. */
   unusedLogos: string[];
+  /** Teams of the template that are not in the CSV file and have no users after the import. */
+  emptyTeams: PlanTeam[];
+}
+
+/** How the CSV file is imported. */
+export interface BulkOptions {
+  /**
+   * True, if every user of a line becomes a team of their own, named like the team of the line followed by "-1",
+   * "-2", ... (e.g., "divexplore-1" and "divexplore-2"). Every user then has a score of their own, and the viewer
+   * can combine the users of a team into the team score.
+   */
+  teamPerUser?: boolean;
 }
 
 /** A team to add to a template (existing is null) or to replace an existing team of the template with. */
@@ -118,20 +130,73 @@ function splitLine(line: string, delimiter: string): string[] {
   return cells;
 }
 
+/** A colour like #BF0000. */
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** A line of the CSV file: the name of the team, the usernames given for it and the colour given for it. */
+interface CsvTeam {
+  team: string;
+  usernames: string[];
+  color: string;
+}
+
+/** Splits the content of a cell into usernames, which are separated by space, comma, semicolon or |. */
+function usernamesOf(cell: string): string[] {
+  return cell.split(/[\s,;|]+/).filter((username) => username.length > 0);
+}
+
 /**
  * Finds the columns of the CSV file by its header line. A line is a header line, if one of its cells names the
- * team column ("team", "teamname", "team name" or "name").
+ * team column ("team", "teamname", "team name" or "name"). There can be several columns with users (e.g., "user1"
+ * and "user2").
  *
- * @return The indices of the columns (-1 for a missing one), or null, if the line is not a header line.
+ * @return The indices of the columns (-1 for a missing colour column), or null, if the line is not a header line.
  */
-function columnsOf(line: string[]): { team: number; users: number; color: number } | null {
+function columnsOf(line: string[]): { team: number; users: number[]; color: number } | null {
   const header = line.map((cell) => cell.toLowerCase().replace(/[\s_\-()]/g, ''));
-  const users = header.findIndex((cell) => cell.includes('user') || cell.includes('member'));
-  const team = header.findIndex((cell, index) => index !== users && (cell.startsWith('team') || cell === 'name'));
+  const users: number[] = [];
+  header.forEach((cell, index) => {
+    if (cell.includes('user') || cell.includes('member')) {
+      users.push(index);
+    }
+  });
+  const team = header.findIndex((cell, index) => !users.includes(index) && (cell.startsWith('team') || cell === 'name'));
   if (team < 0) {
     return null;
   }
-  return { team: team, users: users, color: header.findIndex((cell) => cell.startsWith('colo')) };
+  return { team: team, users: users, color: header.findIndex((cell, index) => !users.includes(index) && cell.startsWith('colo')) };
+}
+
+/**
+ * Reads the teams from CSV text.
+ *
+ * With a header line, the columns are found by their names. Without one, the first cell of a line is the team, a
+ * cell that is a colour like #BF0000 is the colour, and all other cells are usernames; so "team,users,color" and
+ * "team,user1,user2" both work without a header line.
+ */
+export function readCsvTeams(text: string): CsvTeam[] {
+  const cells = parseCsv(text);
+  const header = cells.length > 0 ? columnsOf(cells[0]) : null;
+  if (header != null) {
+    const cellOf = (line: string[], column: number) => (column > -1 && column < line.length ? line[column] : '');
+    return cells.slice(1).map((line) => {
+      const usernames: string[] = [];
+      header.users.forEach((column) => usernamesOf(cellOf(line, column)).forEach((username) => usernames.push(username)));
+      return { team: cellOf(line, header.team), usernames: usernames, color: cellOf(line, header.color) };
+    });
+  }
+  return cells.map((line) => {
+    const usernames: string[] = [];
+    let color = '';
+    line.slice(1).forEach((cell) => {
+      if (color.length === 0 && COLOR.test(cell)) {
+        color = cell;
+      } else {
+        usernamesOf(cell).forEach((username) => usernames.push(username));
+      }
+    });
+    return { team: line.length > 0 ? line[0] : '', usernames: usernames, color: color };
+  });
 }
 
 /**
@@ -141,23 +206,23 @@ function columnsOf(line: string[]): { team: number; users: number; color: number
  * @param allUsers All users of DRES, or null, if they are not known yet.
  * @param teams The teams of the template.
  * @param logos The logos from the ZIP file by the lower-case name of their folder.
+ * @param options How the CSV file is imported.
  */
-export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, teams: PlanTeam[], logos: Map<string, TeamLogo>): BulkPlan {
-  const cells = parseCsv(csvText);
+export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, teams: PlanTeam[], logos: Map<string, TeamLogo>, options: BulkOptions = {}): BulkPlan {
   const users: PlanUser[] = allUsers ?? [];
 
-  /* Columns: by the header line, if there is one, else team, users, color. */
-  let columns = { team: 0, users: 1, color: 2 };
-  let first = 0;
-  const header = cells.length > 0 ? columnsOf(cells[0]) : null;
-  if (header != null) {
-    columns = header;
-    first = 1;
-  }
-  const cellOf = (line: string[], column: number) => (column > -1 && column < line.length ? line[column] : '');
+  /* The teams to import: the lines of the CSV file, or one team per user of a line. */
+  const lines: CsvTeam[] = [];
+  readCsvTeams(csvText).forEach((line) => {
+    if (options.teamPerUser === true && line.usernames.length > 0) {
+      line.usernames.forEach((username, index) => lines.push({ team: `${line.team}-${index + 1}`, usernames: [username], color: line.color }));
+    } else {
+      lines.push(line);
+    }
+  });
 
-  /* Names of the teams in the CSV file; the teams of the template with these names are replaced. */
-  const names = cells.slice(first).map((line) => cellOf(line, columns.team).toLowerCase());
+  /* Names of the teams to import; the teams of the template with these names are replaced. */
+  const names = lines.map((line) => line.team.toLowerCase());
 
   /* Members of the teams of the template that are not replaced: user ID to name of the team. */
   const memberOf = new Map<string, string>();
@@ -171,8 +236,8 @@ export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, tea
   const seen = new Set<string>();
   const usedLogos = new Set<string>();
   const rows: BulkRow[] = [];
-  for (const line of cells.slice(first)) {
-    const name = cellOf(line, columns.team);
+  for (const line of lines) {
+    const name = line.team;
     const key = name.toLowerCase();
     const problems: string[] = [];
     const notes: string[] = [];
@@ -187,11 +252,8 @@ export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, tea
     seen.add(key);
     const existing = skip ? null : teams.find((team) => (team.name ?? '').toLowerCase() === key) ?? null;
 
-    /* Users: separated by space, comma, semicolon or |; without users, the user named like the team. */
-    let usernames = cellOf(line, columns.users).split(/[\s,;|]+/).filter((username) => username.length > 0);
-    if (usernames.length === 0) {
-      usernames = [name];
-    }
+    /* Users: those given in the line; without users, the user named like the team. */
+    const usernames = line.usernames.length > 0 ? line.usernames : [name];
     const members: PlanUser[] = [];
     if (!skip) {
       for (const username of usernames) {
@@ -224,10 +286,10 @@ export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, tea
     }
 
     /* Colour. */
-    let color: string | null = cellOf(line, columns.color);
+    let color: string | null = line.color;
     if (color.length === 0) {
       color = null;
-    } else if (!/^#[0-9a-fA-F]{6}$/.test(color)) {
+    } else if (!COLOR.test(color)) {
       problems.push(`'${color}' is not a colour like #BF0000; ${existing != null ? 'the team keeps its colour' : 'a colour is chosen automatically'}.`);
       color = null;
     }
@@ -237,7 +299,9 @@ export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, tea
     if (logo != null) {
       usedLogos.add(logo.folder.toLowerCase());
     } else if (!skip && logos.size > 0) {
-      problems.push(`The ZIP file has no folder '${name}' with a logo${existing != null ? '; the team keeps its logo' : ''}.`);
+      const group = teamGroupName(name);
+      const folders = group !== name ? `'${group}' or '${name}'` : `'${name}'`;
+      problems.push(`The ZIP file has no folder ${folders} with a logo${existing != null ? '; the team keeps its logo' : ''}.`);
     }
 
     rows.push({
@@ -261,7 +325,12 @@ export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, tea
       unusedLogos.push(logo.folder);
     }
   });
-  return { rows: rows, unusedLogos: unusedLogos };
+
+  /* Teams of the template that are not replaced and have no users (left) after the import. */
+  const emptyTeams = teams.filter(
+    (team) => !names.includes((team.name ?? '').toLowerCase()) && (team.users ?? []).every((user) => assigned.has(user.id))
+  );
+  return { rows: rows, unusedLogos: unusedLogos, emptyTeams: emptyTeams };
 }
 
 /**
@@ -270,8 +339,9 @@ export function planBulkImport(csvText: string, allUsers: PlanUser[] | null, tea
  *
  * @param teams The teams of the template; the array is changed.
  * @param results The teams to add or to replace existing teams with.
+ * @param remove Teams of the template to remove (see BulkPlan.emptyTeams).
  */
-export function applyBulkImport(teams: PlanTeam[], results: BulkResult[]): void {
+export function applyBulkImport(teams: PlanTeam[], results: BulkResult[], remove: PlanTeam[] = []): void {
   const owner = new Map<string, PlanTeam>();
   results.forEach((result) => result.assignedUserIds.forEach((id) => owner.set(id, result.team)));
 
@@ -287,6 +357,13 @@ export function applyBulkImport(teams: PlanTeam[], results: BulkResult[]): void 
   teams.forEach((team) => {
     if (team.users != null && team.users.some((user) => owner.has(user.id) && owner.get(user.id) !== team)) {
       team.users = team.users.filter((user) => !owner.has(user.id) || owner.get(user.id) === team);
+    }
+  });
+
+  remove.forEach((team) => {
+    const index = teams.indexOf(team);
+    if (index > -1) {
+      teams.splice(index, 1);
     }
   });
 }

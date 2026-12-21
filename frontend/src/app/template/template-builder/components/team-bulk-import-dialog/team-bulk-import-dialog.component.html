@@ -3,11 +3,14 @@
   <details [open]="rows.length === 0">
     <summary>Format of the CSV file and of the ZIP file with logos</summary>
     <p>
-      <strong>CSV file:</strong> one line per team with the columns <code>team,users,color</code>, separated by comma or semicolon.
-      Only <code>team</code> is required; the header line can be left out, if the columns are in this order.
+      <strong>CSV file:</strong> one line per team, separated by comma or semicolon: the name of the team, then its users,
+      then optionally a colour. Only the team is required, and the header line can be left out.
     </p>
     <ul>
-      <li><strong>users</strong>: usernames of existing users, separated by spaces. Without users, the user named like the team is assigned.</li>
+      <li>
+        <strong>users</strong>: usernames of existing users, one per column (<code>user1,user2</code>) or several in one column
+        separated by spaces (<code>users</code>). Without users, the user named like the team is assigned.
+      </li>
       <li><strong>color</strong>: a colour like <code>#BF0000</code>. Without a colour, one is chosen automatically.</li>
     </ul>
     <pre class="bulk-example">{{ example }}</pre>
@@ -39,6 +42,19 @@
     <span *ngIf="zipName != null && zipProblem == null">{{ zipName }}: {{ logoCount }} logo(s)</span>
   </div>
   <p *ngIf="zipProblem != null" class="bulk-problem">{{ zipName }}: {{ zipProblem }}</p>
+
+  <div class="bulk-options">
+    <label>
+      <input type="checkbox" [checked]="teamPerUser" (change)="setTeamPerUser($any($event.target).checked)" />
+      One team per user: every user of a line becomes a team of their own, named like the team followed by -1, -2, ...
+      (needed for a score per user; the viewer combines them again when it is switched to team scores)
+    </label>
+    <label *ngIf="emptyTeams.length > 0">
+      <input type="checkbox" [checked]="removeEmptyTeams" (change)="setRemoveEmptyTeams($any($event.target).checked)" />
+      Remove the {{ emptyTeams.length }} team(s) of this template that are not in the CSV file and have no users after the
+      import: {{ emptyTeamNames }}
+    </label>
+  </div>
 
   <mat-form-field class="width-full">
     <mat-label>Teams (CSV)</mat-label>

@@ -3,7 +3,7 @@ import { MatDialogRef } from "@angular/material/dialog";
 import { ApiTeam, ApiUser, UserService } from "../../../../../../openapi";
 import { TemplateBuilderService } from "../../template-builder.service";
 import { readTeamLogos, TeamLogo } from "./team-logo-zip";
-import { BulkRow, planBulkImport } from "./team-bulk-plan";
+import { BulkRow, planBulkImport, PlanTeam } from "./team-bulk-plan";
 
 /** A team to add to the template (existing is null) or to replace an existing team of the template with. */
 export interface TeamBulkImportResult {
@@ -13,10 +13,16 @@ export interface TeamBulkImportResult {
   assignedUserIds: string[];
 }
 
+/** What the dialog returns: the teams to add or replace, and the teams of the template to remove. */
+export interface TeamBulkImportOutcome {
+  results: TeamBulkImportResult[];
+  remove: ApiTeam[];
+}
+
 /**
  * Dialog to add many teams to an evaluation template at once, from a CSV file and a ZIP file with logos.
  *
- * CSV format: one line per team with the columns team, users and color; see the description in the dialog.
+ * CSV format: one line per team with the team, its users and optionally a colour; see the description in the dialog.
  * ZIP file: one folder per team, named like the team, with the logo of the team in it.
  *
  * The CSV file is authoritative: a team of the template with the same name is replaced, and a user is moved to the
@@ -31,10 +37,10 @@ export interface TeamBulkImportResult {
 export class TeamBulkImportDialogComponent {
 
   /** Example shown in the dialog. */
-  readonly example = 'team,users,color\nprakvit1,prakvit1,#5FBF00\nprakvit2,prakvit2,\nvibro,vibro1 vibro2,#0085BF';
+  readonly example = 'team,user1,user2,color\ndivexplore,divexplore01,divexplore02,#5FBF00\nvibro,vibro1,vibro2,';
 
   /** Example of the content of the ZIP file shown in the dialog. */
-  readonly zipExample = 'logos.zip\n  prakvit/logo.png\n  vibro/vibro-logo.jpg';
+  readonly zipExample = 'logos.zip\n  divexplore/logo.png\n  vibro/vibro-logo.jpg';
 
   /** Colours for teams without a colour in the CSV file (same palette as in the dialog for a single team). */
   private static readonly PALETTE = [
@@ -56,6 +62,18 @@ export class TeamBulkImportDialogComponent {
 
   /** Number of teams that will be imported without any user. */
   withoutUsersCount = 0;
+
+  /** True, if every user of a line of the CSV file becomes a team of their own (see BulkOptions.teamPerUser). */
+  teamPerUser = false;
+
+  /** True, if the teams of the template that have no users after the import are removed. */
+  removeEmptyTeams = false;
+
+  /** Teams of the template that are not in the CSV file and have no users after the import. */
+  emptyTeams: PlanTeam[] = [];
+
+  /** The names of the emptyTeams, for display. */
+  emptyTeamNames = '';
 
   /** Name of the selected ZIP file with the logos, or null. */
   zipName: string | null = null;
@@ -114,6 +132,21 @@ export class TeamBulkImportDialogComponent {
   }
 
   /**
+   * Sets, whether every user of a line of the CSV file becomes a team of their own.
+   */
+  setTeamPerUser(value: boolean): void {
+    this.teamPerUser = value;
+    this.refresh();
+  }
+
+  /**
+   * Sets, whether the teams of the template that have no users after the import are removed.
+   */
+  setRemoveEmptyTeams(value: boolean): void {
+    this.removeEmptyTeams = value;
+  }
+
+  /**
    * Reads the logos from the selected ZIP file: for every folder, the first image in it (by name) is the logo of
    * the team named like the folder. A ZIP file selected earlier is replaced.
    */
@@ -157,11 +190,12 @@ export class TeamBulkImportDialogComponent {
   }
 
   /**
-   * Closes the dialog and returns the teams to add to the template or to replace teams of the template with.
+   * Closes the dialog and returns the teams to add to the template or to replace teams of the template with, and
+   * the teams of the template to remove.
    */
   save(): void {
     const palette = TeamBulkImportDialogComponent.PALETTE;
-    const result: TeamBulkImportResult[] = this.rows
+    const results: TeamBulkImportResult[] = this.rows
       .filter((row) => !row.skip)
       .map((row, index) => {
         const existing = row.existing as ApiTeam | null;
@@ -176,16 +210,21 @@ export class TeamBulkImportDialogComponent {
         } as ApiTeam;
         return { team: team, existing: existing, assignedUserIds: users.map((user) => user.id) } as TeamBulkImportResult;
       });
-    this.dialogRef.close(result);
+    const remove = this.removeEmptyTeams ? (this.emptyTeams as ApiTeam[]) : [];
+    this.dialogRef.close({ results: results, remove: remove } as TeamBulkImportOutcome);
   }
 
   /**
    * Builds the preview from the CSV text, the users of DRES, the selected logos and the teams of the template.
    */
   private refresh(): void {
-    const plan = planBulkImport(this.csvText, this.allUsers, this.builder.getTemplate()?.teams ?? [], this.logos);
+    const plan = planBulkImport(this.csvText, this.allUsers, this.builder.getTemplate()?.teams ?? [], this.logos, {
+      teamPerUser: this.teamPerUser,
+    });
     this.rows = plan.rows;
     this.unusedLogos = plan.unusedLogos;
+    this.emptyTeams = plan.rows.length > 0 ? plan.emptyTeams : [];
+    this.emptyTeamNames = this.emptyTeams.map((team) => team.name).join(', ');
     this.importCount = plan.rows.filter((row) => !row.skip).length;
     this.problemCount = plan.rows.filter((row) => row.problems.length > 0).length;
     this.withoutUsersCount = plan.rows.filter((row) => !row.skip && !row.keepsUsers && row.users.length === 0).length;

@@ -8,7 +8,7 @@ import { MatDialog } from "@angular/material/dialog";
 import { AppConfig } from "../../../../app.config";
 import { filter, map, tap } from "rxjs/operators";
 import { TeamBuilderDialogComponent } from "../team-builder-dialog/team-builder-dialog.component";
-import { TeamBulkImportDialogComponent, TeamBulkImportResult } from "../team-bulk-import-dialog/team-bulk-import-dialog.component";
+import { TeamBulkImportDialogComponent, TeamBulkImportOutcome } from "../team-bulk-import-dialog/team-bulk-import-dialog.component";
 import { applyBulkImport } from "../team-bulk-import-dialog/team-bulk-plan";
 import { TeamLogoUpdateDialogComponent, TeamLogoUpdateResult } from "../team-logo-update-dialog/team-logo-update-dialog.component";
 import { ActivatedRoute } from "@angular/router";
@@ -105,11 +105,17 @@ export class TeamsListComponent extends AbstractTemplateBuilderComponent impleme
    */
   public addTeamsBulk(){
     const dialogRef = this.dialog.open(TeamBulkImportDialogComponent, {width: '900px', closeOnNavigation: false});
-    dialogRef.afterClosed().pipe(filter((r) => r != null)).subscribe((results: TeamBulkImportResult[]) => {
-      applyBulkImport(this.builderService.getTemplate().teams, results);
+    dialogRef.afterClosed().pipe(filter((r) => r != null)).subscribe((outcome: TeamBulkImportOutcome) => {
+      const template = this.builderService.getTemplate();
+      applyBulkImport(template.teams, outcome.results, outcome.remove);
+      /* Also remove the removed teams from all team groups. */
+      outcome.remove.forEach((team) => {
+        template.teamGroups.forEach(g => g.teams = g.teams.filter(t => team.id ? t.id !== team.id : t.name !== team.name));
+      });
       this.builderService.update();
       this.teamTable.renderRows();
-      this.snackBar.open(`${results.length} team(s) added or replaced. Save the template to keep them.`, null, {duration: 5000});
+      const removed = outcome.remove.length > 0 ? `, ${outcome.remove.length} removed` : '';
+      this.snackBar.open(`${outcome.results.length} team(s) added or replaced${removed}. Save the template to keep the changes.`, null, {duration: 5000});
     })
   }
 
