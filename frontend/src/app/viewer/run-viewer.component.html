@@ -7,6 +7,9 @@
     </mat-card-content>
   </mat-card>
 </div>
+<!-- Plays the sounds for submissions and for the end of a task, whatever widgets are displayed. -->
+<app-viewer-sounds [state]="state"></app-viewer-sounds>
+
 <!-- Shown in full-screen mode instead of the header; hardly visible until the mouse pointer is on it. -->
 <div class="viewer-fullscreen-buttons" *ngIf="fullScreen">
   <button mat-icon-button

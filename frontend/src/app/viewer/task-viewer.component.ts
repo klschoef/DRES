@@ -107,6 +107,12 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
     if (this.config.config.effects.mute) {
       return
     }
+    /* Start from the beginning, also if the sound is still playing from the last time. */
+    try {
+      audio.currentTime = 0;
+    } catch (e) {
+      /* Not loaded yet; it then starts from the beginning anyway. */
+    }
     audio
         .play()
         .catch((reason) => console.warn('Failed to play audio effects due to an error:', reason))

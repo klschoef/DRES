@@ -91,11 +91,10 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
   /** Behaviour subject used to reset highlight animation state. */
   resetHighlight: BehaviorSubject<void> = new BehaviorSubject(null);
 
-  /** Reference to the audio elements played during countdown. */
-  @ViewChild('audio_correct') correct: ElementRef<HTMLAudioElement>;
-  @ViewChild('audio_wrong') wrong: ElementRef<HTMLAudioElement>;
-  @ViewChild('audio_applause') applause: ElementRef<HTMLAudioElement>;
-  @ViewChild('audio_trombone') trombone: ElementRef<HTMLAudioElement>;
+  /*
+   * The sound effects for submissions and for the end of a task are played by the ViewerSoundsComponent of the
+   * viewer, whatever widgets the viewer displays; this component only highlights the tiles.
+   */
 
   /** Internal subscription for playing sound effect of a task that has ended. */
   taskEndedSoundEffect: Subscription;
@@ -114,16 +113,6 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
       this.ref.detectChanges();
     }, 500);
   }
-
-    private playOnce(audio: HTMLAudioElement) {
-        if (this.config.config.effects.mute) {
-            return
-        }
-        audio
-            .play()
-            .catch((reason) => console.warn('Failed to play audio effects due to an error:', reason))
-            .then(() => {});
-    }
 
   ngAfterViewInit(): void {
     /* Create source observable; list of all submissions.  */
@@ -205,10 +194,8 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
           for (const [key, value] of delta) {
             if (value.correct > value.wrong) {
               highlight.set(key, 'correct');
-              this.playOnce(this.correct.nativeElement);
             } else if (value.wrong > value.correct) {
               highlight.set(key, 'wrong');
-              this.playOnce(this.wrong.nativeElement);
             } else {
               highlight.set(key, 'nohighlight');
             }
@@ -226,32 +213,10 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
       )
     ).pipe(shareReplay({ bufferSize: 1, refCount: true })) /* Cache last successful loading of score. *///);
 
-    /* Subscription for end of task (used to play sound effects). */
-    this.taskEndedSoundEffect = this.taskEnded
-      .pipe(
-        withLatestFrom(this.submissions),
-        map(([ended, submissions]) => {
-          for (const s of submissions) {
-              for (const a of s.answers) {
-                  if (a.status === 'CORRECT') {
-                      return true;
-                  }
-              }
-          }
-          return false;
-        })
-      )
-      .subscribe((success) => {
-          if (success) {
-            this.playOnce(this.applause.nativeElement);
-          } else {
-            this.playOnce(this.trombone.nativeElement);
-          }
-      });
   }
 
   public ngOnDestroy(): void {
-    this.taskEndedSoundEffect.unsubscribe(); /* IMPORTANT. */
+    this.taskEndedSoundEffect?.unsubscribe();
     this.taskEndedSoundEffect = null;
   }
 

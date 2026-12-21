@@ -30,6 +30,7 @@ import { RecentSubmissionsComponent } from './recent-submissions/recent-submissi
 import { CompactScoreGraphComponent } from './compact-score-graph/compact-score-graph.component';
 import { RankedScoreListComponent } from './ranked/ranked-score-list.component';
 import { RankedTeamsComponent } from './ranked/ranked-teams.component';
+import { ViewerSoundsComponent } from './sound/viewer-sounds.component';
 
 @NgModule({
   imports: [
@@ -61,6 +62,7 @@ import { RankedTeamsComponent } from './ranked/ranked-teams.component';
     CompactScoreGraphComponent,
     RankedScoreListComponent,
     RankedTeamsComponent,
+    ViewerSoundsComponent,
   ],
   exports: [RunViewerComponent],
   declarations: [RunViewerComponent, TaskViewerComponent, TeamsViewerComponent, ScoreboardViewerComponent],
