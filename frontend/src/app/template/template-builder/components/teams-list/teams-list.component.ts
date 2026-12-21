@@ -9,6 +9,7 @@ import { AppConfig } from "../../../../app.config";
 import { filter, map, tap } from "rxjs/operators";
 import { TeamBuilderDialogComponent } from "../team-builder-dialog/team-builder-dialog.component";
 import { TeamBulkImportDialogComponent, TeamBulkImportResult } from "../team-bulk-import-dialog/team-bulk-import-dialog.component";
+import { TeamLogoUpdateDialogComponent, TeamLogoUpdateResult } from "../team-logo-update-dialog/team-logo-update-dialog.component";
 import { ActivatedRoute } from "@angular/router";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { MatSort } from "@angular/material/sort";
@@ -115,6 +116,22 @@ export class TeamsListComponent extends AbstractTemplateBuilderComponent impleme
       this.builderService.update();
       this.teamTable.renderRows();
       this.snackBar.open(`${results.length} team(s) added or updated. Save the template to keep them.`, null, {duration: 5000});
+    })
+  }
+
+  /**
+   * Opens the dialog to update the logos of the teams of the template from a ZIP file and sets the new logos.
+   * Nothing else about the teams is changed.
+   */
+  public updateLogos(){
+    const dialogRef = this.dialog.open(TeamLogoUpdateDialogComponent, {width: '800px', closeOnNavigation: false});
+    dialogRef.afterClosed().pipe(filter((r) => r != null)).subscribe((results: TeamLogoUpdateResult[]) => {
+      results.forEach((result) => {
+        result.team.logoData = result.logoData;
+      });
+      this.builderService.update();
+      this.teamTable.renderRows();
+      this.snackBar.open(`${results.length} logo(s) updated. Save the template to keep them.`, null, {duration: 5000});
     })
   }
 

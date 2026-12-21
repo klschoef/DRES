@@ -9,6 +9,13 @@
     Add teams from CSV
   </button>
   <button mat-button
+          aria-label="Update team logos from a ZIP file."
+          matTooltip="Update the logos of the teams from a ZIP file with one folder per team."
+          (click)="updateLogos()">
+    <mat-icon>collections</mat-icon>
+    Update logos from ZIP
+  </button>
+  <button mat-button
           aria-label="Add new team."
           matTooltip="Add new team."
           (click)="addTeam()">

@@ -53,6 +53,7 @@ import { UserListFilterPipe } from './team-builder-dialog/user-list-filter.pipe'
 import { UserListInOtherFilterPipe } from './team-builder-dialog/user-list-in-other-filter.pipe';
 import { BatchAddTargetDialogComponent } from './batch-add-target-dialog/batch-add-target-dialog.component';
 import { TeamBulkImportDialogComponent } from './team-bulk-import-dialog/team-bulk-import-dialog.component';
+import { TeamLogoUpdateDialogComponent } from './team-logo-update-dialog/team-logo-update-dialog.component';
 import { MatSortModule } from "@angular/material/sort";
 import { CreateTaskTypeDialogComponent } from "./create-task-type-dialog/create-task-type-dialog.component";
 import { MatCheckbox } from "@angular/material/checkbox";
@@ -77,6 +78,7 @@ import { MatCheckbox } from "@angular/material/checkbox";
     QueryDescriptionExternalImageFormFieldComponent,
     TeamBuilderDialogComponent,
     TeamBulkImportDialogComponent,
+    TeamLogoUpdateDialogComponent,
     ViewersListComponent,
     UserListFilterPipe,
     UserListInOtherFilterPipe,
