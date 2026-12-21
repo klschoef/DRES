@@ -374,7 +374,8 @@ object RestApi {
             logger.info(
                 logMarker,
                 "${ctx.req().method} request to ${ctx.path()} with params (${
-                    ctx.queryParamMap().map { e -> "${e.key}=${e.value}" }.joinToString()
+                    /* Session tokens are credentials and must not end up in the log. */
+                    ctx.queryParamMap().map { e -> if (e.key == "session") "session=***" else "${e.key}=${e.value}" }.joinToString()
                 }) from ${ctx.req().remoteAddr}"
             )
             if (ctx.path().startsWith("/api/")) { //do not cache api requests

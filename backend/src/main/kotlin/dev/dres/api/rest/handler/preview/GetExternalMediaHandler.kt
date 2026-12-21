@@ -25,8 +25,11 @@ class GetExternalMediaHandler : GetRestHandler<Any>, AccessManagedRestHandler {
     // not used, as the medium is directly served
     override fun doGet(ctx: Context): Any = ""
 
-    /** All [GetMediaHandler] can be used by [ApiRole.VIEWER], [ApiRole.PARTICIPANT] and [ApiRole.ADMIN]. */
-    override val permittedRoles = setOf(ApiRole.VIEWER, ApiRole.PARTICIPANT, ApiRole.ADMIN)
+    /**
+     * Only [ApiRole.ADMIN] can access external media files directly (the template builder does). External files are
+     * used for the hints of tasks; everybody else gets them as part of a hint once the task has been started.
+     */
+    override val permittedRoles = setOf(ApiRole.ADMIN)
 
     override val route = "media/external/{file}"
 

@@ -3,6 +3,7 @@ package dev.dres.api.rest.handler.evaluation.viewer
 import dev.dres.api.rest.handler.GetRestHandler
 import dev.dres.utilities.extensions.eligibleManagerForId
 import dev.dres.utilities.extensions.evaluationId
+import dev.dres.utilities.extensions.isAdmin
 import dev.dres.utilities.extensions.isParticipant
 import dev.dres.api.rest.types.evaluation.ApiTaskTemplateInfo
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -53,6 +54,8 @@ class GetCurrentTaskHandler : AbstractEvaluationViewerHandler(), GetRestHandler<
             throw ErrorStatusException(403, "Access denied.", ctx)
         }
         val rac = ctx.runActionContext()
-        return ApiTaskTemplateInfo(manager.currentTaskTemplate(rac))
+        /* The comment of the task template is only for administrators. */
+        val info = ApiTaskTemplateInfo(manager.currentTaskTemplate(rac))
+        return if (ctx.isAdmin()) info else info.copy(comment = null)
     }
 }

@@ -27,7 +27,12 @@ data class ApiEvaluationInfo(
     val teams: List<ApiTeamInfo>,
     val taskTemplates: List<ApiTaskTemplateInfo>,
 ) {
-    constructor(manager: RunManager): this(
+    /**
+     * @param manager The [RunManager] to describe.
+     * @param withComments True to include the comments of the task templates. Comments are notes of the organisers and
+     * may give away the solution of a task, so they are only meant for administrators.
+     */
+    constructor(manager: RunManager, withComments: Boolean = false): this(
         manager.id,
         manager.name,
         when(manager) {
@@ -41,6 +46,8 @@ data class ApiEvaluationInfo(
         manager.template.id,
         manager.template.description,
         manager.template.teams.asSequence().map { team -> ApiTeamInfo(team) }.toList(),
-        manager.template.tasks.map { task -> ApiTaskTemplateInfo(task) }.toList()
+        manager.template.tasks.map { task ->
+            ApiTaskTemplateInfo(task).let { if (withComments) it else it.copy(comment = null) }
+        }.toList()
     )
 }

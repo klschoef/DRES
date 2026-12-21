@@ -2,6 +2,7 @@ package dev.dres.api.rest.handler.evaluation.viewer
 
 import dev.dres.api.rest.handler.GetRestHandler
 import dev.dres.utilities.extensions.eligibleManagerForId
+import dev.dres.utilities.extensions.isAdmin
 import dev.dres.utilities.extensions.isParticipant
 import dev.dres.api.rest.types.evaluation.ApiEvaluationInfo
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -39,6 +40,7 @@ class GetEvaluationInfoHandler : AbstractEvaluationViewerHandler(), GetRestHandl
         if (!manager.runProperties.participantCanView && ctx.isParticipant()) {
             throw ErrorStatusException(403, "Access Denied", ctx)
         }
-        return ApiEvaluationInfo(manager)
+        /* The comments of the task templates are only for administrators. */
+        return ApiEvaluationInfo(manager, ctx.isAdmin())
     }
 }

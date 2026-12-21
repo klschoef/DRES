@@ -3,6 +3,7 @@ package dev.dres.api.rest.handler.evaluation.viewer
 import dev.dres.api.rest.handler.GetRestHandler
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
 import dev.dres.utilities.extensions.eligibleManagerForId
+import dev.dres.utilities.extensions.isJudge
 import dev.dres.utilities.extensions.isParticipant
 import dev.dres.api.rest.types.template.tasks.ApiTargetContent
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -72,7 +73,7 @@ class GetTaskTargetHandler(private val store: TransientEntityStore, private val 
             val template = manager.evaluation.template.tasks.find { it.id == taskTemplateId }
                 ?: throw ErrorStatusException(404, "Task template not found.", ctx)
             try {
-                ctx.header("Cache-Control", "public, max-age=300") //can be cached for 5 minutes
+                ctx.header("Cache-Control", "private, max-age=300") //can be cached for 5 minutes, but not by shared caches (access is restricted)
                 template.toTaskTarget()
             } catch (e: FileNotFoundException) {
                 throw ErrorStatusException(404, "Query object cache file not found!", ctx)
@@ -94,6 +95,10 @@ class GetTaskTargetHandler(private val store: TransientEntityStore, private val 
             is InteractiveRunManager -> {
                 if (!this.runProperties.participantCanView && ctx.isParticipant()) {
                     throw ErrorStatusException(403, "Access denied; you are not authorised to access the specified task target.", ctx)
+                }
+                /* Judges must not know the target: they judge submissions without knowing the expected answer. */
+                if (ctx.isJudge()) {
+                    throw ErrorStatusException(403, "Access denied; judges are not authorised to access task targets.", ctx)
                 }
                 if (!this.tasks(rac).any { it.taskTemplateId == taskTemplateId && it.status == ApiTaskStatus.ENDED }) {
                     throw ErrorStatusException(401, "Access denied; task target cannot be display if task has not been run yet.", ctx)

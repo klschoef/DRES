@@ -77,7 +77,7 @@ class GetTaskHintHandler(private val store: TransientEntityStore, private val ca
             /* Find template and load hint. */
             val template = manager.evaluation.template.tasks.find { it.id == taskTemplateId } ?: throw ErrorStatusException(404, "Task template not found.", ctx)
             try {
-                ctx.header("Cache-Control", "public, max-age=300") //can be cached for 5 minutes
+                ctx.header("Cache-Control", "private, max-age=300") //can be cached for 5 minutes, but not by shared caches (access is restricted)
                 template.toTaskHint()
             } catch (e: FileNotFoundException) {
                 throw ErrorStatusException(404, "Query object cache file not found!", ctx)
@@ -104,8 +104,8 @@ class GetTaskHintHandler(private val store: TransientEntityStore, private val ca
                 if (ctx.isParticipant() || ctx.isAdmin()) {
                     this.viewerPreparing(taskTemplateId, rac, ViewerInfo(ctx))
                 }
-                /* Participants and judges only get to see the hint of a task once that task has been started. */
-                if ((ctx.isParticipant() || ctx.isJudge()) && this.tasks(rac).none { it.taskTemplateId == taskTemplateId }) {
+                /* Only administrators get to see the hint of a task before that task has been started. */
+                if (!ctx.isAdmin() && this.tasks(rac).none { it.taskTemplateId == taskTemplateId }) {
                     throw ErrorStatusException(403, "Access denied; task hint cannot be displayed before the task has been started.", ctx)
                 }
             }
