@@ -32,3 +32,15 @@
 .bulk-problem {
   color: #f2994a;
 }
+
+.bulk-summary {
+  font-weight: bold;
+}
+
+details {
+  margin-bottom: 1em;
+
+  summary {
+    cursor: pointer;
+  }
+}

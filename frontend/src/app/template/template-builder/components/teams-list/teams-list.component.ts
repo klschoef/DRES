@@ -9,6 +9,7 @@ import { AppConfig } from "../../../../app.config";
 import { filter, map, tap } from "rxjs/operators";
 import { TeamBuilderDialogComponent } from "../team-builder-dialog/team-builder-dialog.component";
 import { TeamBulkImportDialogComponent, TeamBulkImportResult } from "../team-bulk-import-dialog/team-bulk-import-dialog.component";
+import { applyBulkImport } from "../team-bulk-import-dialog/team-bulk-plan";
 import { TeamLogoUpdateDialogComponent, TeamLogoUpdateResult } from "../team-logo-update-dialog/team-logo-update-dialog.component";
 import { ActivatedRoute } from "@angular/router";
 import { MatSnackBar } from "@angular/material/snack-bar";
@@ -98,24 +99,17 @@ export class TeamsListComponent extends AbstractTemplateBuilderComponent impleme
   }
 
   /**
-   * Opens the dialog to add many teams at once from a CSV file (and logo files) and adds them to the template.
-   * A team of the template with the same name is replaced by its updated version.
+   * Opens the dialog to add many teams at once from a CSV file (and a ZIP file with logos) and adds them to the
+   * template. A team of the template with the same name is replaced, and a user the CSV file assigns to a team is
+   * removed from all other teams of the template.
    */
   public addTeamsBulk(){
     const dialogRef = this.dialog.open(TeamBulkImportDialogComponent, {width: '900px', closeOnNavigation: false});
     dialogRef.afterClosed().pipe(filter((r) => r != null)).subscribe((results: TeamBulkImportResult[]) => {
-      const teams = this.builderService.getTemplate().teams;
-      results.forEach((result) => {
-        const index = result.existing != null ? teams.indexOf(result.existing) : -1;
-        if (index > -1) {
-          teams[index] = result.team;
-        } else {
-          teams.push(result.team);
-        }
-      });
+      applyBulkImport(this.builderService.getTemplate().teams, results);
       this.builderService.update();
       this.teamTable.renderRows();
-      this.snackBar.open(`${results.length} team(s) added or updated. Save the template to keep them.`, null, {duration: 5000});
+      this.snackBar.open(`${results.length} team(s) added or replaced. Save the template to keep them.`, null, {duration: 5000});
     })
   }
 

@@ -1,21 +1,29 @@
 <h1 mat-dialog-title>Add teams from a CSV file</h1>
 <div mat-dialog-content>
-  <p>
-    <strong>CSV file:</strong> one line per team with the columns <code>team,users,color</code>, separated by comma or semicolon.
-    Only <code>team</code> is required; the header line can be left out, if the columns are in this order.
-  </p>
-  <ul>
-    <li><strong>users</strong>: usernames of existing users, separated by spaces. Without users, the user named like the team is assigned.</li>
-    <li><strong>color</strong>: a colour like <code>#BF0000</code>. Without a colour, one is chosen automatically.</li>
-    <li>A team of this template with the same name is updated: its users are replaced, colour and logo only if given.</li>
-  </ul>
-  <pre class="bulk-example">{{ example }}</pre>
-  <p>
-    <strong>Logos (optional):</strong> a ZIP file with one folder per team, named like the team, with the logo of the team in it.
-    The name of the image does not matter. A team without a folder of its own gets the logo from the folder named like
-    the team without its number (e.g., folder <code>prakvit</code> for the teams <code>prakvit1</code> and <code>prakvit2</code>).
-  </p>
-  <pre class="bulk-example">{{ zipExample }}</pre>
+  <details [open]="rows.length === 0">
+    <summary>Format of the CSV file and of the ZIP file with logos</summary>
+    <p>
+      <strong>CSV file:</strong> one line per team with the columns <code>team,users,color</code>, separated by comma or semicolon.
+      Only <code>team</code> is required; the header line can be left out, if the columns are in this order.
+    </p>
+    <ul>
+      <li><strong>users</strong>: usernames of existing users, separated by spaces. Without users, the user named like the team is assigned.</li>
+      <li><strong>color</strong>: a colour like <code>#BF0000</code>. Without a colour, one is chosen automatically.</li>
+    </ul>
+    <pre class="bulk-example">{{ example }}</pre>
+    <p>
+      <strong>Logos (optional):</strong> a ZIP file with one folder per team, named like the team, with the logo of the team in it.
+      The name of the image does not matter. A team without a folder of its own gets the logo from the folder named like
+      the team without its number (e.g., folder <code>prakvit</code> for the teams <code>prakvit1</code> and <code>prakvit2</code>).
+    </p>
+    <pre class="bulk-example">{{ zipExample }}</pre>
+    <p>
+      <strong>Teams that exist already:</strong> a team of this template with the same name is replaced. Its users are
+      replaced by the users in the CSV file; its colour and its logo are replaced, if the CSV file has a colour and the
+      ZIP file has a logo for it. A user who is a member of another team of this template is moved to the team in the
+      CSV file. Teams of this template that are not in the CSV file stay.
+    </p>
+  </details>
 
   <div class="flex flex-row align-center">
     <input hidden type="file" accept=".csv,.txt,text/csv,text/plain" #csvInput (change)="processCsv($event)" />
@@ -34,9 +42,12 @@
 
   <mat-form-field class="width-full">
     <mat-label>Teams (CSV)</mat-label>
-    <textarea matInput rows="5" [value]="csvText" (input)="onCsvInput($any($event.target).value)"></textarea>
+    <textarea matInput rows="4" [value]="csvText" (input)="onCsvInput($any($event.target).value)"></textarea>
   </mat-form-field>
 
+  <p *ngIf="withoutUsersCount > 0" class="bulk-problem bulk-summary">
+    {{ withoutUsersCount }} team(s) will have no users. The column "Result" says why.
+  </p>
   <p *ngIf="rows.length > 0 && unusedLogos.length > 0" class="bulk-problem">
     Folders of the ZIP file that no team uses: {{ unusedLogos.join(', ') }}
   </p>
@@ -59,12 +70,14 @@
         <td [style.color]="row.color">{{ row.name }}</td>
         <td>
           <span *ngFor="let user of row.users; let last = last">{{ user.username }}<span *ngIf="!last">, </span></span>
-          <span *ngIf="row.users.length === 0">&ndash;</span>
+          <span *ngIf="row.users.length === 0 && row.keepsUsers">unchanged</span>
+          <span *ngIf="row.users.length === 0 && !row.keepsUsers" class="bulk-problem">none</span>
         </td>
         <td>
           <span *ngIf="row.skip">Not added</span>
           <span *ngIf="!row.skip && row.existing == null">New team</span>
-          <span *ngIf="!row.skip && row.existing != null">Existing team is updated</span>
+          <span *ngIf="!row.skip && row.existing != null">Existing team is replaced</span>
+          <div *ngFor="let note of row.notes">{{ note }}</div>
           <div *ngFor="let problem of row.problems" class="bulk-problem">{{ problem }}</div>
         </td>
       </tr>
@@ -74,6 +87,7 @@
 <div mat-dialog-actions>
   <button mat-button type="button" (click)="close()">Cancel</button>
   <button mat-button type="button" color="primary" [disabled]="importCount === 0" (click)="save()">
-    Add {{ importCount }} team(s)
+    Add or replace {{ importCount }} team(s)
   </button>
+  <span *ngIf="problemCount > 0" class="bulk-problem">{{ problemCount }} line(s) with remarks; see the column "Result".</span>
 </div>
