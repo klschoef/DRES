@@ -2,6 +2,14 @@
   <h2>Teams</h2>
   <div class="spacer-flex"></div>
   <button mat-button
+          color="warn"
+          aria-label="Remove all teams."
+          matTooltip="Remove all teams from this template."
+          (click)="removeAllTeams()">
+    <mat-icon>delete_sweep</mat-icon>
+    Remove all teams
+  </button>
+  <button mat-button
           aria-label="Add teams from a CSV file."
           matTooltip="Add many teams at once from a CSV file, with their users and logos."
           (click)="addTeamsBulk()">

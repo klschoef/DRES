@@ -10,6 +10,7 @@ import { filter, map, tap } from "rxjs/operators";
 import { TeamBuilderDialogComponent } from "../team-builder-dialog/team-builder-dialog.component";
 import { TeamBulkImportDialogComponent, TeamBulkImportOutcome } from "../team-bulk-import-dialog/team-bulk-import-dialog.component";
 import { applyBulkImport } from "../team-bulk-import-dialog/team-bulk-plan";
+import { ConfirmationDialogComponent, ConfirmationDialogComponentData } from "../../../../shared/confirmation-dialog/confirmation-dialog.component";
 import { TeamLogoUpdateDialogComponent, TeamLogoUpdateResult } from "../team-logo-update-dialog/team-logo-update-dialog.component";
 import { ActivatedRoute } from "@angular/router";
 import { MatSnackBar } from "@angular/material/snack-bar";
@@ -132,6 +133,33 @@ export class TeamsListComponent extends AbstractTemplateBuilderComponent impleme
       this.builderService.update();
       this.teamTable.renderRows();
       this.snackBar.open(`${results.length} logo(s) updated. Save the template to keep them.`, null, {duration: 5000});
+    })
+  }
+
+  /**
+   * Removes all teams from the template, after the user has confirmed it. The teams are also removed from all team
+   * groups; the team groups themselves stay.
+   */
+  public removeAllTeams(){
+    const template = this.builderService.getTemplate();
+    const count = template?.teams?.length ?? 0;
+    if (count === 0) {
+      this.snackBar.open('This template has no teams.', null, {duration: 3000});
+      return;
+    }
+    const dialogRef = this.dialog.open(ConfirmationDialogComponent, {
+      data: {
+        text: `Remove all ${count} team(s) from this template? Their users, colours and logos are removed from the template as well. Nothing is deleted on the server until you save the template.`,
+        color: 'warn',
+      } as ConfirmationDialogComponentData,
+    });
+    dialogRef.afterClosed().pipe(filter((confirmed) => confirmed === true)).subscribe(() => {
+      template.teams.splice(0, template.teams.length);
+      /* Also remove the teams from all team groups. */
+      template.teamGroups.forEach(g => g.teams = []);
+      this.builderService.update();
+      this.teamTable.renderRows();
+      this.snackBar.open(`${count} team(s) removed. Save the template to keep the change.`, null, {duration: 5000});
     })
   }
 
