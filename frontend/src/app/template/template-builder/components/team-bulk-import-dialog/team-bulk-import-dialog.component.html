@@ -1,19 +1,21 @@
 <h1 mat-dialog-title>Add teams from a CSV file</h1>
 <div mat-dialog-content>
   <p>
-    One line per team with the columns <code>team,users,color,logo</code>, separated by comma or semicolon.
+    <strong>CSV file:</strong> one line per team with the columns <code>team,users,color</code>, separated by comma or semicolon.
     Only <code>team</code> is required; the header line can be left out, if the columns are in this order.
   </p>
   <ul>
     <li><strong>users</strong>: usernames of existing users, separated by spaces. Without users, the user named like the team is assigned.</li>
     <li><strong>color</strong>: a colour like <code>#BF0000</code>. Without a colour, one is chosen automatically.</li>
-    <li>
-      <strong>logo</strong>: the name of one of the selected logo files. Without a name, the file named like the team is used
-      (e.g., <code>prakvit1.png</code>), else the file named like the team without its number (e.g., <code>prakvit.png</code>).
-    </li>
     <li>A team of this template with the same name is updated: its users are replaced, colour and logo only if given.</li>
   </ul>
   <pre class="bulk-example">{{ example }}</pre>
+  <p>
+    <strong>Logos (optional):</strong> a ZIP file with one folder per team, named like the team, with the logo of the team in it.
+    The name of the image does not matter. A team without a folder of its own gets the logo from the folder named like
+    the team without its number (e.g., folder <code>prakvit</code> for the teams <code>prakvit1</code> and <code>prakvit2</code>).
+  </p>
+  <pre class="bulk-example">{{ zipExample }}</pre>
 
   <div class="flex flex-row align-center">
     <input hidden type="file" accept=".csv,.txt,text/csv,text/plain" #csvInput (change)="processCsv($event)" />
@@ -21,21 +23,22 @@
       <mat-icon>upload_file</mat-icon>
       Select CSV file
     </button>
-    <input hidden type="file" accept="image/*" multiple #logoInput (change)="processLogos($event)" />
-    <button mat-button type="button" (click)="logoInput.click()">
-      <mat-icon>image</mat-icon>
-      Select logos
+    <input hidden type="file" accept=".zip,application/zip" #zipInput (change)="processZip($event)" />
+    <button mat-button type="button" (click)="zipInput.click()">
+      <mat-icon>folder_zip</mat-icon>
+      Select ZIP file with logos
     </button>
-    <span *ngIf="logoCount > 0">{{ logoCount }} logo file(s) selected</span>
+    <span *ngIf="zipName != null && zipProblem == null">{{ zipName }}: {{ logoCount }} logo(s)</span>
   </div>
+  <p *ngIf="zipProblem != null" class="bulk-problem">{{ zipName }}: {{ zipProblem }}</p>
 
   <mat-form-field class="width-full">
     <mat-label>Teams (CSV)</mat-label>
     <textarea matInput rows="5" [value]="csvText" (input)="onCsvInput($any($event.target).value)"></textarea>
   </mat-form-field>
 
-  <p *ngIf="unusedLogos.length > 0" class="bulk-problem">
-    Logo files that no team uses: {{ unusedLogos.join(', ') }}
+  <p *ngIf="rows.length > 0 && unusedLogos.length > 0" class="bulk-problem">
+    Folders of the ZIP file that no team uses: {{ unusedLogos.join(', ') }}
   </p>
 
   <table *ngIf="rows.length > 0" class="bulk-preview">
@@ -50,7 +53,7 @@
     <tbody>
       <tr *ngFor="let row of rows" [class.bulk-skipped]="row.skip">
         <td>
-          <img *ngIf="row.logoData != null" [src]="row.logoData" [alt]="'Logo ' + row.logoFile" class="bulk-logo" />
+          <img *ngIf="row.logoData != null" [src]="row.logoData" [alt]="'Logo ' + row.logoFile" [title]="row.logoFile" class="bulk-logo" />
           <span *ngIf="row.logoData == null">&ndash;</span>
         </td>
         <td [style.color]="row.color">{{ row.name }}</td>

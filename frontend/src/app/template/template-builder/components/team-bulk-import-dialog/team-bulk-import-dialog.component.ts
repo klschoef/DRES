@@ -1,7 +1,8 @@
-import { Component } from "@angular/core";
+import { Component, NgZone } from "@angular/core";
 import { MatDialogRef } from "@angular/material/dialog";
 import { ApiTeam, ApiUser, UserService } from "../../../../../../openapi";
 import { TemplateBuilderService } from "../../template-builder.service";
+import { readZip } from "./zip-reader";
 
 /** A line of the CSV file, as it is displayed in the preview of the dialog. */
 export interface TeamBulkImportRow {
@@ -13,7 +14,7 @@ export interface TeamBulkImportRow {
   users: ApiUser[];
   /** The colour given for the team, or null. */
   color: string | null;
-  /** Name of the logo file that is used for the team, or null. */
+  /** Path of the logo in the ZIP file that is used for the team, or null. */
   logoFile: string | null;
   /** The logo as data URL, or null. */
   logoData: string | null;
@@ -31,16 +32,21 @@ export interface TeamBulkImportResult {
   existing: ApiTeam | null;
 }
 
-/** A logo file selected by the user. */
+/** A logo from the ZIP file selected by the user. */
 interface LogoFile {
+  /** Name of the folder the logo is in, i.e., the name of the team. */
+  folder: string;
+  /** Path of the logo in the ZIP file. */
   name: string;
+  /** The logo as data URL. */
   data: string;
 }
 
 /**
- * Dialog to add many teams to an evaluation template at once, from a CSV file and a set of logo files.
+ * Dialog to add many teams to an evaluation template at once, from a CSV file and a ZIP file with logos.
  *
- * CSV format: one line per team with the columns team, users, color and logo; see the description in the dialog.
+ * CSV format: one line per team with the columns team, users and color; see the description in the dialog.
+ * ZIP file: one folder per team, named like the team, with the logo of the team in it.
  */
 @Component({
     selector: 'app-team-bulk-import-dialog',
@@ -51,7 +57,21 @@ interface LogoFile {
 export class TeamBulkImportDialogComponent {
 
   /** Example shown in the dialog. */
-  readonly example = 'team,users,color,logo\nprakvit1,prakvit1,#5FBF00,prakvit.png\nprakvit2,prakvit2,,\nvibro,vibro1 vibro2,#0085BF,vibro.png';
+  readonly example = 'team,users,color\nprakvit1,prakvit1,#5FBF00\nprakvit2,prakvit2,\nvibro,vibro1 vibro2,#0085BF';
+
+  /** Example of the content of the ZIP file shown in the dialog. */
+  readonly zipExample = 'logos.zip\n  prakvit1/logo.png\n  prakvit2/logo.png\n  vibro/vibro-logo.jpg';
+
+  /** File extensions of the images that are taken from the ZIP file as logos. */
+  private static readonly IMAGE_TYPES: { [extension: string]: string } = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    bmp: 'image/bmp',
+    svg: 'image/svg+xml',
+  };
 
   /** Colours for teams without a colour in the CSV file (same palette as in the dialog for a single team). */
   private static readonly PALETTE = [
@@ -71,22 +91,29 @@ export class TeamBulkImportDialogComponent {
   /** Number of lines that will be imported. */
   importCount = 0;
 
-  /** Number of selected logo files. */
+  /** Name of the selected ZIP file with the logos, or null. */
+  zipName: string | null = null;
+
+  /** Number of logos found in the ZIP file. */
   logoCount = 0;
 
-  /** Names of the selected logo files that are not used by any team. */
+  /** What is wrong with the selected ZIP file, or null. */
+  zipProblem: string | null = null;
+
+  /** Folders of the ZIP file with a logo that no team uses. */
   unusedLogos: string[] = [];
 
   /** All users of DRES; null until they are loaded. */
   private allUsers: ApiUser[] | null = null;
 
-  /** The selected logo files by their lower-case file name. */
+  /** The logos of the selected ZIP file by the lower-case name of their folder. */
   private logos = new Map<string, LogoFile>();
 
   constructor(
     private dialogRef: MatDialogRef<TeamBulkImportDialogComponent>,
     private userService: UserService,
-    private builder: TemplateBuilderService
+    private builder: TemplateBuilderService,
+    private zone: NgZone
   ) {
     this.userService.getApiV2UserList().subscribe((users) => {
       this.allUsers = users;
@@ -153,11 +180,20 @@ export class TeamBulkImportDialogComponent {
     return group.length > 0 ? group : name;
   }
 
-  /** Returns a file name in lower case and without its extension. */
-  private static baseName(fileName: string): string {
-    const name = fileName.trim().toLowerCase();
-    const dot = name.lastIndexOf('.');
-    return dot > 0 ? name.substring(0, dot) : name;
+  /** Returns the MIME type of an image by its file name, or null, if the file is not an image. */
+  private static imageType(path: string): string | null {
+    const file = path.substring(path.lastIndexOf('/') + 1);
+    const dot = file.lastIndexOf('.');
+    if (dot < 1 || file.startsWith('.')) {
+      return null; /* No extension, or a hidden file (e.g., the '._logo.png' files macOS adds). */
+    }
+    return TeamBulkImportDialogComponent.IMAGE_TYPES[file.substring(dot + 1).toLowerCase()] ?? null;
+  }
+
+  /** Returns the name of the folder a file of the ZIP file is in, or null for a file at the top level. */
+  private static folderOf(path: string): string | null {
+    const parts = path.split('/').filter((part) => part.length > 0);
+    return parts.length > 1 ? parts[parts.length - 2] : null;
   }
 
   /**
@@ -187,20 +223,39 @@ export class TeamBulkImportDialogComponent {
   }
 
   /**
-   * Reads the selected logo files. Files selected earlier are kept; a file with the same name is replaced.
+   * Reads the logos from the selected ZIP file: for every folder, the first image in it (by name) is the logo of
+   * the team named like the folder. A ZIP file selected earlier is replaced.
    */
-  processLogos(event: Event): void {
+  processZip(event: Event): void {
     const input = event.target as HTMLInputElement;
-    const files: File[] = [];
-    for (let i = 0; input.files != null && i < input.files.length; i++) {
-      files.push(input.files[i]);
-    }
+    const file = input.files != null && input.files.length > 0 ? input.files[0] : null;
     input.value = '';
-    Promise.all(files.map((file) => this.readLogo(file))).then((logos) => {
-      logos.filter((logo) => logo != null).forEach((logo) => this.logos.set(logo.name.toLowerCase(), logo));
-      this.logoCount = this.logos.size;
-      this.refresh();
-    });
+    if (file == null) {
+      return;
+    }
+    this.zipName = file.name;
+    this.zipProblem = null;
+    this.logos = new Map<string, LogoFile>();
+    this.logoCount = 0;
+    this.refresh();
+    /* The results are applied inside the Angular zone, so that the dialog is updated when reading has finished. */
+    this.readLogos(file)
+      .then((logos) => {
+        this.zone.run(() => {
+          logos.forEach((logo) => this.logos.set(logo.folder.toLowerCase(), logo));
+          this.logoCount = this.logos.size;
+          if (this.logoCount === 0) {
+            this.zipProblem = 'The ZIP file contains no folder with an image in it.';
+          }
+          this.refresh();
+        });
+      })
+      .catch((error) => {
+        this.zone.run(() => {
+          this.zipProblem = error?.message ?? 'The ZIP file cannot be read.';
+          this.refresh();
+        });
+      });
   }
 
   /**
@@ -233,54 +288,81 @@ export class TeamBulkImportDialogComponent {
   }
 
   /**
-   * Reads a logo file as data URL. Large logos are scaled down, so that a template with many logos can be saved.
-   *
-   * @return The logo, or null, if the file cannot be read.
+   * Reads the logos from a ZIP file with one folder per team.
    */
-  private readLogo(file: File): Promise<LogoFile | null> {
-    return new Promise<LogoFile | null>((resolve) => {
+  private async readLogos(file: File): Promise<LogoFile[]> {
+    const entries = await readZip(
+      await file.arrayBuffer(),
+      (path) =>
+        !path.startsWith('__MACOSX/') &&
+        TeamBulkImportDialogComponent.imageType(path) != null &&
+        TeamBulkImportDialogComponent.folderOf(path) != null
+    );
+
+    /* One logo per folder: the first image by name. */
+    const first = new Map<string, { path: string; data: ArrayBuffer }>();
+    for (const entry of entries) {
+      const key = TeamBulkImportDialogComponent.folderOf(entry.name).toLowerCase();
+      const known = first.get(key);
+      if (known == null || entry.name.localeCompare(known.path) < 0) {
+        first.set(key, { path: entry.name, data: entry.data });
+      }
+    }
+
+    const logos: LogoFile[] = [];
+    for (const image of Array.from(first.values())) {
+      const blob = new Blob([image.data], { type: TeamBulkImportDialogComponent.imageType(image.path) });
+      logos.push({
+        folder: TeamBulkImportDialogComponent.folderOf(image.path),
+        name: image.path,
+        data: await this.toLogo(blob),
+      });
+    }
+    return logos;
+  }
+
+  /**
+   * Converts an image to a data URL. Large logos are scaled down, so that a template with many logos can be saved.
+   */
+  private toLogo(image: Blob): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => resolve(null);
+      reader.onerror = () => reject(new Error('A logo in the ZIP file cannot be read.'));
       reader.onload = () => {
         const original = reader.result as string;
-        const image = new Image();
-        image.onerror = () => resolve({ name: file.name, data: original });
-        image.onload = () => {
+        const element = new Image();
+        element.onerror = () => resolve(original);
+        element.onload = () => {
           try {
             const max = TeamBulkImportDialogComponent.LOGO_SIZE;
-            const longest = Math.max(image.naturalWidth, image.naturalHeight);
+            const longest = Math.max(element.naturalWidth, element.naturalHeight);
             if (longest <= max) {
-              resolve({ name: file.name, data: original });
+              resolve(original);
               return;
             }
             const scale = max / longest;
             const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-            canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-            canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-            resolve({ name: file.name, data: canvas.toDataURL('image/png') });
+            canvas.width = Math.max(1, Math.round(element.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(element.naturalHeight * scale));
+            canvas.getContext('2d').drawImage(element, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/png'));
           } catch (e) {
-            resolve({ name: file.name, data: original });
+            resolve(original);
           }
         };
-        image.src = original;
+        element.src = original;
       };
-      reader.readAsDataURL(file);
+      reader.readAsDataURL(image);
     });
   }
 
   /**
-   * Finds the logo for a team: the file named in the CSV file, else the file named like the team, else the file
-   * named like the team without its trailing number (e.g., "prakvit.png" for "prakvit1").
+   * Finds the logo for a team: the logo in the folder named like the team, else the logo in the folder named like
+   * the team without its trailing number (e.g., folder "prakvit" for team "prakvit1").
    */
-  private findLogo(teamName: string, logoCell: string): LogoFile | null {
-    const byBaseName = new Map<string, LogoFile>();
-    this.logos.forEach((logo) => byBaseName.set(TeamBulkImportDialogComponent.baseName(logo.name), logo));
-    if (logoCell.length > 0) {
-      return this.logos.get(logoCell.toLowerCase()) ?? byBaseName.get(TeamBulkImportDialogComponent.baseName(logoCell)) ?? null;
-    }
+  private findLogo(teamName: string): LogoFile | null {
     const name = teamName.toLowerCase();
-    return byBaseName.get(name) ?? byBaseName.get(TeamBulkImportDialogComponent.groupName(name)) ?? null;
+    return this.logos.get(name) ?? this.logos.get(TeamBulkImportDialogComponent.groupName(name)) ?? null;
   }
 
   /**
@@ -291,8 +373,8 @@ export class TeamBulkImportDialogComponent {
     const teams: ApiTeam[] = this.builder.getTemplate()?.teams ?? [];
     const users: ApiUser[] = this.allUsers ?? [];
 
-    /* Columns: by the header line, if there is one, else team, users, color, logo. */
-    let columns = { team: 0, users: 1, color: 2, logo: 3 };
+    /* Columns: by the header line, if there is one, else team, users, color. */
+    let columns = { team: 0, users: 1, color: 2 };
     let first = 0;
     if (cells.length > 0) {
       const header = cells[0].map((cell) => cell.toLowerCase());
@@ -302,7 +384,6 @@ export class TeamBulkImportDialogComponent {
           team: team,
           users: header.findIndex((cell) => cell === 'users' || cell === 'user' || cell === 'usernames' || cell === 'members'),
           color: header.findIndex((cell) => cell === 'color' || cell === 'colour'),
-          logo: header.findIndex((cell) => cell === 'logo'),
         };
         first = 1;
       }
@@ -369,13 +450,12 @@ export class TeamBulkImportDialogComponent {
         color = null;
       }
 
-      /* Logo. */
-      const logoCell = cellOf(line, columns.logo);
-      const logo = this.findLogo(name, logoCell);
+      /* Logo: from the folder of the ZIP file that is named like the team. */
+      const logo = skip ? null : this.findLogo(name);
       if (logo != null) {
-        usedLogos.add(logo.name.toLowerCase());
-      } else if (logoCell.length > 0) {
-        problems.push(`The logo file '${logoCell}' is not among the selected logos.`);
+        usedLogos.add(logo.folder.toLowerCase());
+      } else if (!skip && this.logoCount > 0) {
+        problems.push(`The ZIP file has no folder '${name}' with a logo.`);
       }
 
       rows.push({
@@ -394,9 +474,9 @@ export class TeamBulkImportDialogComponent {
     this.rows = rows;
     this.importCount = rows.filter((row) => !row.skip).length;
     this.unusedLogos = [];
-    this.logos.forEach((logo, fileName) => {
-      if (!usedLogos.has(fileName)) {
-        this.unusedLogos.push(logo.name);
+    this.logos.forEach((logo, folder) => {
+      if (!usedLogos.has(folder)) {
+        this.unusedLogos.push(logo.folder);
       }
     });
   }
