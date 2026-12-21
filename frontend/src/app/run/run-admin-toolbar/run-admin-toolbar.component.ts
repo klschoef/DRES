@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { AppConfig } from '../../app.config';
 import { MatDialog } from '@angular/material/dialog';
 import { take } from 'rxjs/operators';
+import { ViewerDefaultLayout } from '../../viewer/model/viewer-default-layout';
 import {
   ConfirmationDialogComponent,
   ConfirmationDialogComponentData,
@@ -91,12 +92,8 @@ export class RunAdminToolbarComponent implements OnInit {
     this.router.navigate([
       '/evaluation/viewer',
       runId,
-      {
-        center: 'player',
-        left: 'competition_score',
-        right: 'task_type_score',
-        bottom: 'team_score',
-      },
+      /* The layout the user has chosen as their default, or else the built-in default. */
+      ViewerDefaultLayout.get(),
     ]);
   }
 

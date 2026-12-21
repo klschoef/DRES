@@ -71,4 +71,43 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
         }
     }
 
+    /**
+     * Records that this task is running right now. Called regularly while the task is running, so that it is known
+     * for how long the server was not running, if the task is continued after a restart of the server.
+     */
+    fun heartbeat() {
+        this.store.transactional {
+            this.dbTask.lastAlive = System.currentTimeMillis()
+        }
+    }
+
+    /**
+     * Prepares this task, which was running when the server was stopped, to continue after the restart of the server:
+     * its duration is extended by the time the server was not running, so that as much time is left as there was when
+     * the server stopped.
+     *
+     * @param maxDowntime The longest time in milliseconds the server may have been stopped for the task to continue.
+     * @return The number of seconds the duration was extended by, or null, if the task should not continue because
+     * the server was stopped for too long.
+     */
+    fun continueAfterRestart(maxDowntime: Long): Long? = this.store.transactional {
+        val now = System.currentTimeMillis()
+        val lastAlive = this.dbTask.lastAlive
+        val duration = this.duration
+        if (lastAlive == null || duration == null) {
+            /* Not known when the server stopped (or no time limit): the task continues with its duration as it is. */
+            this.dbTask.lastAlive = now
+            0L
+        } else {
+            val downtime = maxOf(0L, now - lastAlive)
+            if (downtime > maxDowntime) {
+                null
+            } else {
+                val added = (downtime + 999L) / 1000L
+                this.duration = duration + added
+                this.dbTask.lastAlive = now
+                added
+            }
+        }
+    }
 }

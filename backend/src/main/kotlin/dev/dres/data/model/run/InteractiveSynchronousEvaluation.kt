@@ -91,6 +91,17 @@ class InteractiveSynchronousEvaluation(store: TransientEntityStore, evaluation: 
             }
         }
 
+        /*
+         * Point to the task that was started last, so that the evaluation is where it was when the server was
+         * stopped (and not at its first task again).
+         */
+        this.taskRuns.filter { it.started != null }.maxByOrNull { it.started ?: 0L }?.let { last ->
+            val index = this.apiTaskTemplates.indexOfFirst { it.id == last.taskTemplateId }
+            if (index >= 0) {
+                this.templateIndex = index
+            }
+        }
+
         /* Prepare the evaluation scoreboards. */
         val teams = this.template.teams.asSequence().map { it.teamId }.toList()
         this.scoreboards = this.template.taskGroups.asSequence().map { group ->
@@ -142,8 +153,18 @@ class InteractiveSynchronousEvaluation(store: TransientEntityStore, evaluation: 
         /** The [CachingTaskScorer] instance used by this [ISTaskRun]. */
         override val scorer: CachingTaskScorer
 
-        /** The total duration in seconds of this task. Usually determined by the [DbTaskTemplate] but can be adjusted! NULL represents perpetual task */
-        override var duration: Long? = this.template.duration
+        /**
+         * The total duration in seconds of this task. Usually determined by the [DbTaskTemplate] but can be adjusted! NULL represents perpetual task.
+         *
+         * An adjusted duration is stored with the [DbTask], so that it is still known after a restart of the server.
+         */
+        override var duration: Long? = this.store.transactional(true) { task.duration } ?: this.template.duration
+            set(value) {
+                field = value
+                this.store.transactional {
+                    this.dbTask.duration = value
+                }
+            }
 
         /** */
         override val teams: List<TeamId> =

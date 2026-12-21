@@ -18,6 +18,7 @@ import {Title} from '@angular/platform-browser';
 import {ApiEvaluationInfo, ApiEvaluationState, EvaluationService} from '../../../openapi';
 import {Overlay} from "@angular/cdk/overlay";
 import { ViewerPreset } from './model/run-viewer-preset';
+import { ViewerDefaultLayout } from './model/viewer-default-layout';
 import { ViewerIdentity } from './viewer-identity.interceptor';
 import { ScoreScope } from './score-scope.interceptor';
 
@@ -336,14 +337,18 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
    * @param widget The name of the new {@link Widget}.
    */
   public updateWidgetForPosition(position: string, widget: string) {
+    /* Positions without a widget in the URL have the widget of the default layout. */
+    const defaults = ViewerDefaultLayout.get();
+    const current = this.p ?? {};
     const pCopy = {
-      left: this.p.left,
-      right: this.p.right,
-      center: this.p.center,
-      bottom: this.p.bottom,
+      left: current.left === undefined ? defaults.left : current.left,
+      right: current.right === undefined ? defaults.right : current.right,
+      center: current.center === undefined ? defaults.center : current.center,
+      bottom: current.bottom === undefined ? defaults.bottom : current.bottom,
     };
     pCopy[position] = widget;
-    this.router.navigate([this.router.url.substring(0, this.router.url.indexOf(';')), pCopy]);
+    const url = this.router.url;
+    this.router.navigate([url.includes(';') ? url.substring(0, url.indexOf(';')) : url, pCopy]);
   }
 
   /**
@@ -360,6 +365,36 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
 
     // Navigate to the base URL, appending the new configuration matrix
     this.router.navigate([baseUrl, config]);
+  }
+
+  /** True, if the user has chosen a default layout of their own (see ViewerDefaultLayout). */
+  get hasOwnDefaultLayout(): boolean {
+    return ViewerDefaultLayout.stored() != null;
+  }
+
+  /**
+   * Makes the layout that is displayed at the moment the layout the viewer opens with (in this browser).
+   */
+  public saveLayoutAsDefault() {
+    const current = ViewerDefaultLayout.get();
+    const layout = {};
+    ['left', 'center', 'right', 'bottom'].forEach((position) => {
+      layout[position] = this.p == null || this.p[position] === undefined ? current[position] : this.p[position];
+    });
+    const saved = ViewerDefaultLayout.set(layout);
+    this.snackBar.open(
+      saved ? 'The viewer now opens with this layout (in this browser).' : 'The layout could not be saved in this browser.',
+      null,
+      { duration: 4000 }
+    );
+  }
+
+  /**
+   * Forgets the default layout of the user; the viewer opens with the built-in default again.
+   */
+  public resetDefaultLayout() {
+    ViewerDefaultLayout.clear();
+    this.snackBar.open('The viewer opens with the standard layout again.', null, { duration: 4000 });
   }
 
   /**
@@ -472,7 +507,9 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
       // first time load, all fine
       this.p = params.params;
     }
-    const w = Widget.resolveWidget(this.p[position], position);
+    /* Without a widget for the position in the URL, the default layout applies (see ViewerDefaultLayout). */
+    const name = this.p[position] === undefined ? ViewerDefaultLayout.get()[position] : this.p[position];
+    const w = Widget.resolveWidget(name, position);
     //console.log(`Position ${this.p[position]}/${position} resolved to `, w);
     return w;
   }

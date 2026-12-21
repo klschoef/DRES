@@ -2,6 +2,7 @@ import {combineLatest, merge, mergeMap, Observable, Subject, timer} from 'rxjs';
 import { map, take } from 'rxjs/operators';
 import { Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { ViewerDefaultLayout } from '../viewer/model/viewer-default-layout';
 import {
   ApiRunProperties,
   ApiTaskStatus, DownloadService,
@@ -56,12 +57,8 @@ export class AbstractRunListComponent {
     this.router.navigate([
       '/evaluation/viewer',
       runId,
-      {
-        center: 'player',
-        left: 'competition_score',
-        right: 'task_type_score',
-        bottom: 'team_score',
-      },
+      /* The layout the user has chosen as their default, or else the built-in default. */
+      ViewerDefaultLayout.get(),
     ]);
   }
 

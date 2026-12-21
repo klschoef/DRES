@@ -56,6 +56,14 @@
             <mat-icon>{{ preset.icon }}</mat-icon>
             <span>{{ preset.name }}</span>
           </button>
+          <button mat-menu-item style="border-top: 1px solid rgba(128, 128, 128, 0.4)" (click)="saveLayoutAsDefault()">
+            <mat-icon>push_pin</mat-icon>
+            <span>Use current layout as my default</span>
+          </button>
+          <button mat-menu-item *ngIf="hasOwnDefaultLayout" (click)="resetDefaultLayout()">
+            <mat-icon>restart_alt</mat-icon>
+            <span>Back to the standard default</span>
+          </button>
         </mat-menu>
 
         <button mat-icon-button [matMenuTriggerFor]="componentSelectionMenu" matTooltip="Component Selection">

@@ -1,15 +1,13 @@
+import { ViewerDefaultLayout } from './viewer-default-layout';
+
 /**
  *
  */
 export class Widget {
   private constructor(public readonly name: string, public readonly label: string) {}
 
-  public static DEFAULTS = {
-    center: 'player',
-    left: 'competition_score',
-    right: 'task_type_score',
-    bottom: 'team_score',
-  };
+  /** The widgets used for names that are not known (the built-in default layout of the viewer). */
+  public static DEFAULTS = { ...ViewerDefaultLayout.BUILT_IN };
 
   /** The {@link Widget}s available at the center of the viewer. */
   public static CENTER_WIDGETS: Array<Widget> = [

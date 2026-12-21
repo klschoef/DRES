@@ -57,7 +57,19 @@ class InteractiveSynchronousRunManager(
     companion object {
         /** The [Logger] instance used by [InteractiveSynchronousRunManager]. */
         private val LOGGER = LoggerFactory.getLogger(InteractiveSynchronousRunManager::class.java)
+
+        /**
+         * A task that was running when the server was stopped continues after the restart of the server, if the server
+         * was stopped for at most this time (in milliseconds). Otherwise, the task is ended.
+         */
+        private const val MAX_DOWNTIME_TO_CONTINUE_TASK = 30L * 60L * 1000L
+
+        /** While a task is running, it is recorded this often (in milliseconds) that it is running. */
+        private const val HEARTBEAT_INTERVAL = 2000L
     }
+
+    /** Timestamp of when it was last recorded that the current task is running (see [AbstractInteractiveTask.heartbeat]). */
+    private var lastHeartbeat = 0L
 
     /** Generates and returns [ApiRunProperties] for this [InteractiveAsynchronousRunManager]. */
     override val runProperties: ApiRunProperties
@@ -120,12 +132,27 @@ class InteractiveSynchronousRunManager(
         /* Loads optional updatable. */
         this.registerOptionalUpdatables()
 
-        /* End ongoing tasks upon initialization (in case server crashed during task execution). */
+        /*
+         * The task that was running when the server was stopped (or crashed) continues: its duration is extended by
+         * the time the server was not running. It is ended instead, if the server was stopped for too long. Any other
+         * task that is still marked as running is ended.
+         */
+        val current = this.evaluation.currentTaskRun
         for (task in this.evaluation.taskRuns) {
             if (task.isRunning || task.status == ApiTaskStatus.RUNNING) {
                 /* We exclude perpetual tasks here */
                 if(task.duration != null){
-                    task.end()
+                    val added = if (task === current && task.started != null) {
+                        task.continueAfterRestart(MAX_DOWNTIME_TO_CONTINUE_TASK)
+                    } else {
+                        null
+                    }
+                    if (added == null) {
+                        task.end()
+                        LOGGER.info("Task ${task.taskId} of evaluation ${this.evaluation.id} was running when the server was stopped and has been ended.")
+                    } else {
+                        LOGGER.info("Task ${task.taskId} of evaluation ${this.evaluation.id} continues after the restart of the server; its duration was extended by $added s.")
+                    }
                 }
             }
         }
@@ -724,6 +751,13 @@ class InteractiveSynchronousRunManager(
 
 //                    /* Enqueue WS message for sending */
 //                    RunExecutor.broadcastWsMessage(ServerMessage(this.id, ServerMessageType.TASK_END, this.evaluation.currentTask?.taskId))
+                } else {
+                    /* Record regularly that the task is running, so that it can continue after a restart of the server. */
+                    val now = System.currentTimeMillis()
+                    if (now - this.lastHeartbeat >= HEARTBEAT_INTERVAL) {
+                        this.lastHeartbeat = now
+                        task.heartbeat()
+                    }
                 }
             }
         }

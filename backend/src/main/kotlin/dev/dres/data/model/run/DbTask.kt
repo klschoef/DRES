@@ -43,6 +43,18 @@ class DbTask(entity: Entity) : PersistentEntity(entity) {
     /** Timestamp of when this [DbEvaluation] ended. */
     var ended by xdNullableLongProp()
 
+    /**
+     * The duration of this [DbTask] in seconds, if it has been set for this [DbTask] (e.g., because it was adjusted
+     * while the task was running). If null, the duration of the [DbTaskTemplate] applies.
+     */
+    var duration by xdNullableLongProp()
+
+    /**
+     * Timestamp of when the server last recorded that this [DbTask] was running. Used to continue a running task after
+     * a restart of the server, without counting the time the server was not running.
+     */
+    var lastAlive by xdNullableLongProp()
+
     /** The [DbTaskTemplate] this [DbTask] is an instance of. */
     var template by xdLink1(DbTaskTemplate)
 
