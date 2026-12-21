@@ -37,7 +37,11 @@ class EvaluationOverviewHandler : AbstractEvaluationAdminHandler(), GetRestHandl
     override fun doGet(ctx: Context): ApiEvaluationOverview {
         val evaluationId = ctx.evaluationId()
         val evaluationManager = getManager(evaluationId) ?: throw ErrorStatusException(404, "Evaluation $evaluationId not found.", ctx)
-        return ApiEvaluationOverview.of(evaluationManager, EvaluationManager.verdictCounts(evaluationId))
+        return ApiEvaluationOverview.of(
+            evaluationManager,
+            EvaluationManager.verdictCounts(evaluationId),
+            EvaluationManager.activityCounts(evaluationId)
+        )
 
     }
 }

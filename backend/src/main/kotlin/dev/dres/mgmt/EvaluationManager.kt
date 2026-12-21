@@ -1,11 +1,13 @@
 package dev.dres.mgmt
 
+import dev.dres.api.rest.types.evaluation.ApiActivityCounts
 import dev.dres.api.rest.types.evaluation.ApiEndedEvaluationInfo
 import dev.dres.api.rest.types.evaluation.ApiVerdictCounts
 import dev.dres.data.model.run.DbEvaluation
 import dev.dres.data.model.run.interfaces.EvaluationId
 import dev.dres.data.model.submissions.DbSubmission
 import dev.dres.run.RunExecutor
+import dev.dres.run.score.TeamGrouping
 import jetbrains.exodus.database.TransientEntityStore
 import kotlinx.dnq.query.asSequence
 import kotlinx.dnq.query.eq
@@ -88,6 +90,39 @@ object EvaluationManager {
     fun verdictCounts(evaluationId: EvaluationId): ApiVerdictCounts = this.store.transactional(true) {
         DbEvaluation.query(DbEvaluation::id eq evaluationId).firstOrNull()?.let { countVerdicts(it) }
             ?: ApiVerdictCounts(0, 0, 0, 0)
+    }
+
+    /**
+     * Counts the teams and users of an evaluation, and how many of them have submitted at least once. Returns zeros if
+     * the evaluation does not exist.
+     */
+    fun activityCounts(evaluationId: EvaluationId): ApiActivityCounts = this.store.transactional(true) {
+        DbEvaluation.query(DbEvaluation::id eq evaluationId).firstOrNull()?.let { countActivity(it) }
+            ?: ApiActivityCounts(0, 0, 0, 0)
+    }
+
+    /**
+     * Counts the teams and users of the given [DbEvaluation] and those of them with a submission. Requires a transaction.
+     *
+     * Teams are counted as for the team scores: teams whose names only differ in a number at the end are one team.
+     */
+    private fun countActivity(evaluation: DbEvaluation): ApiActivityCounts {
+        /* Names of the teams and IDs of the users that have submitted something. */
+        val activeTeams = HashSet<String>()
+        val activeUsers = HashSet<String>()
+        submissionsOf(evaluation).forEach { submission ->
+            activeTeams.add(TeamGrouping.groupName(submission.team.name).lowercase())
+            activeUsers.add(submission.user.id)
+        }
+
+        /* All teams and users of the evaluation. */
+        val teams = HashSet<String>()
+        val users = HashSet<String>()
+        evaluation.template.teams.asSequence().forEach { team ->
+            teams.add(TeamGrouping.groupName(team.name).lowercase())
+            team.users.asSequence().forEach { user -> users.add(user.id) }
+        }
+        return ApiActivityCounts(activeTeams.size, teams.size, activeUsers.size, users.size)
     }
 
     /** Counts the answer sets of all tasks of the given [DbEvaluation] per verdict. Requires a transaction. */

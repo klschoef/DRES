@@ -139,6 +139,30 @@
       <td mat-cell *matCellDef="let row"><app-verdict-counts [counts]="row.verdicts"></app-verdict-counts></td>
     </ng-container>
 
+    <!-- Active teams and users (those that have submitted at least once) -->
+    <ng-container matColumnDef="activity">
+      <th mat-header-cell *matHeaderCellDef matTooltip="Teams and users that have submitted at least once, out of all teams and users of the evaluation">
+        Active teams / users
+      </th>
+      <td mat-cell *matCellDef="let row">
+        <span *ngIf="row.activity; else noActivity" style="display: inline-flex; gap: 0.9rem; white-space: nowrap">
+          <span
+            style="display: inline-flex; align-items: center; gap: 0.25rem"
+            [matTooltip]="row.activity.activeTeams + ' of ' + row.activity.teams + ' teams have submitted at least once'"
+          >
+            <mat-icon inline>groups</mat-icon>{{ row.activity.activeTeams }} / {{ row.activity.teams }}
+          </span>
+          <span
+            style="display: inline-flex; align-items: center; gap: 0.25rem"
+            [matTooltip]="row.activity.activeUsers + ' of ' + row.activity.users + ' users have submitted at least once'"
+          >
+            <mat-icon inline>person</mat-icon>{{ row.activity.activeUsers }} / {{ row.activity.users }}
+          </span>
+        </span>
+        <ng-template #noActivity>–</ng-template>
+      </td>
+    </ng-container>
+
     <!-- Description Column -->
     <ng-container matColumnDef="description">
       <th mat-header-cell *matHeaderCellDef>Description</th>

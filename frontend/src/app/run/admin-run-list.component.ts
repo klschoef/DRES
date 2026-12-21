@@ -32,7 +32,7 @@ export class AdminRunListComponent extends AbstractRunListComponent implements A
 
   @ViewChild('table', {static: true}) table: MatTable<any>;
 
-  override displayedColumns = ['actions', 'id', 'name', 'status', 'currentTask', 'timeLeft', 'submissions', 'description', 'teamCount'];
+  override displayedColumns = ['actions', 'id', 'name', 'status', 'currentTask', 'timeLeft', 'submissions', 'activity', 'description'];
 
   postRefresh: () => void = () => {
     if(this.table){
@@ -143,6 +143,7 @@ export class AdminRunListComponent extends AbstractRunListComponent implements A
                 asynchronous: run.type === 'ASYNCHRONOUS',
                 runProperties: run.properties,
                 verdicts: overview.verdicts,
+                activity: overview.activity,
               } as RunInfoWithState;
 
               if(!infoState.asynchronous){

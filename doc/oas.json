@@ -6307,9 +6307,35 @@
           },
           "verdicts" : {
             "$ref" : "#/components/schemas/ApiVerdictCounts"
+          },
+          "activity" : {
+            "$ref" : "#/components/schemas/ApiActivityCounts"
           }
         },
-        "required" : [ "state", "teamOverviews", "verdicts" ]
+        "required" : [ "state", "teamOverviews", "verdicts", "activity" ]
+      },
+      "ApiActivityCounts" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "activeTeams" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "teams" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "activeUsers" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "users" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "activeTeams", "teams", "activeUsers", "users" ]
       },
       "ApiEvaluationState" : {
         "type" : "object",

@@ -25,6 +25,8 @@ export interface RunInfoWithState {
   runProperties: ApiRunProperties;
   /** Submissions per verdict (only available for administrators). */
   verdicts?: ApiVerdictCounts;
+  /** Teams and users that have submitted at least once, and all teams and users (only available for administrators). */
+  activity?: { activeTeams: number; teams: number; activeUsers: number; users: number };
 }
 
 export class AbstractRunListComponent {
