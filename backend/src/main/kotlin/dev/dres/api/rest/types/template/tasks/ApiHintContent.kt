@@ -12,5 +12,12 @@ import dev.dres.api.rest.types.task.ApiContentElement
  * @param taskId of the [TaskDescription] this [ApiHintContent] was derived from.
  * @param sequence Sequence of [ApiContentElement]s to display.
  * @param loop Specifies if last [ApiContentElement] should be displayed until the end or if the entire sequence should be looped.
+ * @param nextOffset If the sequence is not complete yet: the time in seconds since the start of the task at which the next
+ * [ApiContentElement] becomes available, so that the hint should be requested again then. Null, if the sequence is complete.
  */
-data class ApiHintContent(val taskId: String, val sequence: List<ApiContentElement> = emptyList(), val loop: Boolean = false)
+data class ApiHintContent(
+    val taskId: String,
+    val sequence: List<ApiContentElement> = emptyList(),
+    val loop: Boolean = false,
+    val nextOffset: Long? = null
+)

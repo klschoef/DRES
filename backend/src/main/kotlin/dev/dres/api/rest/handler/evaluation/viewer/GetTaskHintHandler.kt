@@ -3,6 +3,7 @@ package dev.dres.api.rest.handler.evaluation.viewer
 import dev.dres.DRES
 import dev.dres.api.rest.handler.GetRestHandler
 import dev.dres.api.rest.types.ViewerInfo
+import dev.dres.api.rest.types.evaluation.ApiTaskStatus
 import dev.dres.api.rest.types.template.tasks.ApiHintContent
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
@@ -77,8 +78,20 @@ class GetTaskHintHandler(private val store: TransientEntityStore, private val ca
             /* Find template and load hint. */
             val template = manager.evaluation.template.tasks.find { it.id == taskTemplateId } ?: throw ErrorStatusException(404, "Task template not found.", ctx)
             try {
-                ctx.header("Cache-Control", "private, max-age=300") //can be cached for 5 minutes, but not by shared caches (access is restricted)
-                template.toTaskHint()
+                val visibleUntil = manager.visibleHintTime(ctx, taskTemplateId, rac)
+                if (visibleUntil == null) {
+                    ctx.header("Cache-Control", "private, max-age=300") //can be cached for 5 minutes, but not by shared caches (access is restricted)
+                    template.toTaskHint()
+                } else {
+                    /* A part of the hint only; it must not be cached, since more of it follows when it is requested again. */
+                    ctx.header("Cache-Control", "no-store")
+                    if (visibleUntil < 0L) {
+                        /* Nothing is displayed yet, so nothing is loaded either. */
+                        ApiHintContent(template.id!!, emptyList(), false, template.hints.minOfOrNull { it.start ?: 0L } ?: 0L)
+                    } else {
+                        template.toTaskHint().upTo(visibleUntil)
+                    }
+                }
             } catch (e: FileNotFoundException) {
                 throw ErrorStatusException(404, "Query object cache file not found!", ctx)
             } catch (ioe: IOException) {
@@ -108,17 +121,47 @@ class GetTaskHintHandler(private val store: TransientEntityStore, private val ca
                 if (!ctx.isAdmin() && this.tasks(rac).none { it.taskTemplateId == taskTemplateId }) {
                     throw ErrorStatusException(403, "Access denied; task hint cannot be displayed before the task has been started.", ctx)
                 }
-                /*
-                 * Participants only get the hint of a task once that task is over. The hint is always the complete
-                 * query: all texts, including those that are only revealed later during the task, and the whole
-                 * video segment. Handing it out to a participant while the task runs would give that away.
-                 */
-                if (ctx.isParticipant() && !this.isTaskOver(taskTemplateId, rac)) {
-                    throw ErrorStatusException(403, "Access denied; participants can only access the hint of a task after the task has ended.", ctx)
-                }
+                /* While a task runs, participants only get the part of its hint that is displayed already (see visibleHintTime). */
             }
             else -> { /* No op */ }
         }
+    }
+
+    /**
+     * Determines how much of the hint of a task the caller may get at the moment.
+     *
+     * Administrators, viewers and judges get the complete hint, and their viewer displays its parts at the right time.
+     * Participants could read the parts that are displayed later (e.g., the more detailed texts of a textual task)
+     * from the complete hint ahead of time, so they only get what is displayed already: nothing before the task runs,
+     * then every part once its time has come, and everything when the task is over.
+     *
+     * @param ctx [Context]
+     * @param taskTemplateId The ID of the task template that is accessed.
+     * @param rac [RunActionContext]
+     * @return Null, if the caller may get the complete hint. Otherwise the time of the task in milliseconds (since its
+     * start, after the countdown) up to which the caller may get the hint; negative, if the task does not run yet.
+     */
+    private fun RunManager.visibleHintTime(ctx: Context, taskTemplateId: String, rac: RunActionContext): Long? {
+        if (this !is InteractiveRunManager || !ctx.isParticipant()) {
+            return null
+        }
+        if (this.isTaskOver(taskTemplateId, rac)) {
+            return null
+        }
+        val running = this.tasks(rac).lastOrNull { it.taskTemplateId == taskTemplateId && it.status == ApiTaskStatus.RUNNING }
+        val started = running?.started ?: return -1L
+        return System.currentTimeMillis() - started - InteractiveRunManager.COUNTDOWN_DURATION
+    }
+
+    /**
+     * Returns the part of this [ApiHintContent] that is displayed up to the given time of the task.
+     *
+     * @param time Time of the task in milliseconds (since its start, after the countdown).
+     * @return [ApiHintContent] with the elements up to that time, and the time at which the next element follows.
+     */
+    private fun ApiHintContent.upTo(time: Long): ApiHintContent {
+        val (visible, later) = this.sequence.partition { it.offset * 1000L <= time }
+        return this.copy(sequence = visible, nextOffset = later.minOfOrNull { it.offset })
     }
 
     /**

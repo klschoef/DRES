@@ -7135,6 +7135,10 @@
           },
           "loop" : {
             "type" : "boolean"
+          },
+          "nextOffset" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         },
         "required" : [ "taskId", "sequence", "loop" ]

@@ -12,6 +12,7 @@ import {
   withLatestFrom,
 } from 'rxjs/operators';
 import { AppConfig } from '../app.config';
+import { loadHintInParts } from './hint-loader';
 import {
   ApiContentElement, ApiContentType, ApiEvaluationInfo,
   ApiEvaluationState,
@@ -120,6 +121,31 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
+   * Requests the hint of the given task from the server.
+   *
+   * @param task The state of the evaluation that identifies the task.
+   * @param first True for the first request for the task; the viewer then also reports that it is ready.
+   */
+  private loadHint(task: ApiEvaluationState, first: boolean): Observable<ApiHintContent | null> {
+    return this.runService.getHintForTaskTemplateId(task.evaluationId, task.taskTemplateId).pipe(
+      catchError((e) => {
+        if (e?.status !== 403) {
+          console.error("[TaskViewerComponent] Could not load current query hint due to an error.", e);
+        }
+        return of(null);
+      }),
+      tap(() => {
+        /* Only report ready for a task that has been started; the server waits for this before the task runs. */
+        if (first && task.taskId) {
+          this.runService.getApiV2EvaluationByEvaluationIdByTaskIdReady(task.evaluationId, task.taskTemplateId).pipe(
+            catchError(() => of(null))
+          ).subscribe();
+        }
+      })
+    );
+  }
+
+  /**
    * Create a subscription for task changes.
    */
   ngAfterViewInit(): void {
@@ -127,28 +153,13 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
     /*
      * The hint is requested whenever the task template changes (this registers the viewer with the server) and
      * again once a task has been started: before that, the server does not hand out hints to participants.
+     *
+     * While a task runs, participants only get the parts of its hint that are displayed already. The server then
+     * announces when the next part follows, and the hint is requested again at that time (see loadHintInParts).
      */
     this.currentTaskHintSubscription = this.state.pipe(
       distinctUntilChanged((s1, s2) => s1.taskTemplateId === s2.taskTemplateId && s1.taskId === s2.taskId),
-      switchMap((task) => {
-          return this.runService.getHintForTaskTemplateId(task.evaluationId, task.taskTemplateId).pipe(
-            catchError((e) => {
-              if (e?.status !== 403) {
-                console.error("[TaskViewerComponent] Could not load current query hint due to an error.", e);
-              }
-              return of(null);
-            }),
-            tap(() => {
-              /* Only report ready for a task that has been started; the server waits for this before the task runs. */
-              if (task.taskId) {
-                this.runService.getApiV2EvaluationByEvaluationIdByTaskIdReady(task.evaluationId, task.taskTemplateId).pipe(
-                  catchError(() => of(null))
-                ).subscribe();
-              }
-            })
-          );
-        }
-      )
+      switchMap((task) => loadHintInParts(task, this.state, (first) => this.loadHint(task, first)))
     ).subscribe(n => this.currentTaskHint.next(n))
 
 
