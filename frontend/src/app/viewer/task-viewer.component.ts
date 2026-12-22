@@ -158,7 +158,10 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
       switchMap(([task, evaluationId]) =>
         this.runService.getTargetForTaskTemplateId(evaluationId, task.taskTemplateId).pipe(
           catchError((e) => {
-            console.error('[TaskViewerComponent] Could not load current task target due to an error.', e);
+            /* 403: the user is not allowed to see the target (e.g., a participant or a judge); nothing to display. */
+            if (e?.status !== 403) {
+              console.error('[TaskViewerComponent] Could not load current task target due to an error.', e);
+            }
             return of(null);
           })
         )

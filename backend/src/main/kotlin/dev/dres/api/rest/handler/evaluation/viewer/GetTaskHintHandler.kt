@@ -108,6 +108,14 @@ class GetTaskHintHandler(private val store: TransientEntityStore, private val ca
                 if (!ctx.isAdmin() && this.tasks(rac).none { it.taskTemplateId == taskTemplateId }) {
                     throw ErrorStatusException(403, "Access denied; task hint cannot be displayed before the task has been started.", ctx)
                 }
+                /*
+                 * Participants only get the hint of a task once that task is over. The hint is always the complete
+                 * query: all texts, including those that are only revealed later during the task, and the whole
+                 * video segment. Handing it out to a participant while the task runs would give that away.
+                 */
+                if (ctx.isParticipant() && !this.isTaskOver(taskTemplateId, rac)) {
+                    throw ErrorStatusException(403, "Access denied; participants can only access the hint of a task after the task has ended.", ctx)
+                }
             }
             else -> { /* No op */ }
         }

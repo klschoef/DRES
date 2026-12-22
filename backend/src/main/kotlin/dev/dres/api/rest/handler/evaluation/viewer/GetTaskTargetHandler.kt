@@ -100,8 +100,13 @@ class GetTaskTargetHandler(private val store: TransientEntityStore, private val 
                 if (ctx.isJudge()) {
                     throw ErrorStatusException(403, "Access denied; judges are not authorised to access task targets.", ctx)
                 }
-                if (!this.tasks(rac).any { it.taskTemplateId == taskTemplateId && it.status == ApiTaskStatus.ENDED }) {
-                    throw ErrorStatusException(401, "Access denied; task target cannot be display if task has not been run yet.", ctx)
+                /* Participants never get the target of a task from the server. */
+                if (ctx.isParticipant()) {
+                    throw ErrorStatusException(403, "Access denied; participants are not authorised to access task targets.", ctx)
+                }
+                /* Everybody else only once the task is over (not while it is being run again, either). */
+                if (!this.isTaskOver(taskTemplateId, rac)) {
+                    throw ErrorStatusException(403, "Access denied; the task target is only available after the task has ended.", ctx)
                 }
             }
             else -> { /* No op */ }

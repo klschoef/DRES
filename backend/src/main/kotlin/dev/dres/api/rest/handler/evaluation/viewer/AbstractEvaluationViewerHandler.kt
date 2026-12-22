@@ -3,7 +3,9 @@ package dev.dres.api.rest.handler.evaluation.viewer
 import dev.dres.api.rest.RestApi
 import dev.dres.api.rest.handler.*
 import dev.dres.api.rest.handler.evaluation.client.AbstractEvaluationClientHandler
+import dev.dres.api.rest.types.evaluation.ApiTaskStatus
 import dev.dres.api.rest.types.users.ApiRole
+import dev.dres.data.model.run.RunActionContext
 import dev.dres.data.model.run.interfaces.EvaluationId
 import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.InteractiveRunManager
@@ -33,6 +35,19 @@ abstract class AbstractEvaluationViewerHandler: RestHandler, AccessManagedRestHa
 
     /** All [AbstractEvaluationClientHandler]s are part of the v1 API. */
     override val apiVersion = RestApi.LATEST_API_VERSION
+
+    /**
+     * Checks, if the task with the given template is over: it has been run, and every run of it has ended. A task that
+     * is being run again is not over, even though an earlier run of it has ended.
+     *
+     * @param taskTemplateId The ID of the task template.
+     * @param rac The [RunActionContext] of the request.
+     * @return True, if the task is over.
+     */
+    protected fun InteractiveRunManager.isTaskOver(taskTemplateId: String, rac: RunActionContext): Boolean {
+        val runs = this.tasks(rac).filter { it.taskTemplateId == taskTemplateId }
+        return runs.isNotEmpty() && runs.all { it.status == ApiTaskStatus.ENDED }
+    }
 
     /**
      * Returns the [RunManager] associated with the current [Context].
