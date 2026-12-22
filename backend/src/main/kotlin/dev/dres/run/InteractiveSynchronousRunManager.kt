@@ -77,7 +77,8 @@ class InteractiveSynchronousRunManager(
             this.evaluation.participantCanView,
             false,
             this.evaluation.allowRepeatedTasks,
-            this.evaluation.limitSubmissionPreviews
+            this.evaluation.limitSubmissionPreviews,
+            this.evaluation.participantCanSeeHints
         )
 
     /** [EvaluationId] of this [InteractiveSynchronousRunManager]. */
@@ -208,6 +209,7 @@ class InteractiveSynchronousRunManager(
             this.evaluation.allowRepeatedTasks = properties.allowRepeatedTasks
             this.evaluation.limitSubmissionPreviews = properties.limitSubmissionPreviews
             this.evaluation.participantCanView = properties.participantCanView
+            this.evaluation.participantCanSeeHints = properties.participantCanSeeHints
         }
     }
 

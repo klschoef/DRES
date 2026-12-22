@@ -10,7 +10,7 @@ import {
 import {forkJoin, merge, mergeMap, timer} from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
 import {
-  ApiEvaluationInfo, ApiEvaluationOverview, ApiTaskStatus,
+  ApiEvaluationInfo, ApiEvaluationOverview, ApiRunProperties, ApiTaskStatus,
   DownloadService,
   EvaluationAdministratorService,
   EvaluationScoresService,
@@ -50,6 +50,35 @@ export class AdminRunListComponent extends AbstractRunListComponent implements A
     private dialog: MatDialog
   ) {
     super(runService, runAdminService, scoreService, downloadService, router, snackBar);
+  }
+
+  /** True, if participants get the tasks (hints) of the evaluation in their own viewer while a task runs. */
+  public participantsSeeHints(row: RunInfoWithState): boolean {
+    return row?.runProperties?.participantCanSeeHints === true;
+  }
+
+  /**
+   * Switches whether participants get the tasks (hints) of the evaluation in their own viewer while a task runs.
+   * This is meant for test runs; in a competition, participants only see the tasks on the main screen.
+   */
+  public toggleParticipantHints(row: RunInfoWithState) {
+    const on = !this.participantsSeeHints(row);
+    const properties = { ...row.runProperties, participantCanSeeHints: on } as ApiRunProperties;
+    this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(row.id, properties).subscribe(
+      () => {
+        this.refreshSubject.next();
+        this.snackBar.open(
+          on
+            ? 'Participants now see the tasks in their own viewer (meant for test runs).'
+            : 'Participants no longer see the tasks in their own viewer, only on the main screen.',
+          null,
+          { duration: 5000 }
+        );
+      },
+      (r) => {
+        this.snackBar.open(`Error: ${r?.error?.description ?? 'The setting could not be changed.'}`, null, { duration: 5000 });
+      }
+    );
   }
 
   public start(runId: string) {

@@ -7521,6 +7521,9 @@
           "limitSubmissionPreviews" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "participantCanSeeHints" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "participantCanView", "shuffleTasks", "allowRepeatedTasks", "limitSubmissionPreviews" ]

@@ -26,6 +26,9 @@
     <!-- VIEWER_PLAYBACK -->
     <div *ngIf="(viewerState | async) === 4">
       <h2 style="text-align: center">{{ currentTaskName | async }} ({{ toFormattedTime(timeLeft | async) }})</h2>
+      <p *ngIf="hintWithheld" style="text-align: center; opacity: 0.75; padding: 2em 1em">
+        In this evaluation, the task is only displayed on the main screen.
+      </p>
       <div *ngIf="currentTaskHint | async">
         <app-text-object-preview [queryContent]="currentHintContent" [fit]="fitText"></app-text-object-preview>
         <app-video-object-preview [queryObject]="currentHintContent" [muted]="(config.configAsObservable | async).effects.mute"></app-video-object-preview>

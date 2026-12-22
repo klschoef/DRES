@@ -121,7 +121,14 @@ class GetTaskHintHandler(private val store: TransientEntityStore, private val ca
                 if (!ctx.isAdmin() && this.tasks(rac).none { it.taskTemplateId == taskTemplateId }) {
                     throw ErrorStatusException(403, "Access denied; task hint cannot be displayed before the task has been started.", ctx)
                 }
-                /* While a task runs, participants only get the part of its hint that is displayed already (see visibleHintTime). */
+                /*
+                 * Unless the evaluation allows it (meant for test runs), participants do not get the hint of a task
+                 * before that task is over: whatever their viewer could display, they could also request directly.
+                 */
+                if (ctx.isParticipant() && !this.runProperties.participantCanSeeHints && !this.isTaskOver(taskTemplateId, rac)) {
+                    throw ErrorStatusException(403, "Access denied; in this evaluation, participants only get the hint of a task after the task has ended.", ctx)
+                }
+                /* If the evaluation allows it, participants get the part of the hint that is displayed already (see visibleHintTime). */
             }
             else -> { /* No op */ }
         }

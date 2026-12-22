@@ -17,6 +17,13 @@
       <mat-checkbox formControlName="participantsCanView"> Participants Can View </mat-checkbox>
     </p>
 
+    <p
+      style="width: 100%"
+      matTooltip="For test runs. While a task runs, participants get its query (texts, video) in their own viewer, and can therefore also request it from the server themselves. Leave this off for a competition: participants then only see the query on the main screen, and get it from the server once the task has ended. Can be changed later in the list of evaluations."
+    >
+      <mat-checkbox formControlName="participantsCanSeeHints"> Participants see the tasks in their own viewer (test runs) </mat-checkbox>
+    </p>
+
     <p style="width: 100%" matTooltip="Whether a task can be started multiple times.">
       <mat-checkbox formControlName="allowRepeatedTasks"> Allow repeated tasks </mat-checkbox>
     </p>

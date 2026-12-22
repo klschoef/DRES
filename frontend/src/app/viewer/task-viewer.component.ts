@@ -84,6 +84,12 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
   /** Reference to the current {@link ApiHintContent}. */
   currentTaskHint = new BehaviorSubject<ApiHintContent | null>(null);
 
+  /**
+   * True, if the server does not hand out the hint of the task that is running to this user (participants, unless
+   * the evaluation allows it); the viewer then points to the main screen instead of displaying the task.
+   */
+  hintWithheld = false;
+
   /** Subscription related to {@link currentTaskHint}. */
   currentTaskHintSubscription: Subscription
 
@@ -128,10 +134,13 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
    */
   private loadHint(task: ApiEvaluationState, first: boolean): Observable<ApiHintContent | null> {
     return this.runService.getHintForTaskTemplateId(task.evaluationId, task.taskTemplateId).pipe(
+      tap(() => (this.hintWithheld = false)),
       catchError((e) => {
         if (e?.status !== 403) {
           console.error("[TaskViewerComponent] Could not load current query hint due to an error.", e);
         }
+        /* A task that has been started, but its hint is refused: the user is not meant to see it in this viewer. */
+        this.hintWithheld = e?.status === 403 && !!task.taskId;
         return of(null);
       }),
       tap(() => {

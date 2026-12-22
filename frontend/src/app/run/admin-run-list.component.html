@@ -68,6 +68,20 @@
           <mat-icon>stop</mat-icon>
         </button>
 
+        <!-- Whether participants see the tasks in their own viewer (for test runs); synchronous evaluations only. -->
+        <button
+          *ngIf="!row.asynchronous && (row.runStatus == 'CREATED' || row.runStatus == 'ACTIVE')"
+          mat-icon-button
+          [attr.aria-label]="participantsSeeHints(row) ? 'Participants see the tasks in their own viewer. Switch off.' : 'Participants do not see the tasks in their own viewer. Switch on.'"
+          [matTooltip]="participantsSeeHints(row)
+            ? 'Participants see the tasks in their own viewer (meant for test runs). Click to switch this off for a competition.'
+            : 'Participants do not see the tasks in their own viewer, only on the main screen. Click to switch this on for a test run.'"
+          [style.color]="participantsSeeHints(row) ? '#e69500' : null"
+          (click)="toggleParticipantHints(row)"
+        >
+          <mat-icon>{{ participantsSeeHints(row) ? 'speaker_notes' : 'speaker_notes_off' }}</mat-icon>
+        </button>
+
         <app-download-button
           [name]="''"
           [icon]="'file_download'"

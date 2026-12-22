@@ -8,6 +8,8 @@ export interface EvaluationStartDialogResult {
   name: string;
   type: ApiEvaluationType;
   participantsCanView: boolean;
+  /** Whether participants get the tasks (hints) in their own viewer while a task runs; meant for test runs. */
+  participantsCanSeeHints: boolean;
   allowRepeatedTasks: boolean;
   shuffleTasks: boolean;
   limit: number;
@@ -25,6 +27,7 @@ export class EvaluationStartDialogComponent {
     name: new FormControl('', {nonNullable: true}),
     type: new FormControl('', {nonNullable: true}),
     participantsCanView: new FormControl(true),
+    participantsCanSeeHints: new FormControl(false),
     shuffleTasks: new FormControl(false),
     allowRepeatedTasks: new FormControl(false),
     limit: new FormControl(0, {nonNullable: true})
@@ -53,6 +56,7 @@ export class EvaluationStartDialogComponent {
         name: this.form.get('name').value,
         type: this.form.get('type').value,
         participantsCanView: this.form.get('participantsCanView').value,
+        participantsCanSeeHints: this.form.get('participantsCanSeeHints').value === true,
         allowRepeatedTasks: this.form.get('allowRepeatedTasks').value,
         shuffleTasks: this.form.get('shuffleTasks').value,
         limit: this.form.get('limit').value,
