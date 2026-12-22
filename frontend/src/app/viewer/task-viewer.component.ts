@@ -85,8 +85,8 @@ export class TaskViewerComponent implements AfterViewInit, OnDestroy {
   currentTaskHint = new BehaviorSubject<ApiHintContent | null>(null);
 
   /**
-   * True, if the server does not hand out the hint of the task that is running to this user (participants, unless
-   * the evaluation allows it); the viewer then points to the main screen instead of displaying the task.
+   * True, if the server does not hand out the hint of the task that is running to this user (participants, if that
+   * is switched off for the evaluation); the viewer then points to the main screen instead of displaying the task.
    */
   hintWithheld = false;
 

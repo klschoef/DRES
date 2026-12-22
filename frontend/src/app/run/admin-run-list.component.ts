@@ -52,14 +52,17 @@ export class AdminRunListComponent extends AbstractRunListComponent implements A
     super(runService, runAdminService, scoreService, downloadService, router, snackBar);
   }
 
-  /** True, if participants get the tasks (hints) of the evaluation in their own viewer while a task runs. */
+  /**
+   * True, if participants get the tasks (hints) of the evaluation in their own viewer while a task runs. This is the
+   * case unless it has been switched off (the server may leave the property out while it has its default value).
+   */
   public participantsSeeHints(row: RunInfoWithState): boolean {
-    return row?.runProperties?.participantCanSeeHints === true;
+    return row?.runProperties?.participantCanSeeHints !== false;
   }
 
   /**
    * Switches whether participants get the tasks (hints) of the evaluation in their own viewer while a task runs.
-   * This is meant for test runs; in a competition, participants only see the tasks on the main screen.
+   * Switched off for a competition: participants then only see the tasks on the main screen.
    */
   public toggleParticipantHints(row: RunInfoWithState) {
     const on = !this.participantsSeeHints(row);
@@ -69,7 +72,7 @@ export class AdminRunListComponent extends AbstractRunListComponent implements A
         this.refreshSubject.next();
         this.snackBar.open(
           on
-            ? 'Participants now see the tasks in their own viewer (meant for test runs).'
+            ? 'Participants now see the tasks in their own viewer.'
             : 'Participants no longer see the tasks in their own viewer, only on the main screen.',
           null,
           { duration: 5000 }

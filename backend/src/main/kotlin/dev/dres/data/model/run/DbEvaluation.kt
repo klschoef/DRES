@@ -67,8 +67,11 @@ class DbEvaluation(entity: Entity) : PersistentEntity(entity), Evaluation {
     /** Flag indicating that participants can also use the viewer for this [DbEvaluation]. */
     var participantCanView by xdBooleanProp()
 
-    /** Flag indicating that participants get the hints of tasks while the tasks run (see ApiRunProperties). */
-    var participantCanSeeHints by xdBooleanProp()
+    /**
+     * Flag indicating that participants do not get the hints of tasks while the tasks run (see ApiRunProperties).
+     * Stored this way round, so that evaluations without the flag (false) behave as before: participants get the hints.
+     */
+    var hideHintsFromParticipants by xdBooleanProp()
 
     /** Flag indicating that tasks should be shuffled. is only used for asynchronous runs */
     var shuffleTasks by xdBooleanProp()

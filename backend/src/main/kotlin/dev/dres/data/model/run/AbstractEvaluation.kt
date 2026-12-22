@@ -66,10 +66,10 @@ abstract class AbstractEvaluation(protected val store: TransientEntityStore, eva
         internal set(value) { this.dbEvaluation.participantCanView = value}
 
 
-    /** Flag indicating that participants get the hints of tasks while the tasks run (see ApiRunProperties). */
+    /** Flag indicating that participants get the hints of tasks while the tasks run (see ApiRunProperties); true unless switched off. */
     var participantCanSeeHints: Boolean
-        get() = this.store.transactional (true) { this.dbEvaluation.participantCanSeeHints }
-        internal set(value) { this.dbEvaluation.participantCanSeeHints = value}
+        get() = this.store.transactional (true) { !this.dbEvaluation.hideHintsFromParticipants }
+        internal set(value) { this.dbEvaluation.hideHintsFromParticipants = !value }
 
 
     /** Flag indicating that tasks can be repeated.*/

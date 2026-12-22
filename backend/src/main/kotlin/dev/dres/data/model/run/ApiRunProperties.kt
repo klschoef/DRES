@@ -13,9 +13,9 @@ data class ApiRunProperties (
     val limitSubmissionPreviews: Int = -1,
     /**
      * Whether participants get the hint (query) of a task while the task runs, so that their own viewer can display it.
-     * Meant for test runs. If false, participants only get the hint of a task once the task is over, i.e., they have to
-     * look at the main screen during a competition. Whatever a viewer of a participant can display, the participant
-     * can also request directly from the API, which is why this is off unless it is switched on.
+     * This is the case unless it is switched off. If false, participants only get the hint of a task once the task is
+     * over, i.e., they have to look at the main screen; meant for a competition, since whatever a viewer of a
+     * participant can display, the participant can also request directly from the API.
      */
-    val participantCanSeeHints: Boolean = false
+    val participantCanSeeHints: Boolean = true
 )
