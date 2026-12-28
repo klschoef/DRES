@@ -1,5 +1,6 @@
 package dev.dres.mgmt
 
+import dev.dres.run.audit.JudgementHistory
 import dev.dres.api.rest.types.evaluation.ApiActivityCounts
 import dev.dres.api.rest.types.evaluation.ApiEndedEvaluationInfo
 import dev.dres.api.rest.types.evaluation.ApiVerdictCounts
@@ -70,7 +71,7 @@ object EvaluationManager {
      */
     fun deleteEvaluation(evaluationId: EvaluationId): DeletedEvaluation? {
         check(!isActive(evaluationId)) { "Evaluation $evaluationId is still running. Terminate it first." }
-        return this.store.transactional {
+        val deleted = this.store.transactional {
             val evaluation = DbEvaluation.query(DbEvaluation::id eq evaluationId).firstOrNull() ?: return@transactional null
             val name = evaluation.name
             val submissions = submissionsOf(evaluation)
@@ -82,6 +83,10 @@ object EvaluationManager {
             }
             DeletedEvaluation(evaluationId, name, submissions.size)
         }
+        if (deleted != null) {
+            JudgementHistory.delete(evaluationId) /* The history of its judgement goes with the evaluation. */
+        }
+        return deleted
     }
 
     /**

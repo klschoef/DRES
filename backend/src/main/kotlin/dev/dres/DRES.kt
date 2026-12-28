@@ -3,6 +3,7 @@ package dev.dres
 import dev.dres.api.cli.Cli
 import dev.dres.api.cli.OpenApiCommand
 import dev.dres.api.rest.RestApi
+import dev.dres.run.audit.JudgementHistory
 import dev.dres.data.model.admin.DbRole
 import dev.dres.data.model.admin.DbUser
 import dev.dres.data.model.config.Config
@@ -142,6 +143,7 @@ object DRES {
         RestApi.stop()
         RunExecutor.stop()
         EventStreamProcessor.stop()
+        JudgementHistory.stop()
         AuditLogger.stop()
     }
 

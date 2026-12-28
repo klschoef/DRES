@@ -4,7 +4,6 @@ import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.template.tasks.ApiTaskTemplate
 import dev.dres.data.model.submissions.*
-import dev.dres.run.validation.judged.ItemRange
 
 /**
  * A [AnswerSetValidator] that bases validation on human (manual) verdicts.
@@ -69,10 +68,18 @@ interface JudgementValidator {
     fun next(judge: String?): Pair<String, ApiAnswerSet>? = this.next()
 
     /**
-     * Returns the elements that wait for a verdict: first those a judge is looking at, then the others in the
-     * order in which they are handed out.
+     * Returns the submissions that are in judgement, in the order of their arrival: those that wait for a verdict
+     * and, for a short time afterwards, those that have received one.
      */
-    fun queued(): List<QueuedJudgement> = emptyList()
+    fun overview(): List<JudgementOverviewItem> = emptyList()
+
+    /**
+     * Takes note of an answer set that a rule has ignored when it was submitted, so that it never came to
+     * judgement: the [overview] and the history of the judgement show it as ignored. Requires an ongoing transaction.
+     *
+     * @param answerSet The [DbAnswerSet] that has been ignored.
+     */
+    fun ignored(answerSet: DbAnswerSet) {}
 
     /** The most recent verdicts of this [JudgementValidator], oldest first. */
     val events: List<JudgementEvent>
@@ -97,15 +104,89 @@ interface JudgementValidator {
     fun keepAlive(token: String): Boolean = false
 }
 
+/** What can happen to a submission in judgement; see [JudgementRecord]. */
+enum class JudgementRecordType {
+    /** The submission has joined the judgement queue. */
+    QUEUED,
+
+    /** A judge has been handed the submission. */
+    TAKEN,
+
+    /** The judge has not given a verdict in time: the submission is back in the queue. */
+    RETURNED,
+
+    /** A judge has given a verdict. */
+    VERDICT,
+
+    /** The submission has received a verdict without a judge: the verdict for its segment (or one that overlaps enough) was known. */
+    AUTOMATIC,
+
+    /** A rule has taken the submission out of judgement (number of submissions per member, repeated item). */
+    IGNORED,
+
+    /** A judge has changed an earlier verdict. */
+    REVISED,
+
+    /** The submission has left judgement without a verdict from it (e.g., it has failed or an administrator has set its verdict). */
+    REMOVED
+}
+
 /**
- * An element that waits for a verdict.
+ * A submission in judgement.
  *
- * @param range The [ItemRange] to judge.
- * @param answerSets The IDs of the answer sets that will receive the verdict (submissions of the same range).
- * @param judge The ID of the user who is looking at the element; null if the element waits for a judge.
- * @param since The time (in milliseconds) since which that judge has had the element.
+ * @param answerSetId The ID of the answer set.
+ * @param user The name of the user who has submitted it.
+ * @param team The name of the team of that user.
+ * @param item The name of the submitted media item, if any.
+ * @param start Start of the submitted segment in milliseconds, if any.
+ * @param end End of the submitted segment in milliseconds, if any.
+ * @param text The submitted text, if any.
+ * @param submitted The time of the submission in milliseconds.
  */
-data class QueuedJudgement(val range: ItemRange, val answerSets: List<String>, val judge: String?, val since: Long?)
+data class JudgedSubmission(val answerSetId: String, val user: String, val team: String, val item: String?, val start: Long?, val end: Long?, val text: String?, val submitted: Long)
+
+/**
+ * Something that has happened to submissions in judgement. The records of a task, in their order, tell the whole
+ * story of its judgement; they are kept so that it can be replayed.
+ *
+ * @param type What has happened.
+ * @param timestamp When it has happened (milliseconds).
+ * @param answerSets The IDs of the answer sets it has happened to.
+ * @param submission The submission, for [JudgementRecordType.QUEUED].
+ * @param judge The name of the judge, if a judge was involved.
+ * @param verdict The verdict, if there is one.
+ */
+data class JudgementRecord(
+    val type: JudgementRecordType,
+    val timestamp: Long,
+    val answerSets: List<String>,
+    val submission: JudgedSubmission? = null,
+    val judge: String? = null,
+    val verdict: ApiVerdictStatus? = null
+)
+
+/**
+ * A submission in judgement as the overview shows it.
+ *
+ * @param submission The submission.
+ * @param queued The time (in milliseconds) at which it has joined the queue.
+ * @param judge The name of the judge who is looking at it; null if it waits for a judge.
+ * @param judgeSince The time (in milliseconds) since which that judge has had it.
+ * @param verdict The verdict, once there is one.
+ * @param how How the verdict came about: [JudgementRecordType.VERDICT], [JudgementRecordType.AUTOMATIC], [JudgementRecordType.IGNORED] or [JudgementRecordType.REVISED].
+ * @param by The name of the judge who has given the verdict, if it was a judge.
+ * @param resolved The time (in milliseconds) of the verdict.
+ */
+data class JudgementOverviewItem(
+    val submission: JudgedSubmission,
+    val queued: Long,
+    val judge: String?,
+    val judgeSince: Long?,
+    val verdict: ApiVerdictStatus?,
+    val how: JudgementRecordType?,
+    val by: String?,
+    val resolved: Long?
+)
 
 /**
  * A verdict that has been given.

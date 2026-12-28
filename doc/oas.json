@@ -1312,6 +1312,188 @@
         "security" : [ ]
       }
     },
+    "/api/v2/evaluation/admin/{evaluationId}/judge/history" : {
+      "get" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Lists the tasks of an evaluation for which the history of their judgement has been recorded, also for an evaluation that has ended. This is a method for administrators.",
+        "operationId" : "getApiV2EvaluationAdminByEvaluationIdJudgeHistory",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiJudgementHistory"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/evaluation/admin/{evaluationId}/judge/history/{taskId}" : {
+      "get" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Returns the history of the judgement of a task: what has happened to which submission, in order. This is a method for administrators.",
+        "operationId" : "getApiV2EvaluationAdminByEvaluationIdJudgeHistoryByTaskId",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "taskId",
+          "in" : "path",
+          "description" : "The task ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ApiJudgementHistoryEvent"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/evaluation/admin/{evaluationId}/judge/overview" : {
+      "get" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Lists the submissions that are in judgement, in the order of their arrival: the user who has submitted, the judge who is looking at it, if any, and the verdict for a few seconds after it has been given. This is a method for administrators.",
+        "operationId" : "getApiV2EvaluationAdminByEvaluationIdJudgeOverview",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ApiJudgementOverviewEntry"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/evaluation/admin/{evaluationId}/override/{answerSetId}" : {
       "patch" : {
         "tags" : [ "Evaluation Administrator" ],
@@ -2604,81 +2786,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ErrorStatus"
-                }
-              }
-            }
-          },
-          "400" : {
-            "description" : "Bad Request",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ErrorStatus"
-                }
-              }
-            }
-          },
-          "401" : {
-            "description" : "Unauthorized",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ErrorStatus"
-                }
-              }
-            }
-          },
-          "403" : {
-            "description" : "Forbidden",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ErrorStatus"
-                }
-              }
-            }
-          },
-          "404" : {
-            "description" : "Not Found",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ErrorStatus"
-                }
-              }
-            }
-          }
-        },
-        "deprecated" : false,
-        "security" : [ ]
-      }
-    },
-    "/api/v2/evaluation/{evaluationId}/judge/queue" : {
-      "get" : {
-        "tags" : [ "Judgement" ],
-        "summary" : "Lists the submissions that wait for a verdict, with the users who have submitted them and the judge who is looking at them, if any. Entries with a judge come first. This is a method for administrators.",
-        "operationId" : "getApiV2EvaluationByEvaluationIdJudgeQueue",
-        "parameters" : [ {
-          "name" : "evaluationId",
-          "in" : "path",
-          "description" : "The evaluation ID.",
-          "required" : true,
-          "deprecated" : false,
-          "allowEmptyValue" : false,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/ApiJudgementQueueEntry"
-                  }
                 }
               }
             }
@@ -7089,14 +7196,56 @@
         },
         "required" : [ "token", "validator" ]
       },
-      "ApiJudgementQueueEntry" : {
+      "ApiJudgementHistory" : {
         "type" : "object",
         "additionalProperties" : false,
         "properties" : {
-          "validator" : {
+          "evaluationId" : {
             "type" : "string"
           },
+          "name" : {
+            "type" : "string"
+          },
+          "active" : {
+            "type" : "boolean"
+          },
+          "tasks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiJudgementHistoryTask"
+            }
+          }
+        },
+        "required" : [ "evaluationId", "active", "tasks" ]
+      },
+      "ApiJudgementHistoryEvent" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "sequence" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "timestamp" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "type" : {
+            "$ref" : "#/components/schemas/ApiJudgementHistoryType"
+          },
+          "answerSets" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "task" : {
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
+          },
+          "team" : {
             "type" : "string"
           },
           "item" : {
@@ -7110,17 +7259,84 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "users" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
+          "text" : {
+            "type" : "string"
           },
-          "teams" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
+          "submitted" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "judge" : {
+            "type" : "string"
+          },
+          "verdict" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          }
+        },
+        "required" : [ "sequence", "timestamp", "type", "answerSets" ]
+      },
+      "ApiJudgementHistoryTask" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "taskId" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          },
+          "first" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "last" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "events" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "submissions" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "taskId", "task", "first", "last", "events", "submissions" ]
+      },
+      "ApiJudgementHistoryType" : {
+        "type" : "string",
+        "enum" : [ "QUEUED", "TAKEN", "RETURNED", "VERDICT", "AUTOMATIC", "IGNORED", "REVISED", "REMOVED" ]
+      },
+      "ApiJudgementOverviewEntry" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "answerSet" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
+          },
+          "team" : {
+            "type" : "string"
+          },
+          "item" : {
+            "type" : "string"
+          },
+          "start" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "end" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "text" : {
+            "type" : "string"
           },
           "waiting" : {
             "type" : "integer",
@@ -7133,11 +7349,21 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "own" : {
-            "type" : "boolean"
+          "verdict" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          },
+          "how" : {
+            "$ref" : "#/components/schemas/ApiJudgementHistoryType"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "resolvedFor" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         },
-        "required" : [ "validator", "task", "users", "teams", "waiting", "own" ]
+        "required" : [ "answerSet", "task", "user", "team", "waiting" ]
       },
       "ApiJudgementRequest" : {
         "type" : "object",

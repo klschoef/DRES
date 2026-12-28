@@ -18,7 +18,10 @@ import dev.dres.data.model.submissions.DbSubmission
 import dev.dres.data.model.submissions.DbVerdictStatus
 import dev.dres.data.model.template.team.DbTeam
 import dev.dres.run.exceptions.JudgementTimeoutException
+import dev.dres.run.audit.JudgementHistory
 import dev.dres.run.validation.MemberLimitRule
+import dev.dres.run.validation.interfaces.JudgementRecord
+import dev.dres.run.validation.interfaces.JudgementRecordType
 import dev.dres.run.validation.judged.BasicJudgementValidator
 import dev.dres.run.validation.judged.ItemRange
 import kotlinx.dnq.query.asSequence
@@ -33,6 +36,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
+import java.util.Collections
 import java.util.UUID
 
 /**
@@ -42,7 +46,7 @@ import java.util.UUID
  */
 class JudgementValidatorTest : AbstractDresIntegrationTest() {
 
-    private class Fixture(val task: DbTask, val team: DbTeam, val user: DbUser, val video: DbMediaItem, val validator: BasicJudgementValidator)
+    private class Fixture(val task: DbTask, val team: DbTeam, val user: DbUser, val video: DbMediaItem, val validator: BasicJudgementValidator, val records: MutableList<JudgementRecord>)
 
     /** Handing out a judgement request is written to the audit log, which needs a folder. */
     @BeforeAll
@@ -75,7 +79,8 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         }
         val type = ApiTaskType("AVS", 300, ApiTargetOption.JUDGEMENT, listOf(ApiHintOption.TEXT), submissionOptions, taskOptions, ApiScoreOption.AVS, configuration)
         val apiTemplate = store.transactional(true) { task.template.toApi() }
-        return Fixture(task, team, user, video, BasicJudgementValidator(apiTemplate, store, type, overlapThreshold = overlap))
+        val records = Collections.synchronizedList(mutableListOf<JudgementRecord>())
+        return Fixture(task, team, user, video, BasicJudgementValidator(apiTemplate, store, type, overlapThreshold = overlap, recorder = { records.add(it) }), records)
     }
 
     /** Creates a submission of [user] for the segment [start, start + length] of the video that waits for a verdict. Requires a transaction. */
@@ -472,7 +477,8 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         val c = submit10(f, newUser("c"), 5.0, 3)      /* The same segment as b, which a judge is looking at. */
         assertEquals("INDETERMINATE", statusOf(c))
         assertEquals(1, f.validator.pending)
-        assertEquals(1, f.validator.queued().size)
+        /* a has its verdict; b and c are with the judge. */
+        assertEquals(listOf("verdict", "judge", "judge"), f.validator.overview().map { if (it.verdict != null) "verdict" else if (it.judge != null) "judge" else "waiting" })
         f.validator.judge(second.first, ApiVerdictStatus.WRONG)
         assertEquals("CORRECT", statusOf(a))
         assertEquals("WRONG", statusOf(b))
@@ -530,35 +536,180 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
     // ---------------------------------------------------------------- queue overview and activity
 
     @Test
-    fun `the queue shows who is looking at what`() {
+    fun `the overview shows the submissions in judgement with their judge and then with their verdict`() {
         val f = createFixture()
         val judge = newUser("judge")
-        val judgeId = store.transactional(true) { judge.id }
+        val (judgeId, judgeName) = store.transactional(true) { judge.id to judge.username }
         val other = newUser("o")
+        val (userName, otherName) = store.transactional(true) { f.user.username to other.username }
         val a = submit(f, f.user, 1_000L)
-        submit(f, other, 1_000L)                       /* Same segment: one entry with two submissions. */
+        val a2 = submit(f, other, 1_000L)              /* The same segment: judged together with a. */
         val b = submit(f, other, 5_000L)
-        val ids = store.transactional(true) { listOf(a.id, b.id) }
+        val ids = store.transactional(true) { listOf(a.id, a2.id, b.id) }
 
-        var queued = f.validator.queued()
-        assertEquals(2, queued.size)
-        assertTrue(queued.all { it.judge == null && it.since == null })
-        assertEquals(2, queued[0].answerSets.size)
-        assertEquals(ids[0], queued[0].answerSets.first())
+        var overview = f.validator.overview()
+        assertEquals(ids, overview.map { it.submission.answerSetId }) /* In the order of arrival. */
+        assertEquals(listOf(userName, otherName, otherName), overview.map { it.submission.user })
+        assertEquals("video1", overview[0].submission.item)
+        assertEquals(1_000L, overview[0].submission.start)
+        assertEquals(2_000L, overview[0].submission.end)
+        assertTrue(overview.all { it.judge == null && it.judgeSince == null && it.verdict == null })
 
         val next = f.validator.next(judgeId)!!
-        queued = f.validator.queued()
-        assertEquals(2, queued.size)
-        assertEquals(judgeId, queued[0].judge)         /* The entry with a judge comes first. */
-        assertNotNull(queued[0].since)
-        assertEquals(2, queued[0].answerSets.size)
-        assertNull(queued[1].judge)
-        assertEquals(listOf(ids[1]), queued[1].answerSets)
+        overview = f.validator.overview()
+        assertEquals(listOf(judgeName, judgeName, null), overview.map { it.judge }) /* Both submissions of the segment are with the judge. */
+        assertNotNull(overview[0].judgeSince)
 
         f.validator.judge(next.first, ApiVerdictStatus.CORRECT, judgeId)
-        queued = f.validator.queued()
-        assertEquals(1, queued.size)
-        assertNull(queued[0].judge)
+        overview = f.validator.overview()
+        assertEquals(ids, overview.map { it.submission.answerSetId }) /* Still listed, with the verdict, at their place. */
+        assertEquals(listOf(ApiVerdictStatus.CORRECT, ApiVerdictStatus.CORRECT, null), overview.map { it.verdict })
+        assertEquals(listOf(JudgementRecordType.VERDICT, JudgementRecordType.VERDICT, null), overview.map { it.how })
+        assertEquals(listOf(judgeName, judgeName, null), overview.map { it.by })
+        assertEquals(listOf(null, null, null), overview.map { it.judge })
+        assertNotNull(overview[0].resolved)
+
+        val c = submit(f, f.user, 1_000L)              /* The segment again: the verdict is known right away. */
+        overview = f.validator.overview()
+        assertEquals(4, overview.size)
+        assertEquals(JudgementRecordType.AUTOMATIC, overview[3].how)
+        assertEquals(ApiVerdictStatus.CORRECT, overview[3].verdict)
+        assertEquals("CORRECT", statusOf(c))
+    }
+
+    @Test
+    fun `everything that happens in judgement is recorded in order`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER), overlap = { 90 })
+        val judge = newUser("judge")
+        val (judgeId, judgeName) = store.transactional(true) { judge.id to judge.username }
+        val other = newUser("o")
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, other, 1.5, 2)             /* Overlaps with a: rated automatically. */
+        val c = submit10(f, f.user, 30.0, 3)           /* Same user and video as a: ignored once a is correct. */
+        val ids = store.transactional(true) { listOf(a.id, b.id, c.id) }
+        assertEquals(listOf(JudgementRecordType.QUEUED, JudgementRecordType.QUEUED, JudgementRecordType.QUEUED), f.records.map { it.type })
+        assertEquals(ids, f.records.map { it.answerSets.single() })
+        assertEquals(1_000L, f.records[0].submission!!.start)
+        assertEquals("video1", f.records[0].submission!!.item)
+        f.records.clear()
+
+        val next = f.validator.next(judgeId)!!
+        assertEquals(JudgementRecordType.TAKEN, f.records.single().type)
+        assertEquals(judgeName, f.records.single().judge)
+        assertEquals(listOf(ids[0]), f.records.single().answerSets)
+        f.records.clear()
+
+        f.validator.judge(next.first, ApiVerdictStatus.CORRECT, judgeId)
+        assertEquals(listOf(JudgementRecordType.VERDICT, JudgementRecordType.AUTOMATIC, JudgementRecordType.IGNORED), f.records.map { it.type })
+        assertEquals(listOf(listOf(ids[0]), listOf(ids[1]), listOf(ids[2])), f.records.map { it.answerSets })
+        assertEquals(listOf(judgeName, null, null), f.records.map { it.judge })
+        assertEquals(listOf(ApiVerdictStatus.CORRECT, ApiVerdictStatus.CORRECT, ApiVerdictStatus.UNDECIDABLE), f.records.map { it.verdict })
+        assertEquals("UNDECIDABLE", statusOf(c))
+        f.records.clear()
+
+        f.validator.judge(next.first, ApiVerdictStatus.WRONG, judgeId)
+        assertEquals(JudgementRecordType.REVISED, f.records.single().type)
+        assertEquals(setOf(ids[0], ids[1]), f.records.single().answerSets.toSet())
+        assertEquals(ApiVerdictStatus.WRONG, f.records.single().verdict)
+        assertTrue(f.records.zipWithNext().all { (x, y) -> x.timestamp <= y.timestamp })
+    }
+
+    @Test
+    fun `a submission that a rule ignores on arrival is shown as ignored`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        /* As the server does it: within the transaction of the submission, without handing the answer set to judgement. */
+        val id = store.transactional {
+            val answerSet = create(f, f.user, 1_000L, 1, 1_000L)
+            answerSet.status = DbVerdictStatus.filter { it.description eq "UNDECIDABLE" }.first()
+            f.validator.ignored(answerSet)
+            answerSet.id
+        }
+        assertEquals(listOf(JudgementRecordType.QUEUED, JudgementRecordType.IGNORED), f.records.map { it.type })
+        assertEquals(listOf(listOf(id), listOf(id)), f.records.map { it.answerSets })
+        assertEquals(ApiVerdictStatus.UNDECIDABLE, f.records[1].verdict)
+        val overview = f.validator.overview()
+        assertEquals(listOf(id), overview.map { it.submission.answerSetId })
+        assertEquals(JudgementRecordType.IGNORED, overview[0].how)
+        assertEquals(0, f.validator.pending)
+        assertNull(f.validator.next())
+    }
+
+    @Test
+    fun `a submission that has its verdict is not reported as removed afterwards`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val other = newUser("o")
+        val a = submit(f, other, 5_000L, 1)            /* The judge is handed this one... */
+        val b = submit(f, other, 9_000L, 2)
+        val first = f.validator.next()!!
+        val second = f.validator.next()!!
+        f.validator.judge(second.first, ApiVerdictStatus.CORRECT) /* ...and it is ignored meanwhile: the user has a correct submission for the video. */
+        assertEquals("CORRECT", statusOf(b))
+        assertEquals("UNDECIDABLE", statusOf(a))
+        f.records.clear()
+        try {
+            f.validator.judge(first.first, ApiVerdictStatus.WRONG)
+        } catch (e: JudgementTimeoutException) {
+            /* The submission may have been taken from the judge. */
+        }
+        assertEquals("UNDECIDABLE", statusOf(a))
+        assertTrue(f.records.none { it.type == JudgementRecordType.REMOVED || it.type == JudgementRecordType.IGNORED })
+        val ids = store.transactional(true) { listOf(a.id, b.id) }
+        assertEquals(ids, f.validator.overview().map { it.submission.answerSetId })
+        assertEquals(listOf(JudgementRecordType.IGNORED, JudgementRecordType.VERDICT), f.validator.overview().map { it.how })
+    }
+
+    @Test
+    fun `a submission that has left judgement in another way is taken off the overview`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val a = submit(f, f.user, 1_000L)
+        val b = submit(f, newUser("b"), 1_000L)
+        val next = f.validator.next()!!
+        setStatus(b, "WRONG")                          /* An administrator sets the verdict while the judge is looking at the segment. */
+        f.records.clear()
+        f.validator.judge(next.first, ApiVerdictStatus.CORRECT)
+        assertEquals("CORRECT", statusOf(a))
+        assertEquals("WRONG", statusOf(b))
+        assertEquals(listOf(JudgementRecordType.VERDICT, JudgementRecordType.REMOVED), f.records.map { it.type })
+        assertEquals(listOf(store.transactional(true) { a.id }), f.validator.overview().map { it.submission.answerSetId })
+    }
+
+    @Test
+    fun `the history of a task is kept in a file and can be read again`() {
+        val f = createFixture()
+        val evaluationId = "test-" + UUID.randomUUID()
+        val taskId = UUID.randomUUID().toString()
+        val judge = newUser("judge")
+        val judgeId = store.transactional(true) { judge.id }
+        val a = submit(f, f.user, 1_000L)
+        val next = f.validator.next(judgeId)!!
+        f.validator.judge(next.first, ApiVerdictStatus.WRONG, judgeId)
+        f.records.forEach { JudgementHistory.record(evaluationId, taskId, "Task one", it) }
+
+        val events = JudgementHistory.events(evaluationId, taskId)
+        assertEquals(listOf("QUEUED", "TAKEN", "VERDICT"), events.map { it.type.name })
+        assertEquals("Task one", events[0].task)
+        assertEquals(store.transactional(true) { f.user.username }, events[0].user)
+        assertEquals("video1", events[0].item)
+        assertEquals(1_000L, events[0].start)
+        assertEquals(ApiVerdictStatus.WRONG, events[2].verdict)
+        assertEquals(listOf(store.transactional(true) { a.id }), events[2].answerSets)
+        assertTrue(events.zipWithNext().all { (x, y) -> x.sequence < y.sequence })
+
+        val tasks = JudgementHistory.tasks(evaluationId)
+        assertEquals(1, tasks.size)
+        assertEquals(taskId, tasks[0].taskId)
+        assertEquals("Task one", tasks[0].task)
+        assertEquals(3, tasks[0].events)
+        assertEquals(1, tasks[0].submissions)
+
+        /* IDs that are no names of files are not accepted, and there is nothing for unknown ones. */
+        assertTrue(JudgementHistory.events("../$evaluationId", taskId).isEmpty())
+        assertTrue(JudgementHistory.events(evaluationId, "../$taskId").isEmpty())
+        assertTrue(JudgementHistory.tasks("no-such-evaluation").isEmpty())
+
+        JudgementHistory.delete(evaluationId)
+        assertTrue(JudgementHistory.events(evaluationId, taskId).isEmpty())
+        assertTrue(JudgementHistory.tasks(evaluationId).isEmpty())
     }
 
     @Test

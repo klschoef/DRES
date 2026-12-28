@@ -1,5 +1,6 @@
 package dev.dres.run.validation.judged
 
+import dev.dres.run.validation.interfaces.JudgementRecord
 import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.template.tasks.ApiTaskTemplate
@@ -31,14 +32,16 @@ class BasicVoteValidator(
     knownCorrectRanges: Collection<ItemRange> = emptyList(),
     knownWrongRanges: Collection<ItemRange> = emptyList(),
     private val minimumVotes: Int = defaultMinimimVotes,
-    private val voteDifference: Int = defaultVoteDifference
-) : BasicJudgementValidator(taskTemplate, store, taskType, knownCorrectRanges, knownWrongRanges), VoteValidator {
+    private val voteDifference: Int = defaultVoteDifference,
+    recorder: ((JudgementRecord) -> Unit)? = null
+) : BasicJudgementValidator(taskTemplate, store, taskType, knownCorrectRanges, knownWrongRanges, recorder = recorder), VoteValidator {
 
-    constructor(taskTemplate: ApiTaskTemplate, store: TransientEntityStore, taskType: ApiTaskType, knownCorrectRanges: Collection<ItemRange> = emptyList(), knownWrongRanges: Collection<ItemRange> = emptyList(), parameters: Map<String, String>): this(
+    constructor(taskTemplate: ApiTaskTemplate, store: TransientEntityStore, taskType: ApiTaskType, knownCorrectRanges: Collection<ItemRange> = emptyList(), knownWrongRanges: Collection<ItemRange> = emptyList(), parameters: Map<String, String>, recorder: ((JudgementRecord) -> Unit)? = null): this(
         taskTemplate, store, taskType,
         knownCorrectRanges, knownWrongRanges,
         parameters.getOrDefault(CONFIGURATION_MINIMUM_VOTES_KEY, "$defaultMinimimVotes").toIntOrNull() ?: defaultMinimimVotes,
-        parameters.getOrDefault(CONFIGURATION_VOTE_DIFF_KEY, "$defaultVoteDifference").toIntOrNull() ?: defaultVoteDifference
+        parameters.getOrDefault(CONFIGURATION_VOTE_DIFF_KEY, "$defaultVoteDifference").toIntOrNull() ?: defaultVoteDifference,
+        recorder
     )
 
     init {

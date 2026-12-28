@@ -1,5 +1,7 @@
 package dev.dres.data.model.run
 
+import dev.dres.run.audit.JudgementHistory
+import dev.dres.run.validation.interfaces.JudgementRecord
 import dev.dres.data.model.template.task.DbTaskTemplate
 import dev.dres.data.model.template.task.options.DbConfiguredOption
 import dev.dres.data.model.template.task.options.DbTargetOption
@@ -30,6 +32,11 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
     init {
         this.validator = this.store.transactional(true) {
             val template = task.template
+            /* What happens in the judgement of this task is kept, so that it can be replayed. */
+            val evaluationId = task.evaluation.evaluationId
+            val taskId = task.taskId
+            val taskName = template.name
+            val recorder: (JudgementRecord) -> Unit = { JudgementHistory.record(evaluationId, taskId, taskName, it) }
             when (val targetOption = template.taskGroup.type.target) {
                 DbTargetOption.MEDIA_ITEM -> MediaItemsAnswerSetValidator(template.targets.filter { it.item ne null }
                     .mapDistinct { it.item }.toSet())
@@ -54,7 +61,8 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
                     BasicJudgementValidator(
                         template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges,
                         /* The setting of the evaluation for automatic rating by overlap; it can change while the task runs. */
-                        overlapThreshold = { (this.evaluationRun as? AbstractEvaluation)?.judgementOverlap ?: 100 }
+                        overlapThreshold = { (this.evaluationRun as? AbstractEvaluation)?.judgementOverlap ?: 100 },
+                        recorder = recorder
                     )
                 }
 
@@ -67,7 +75,7 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
                     val parameters =
                         template.taskGroup.type.configurations.query(DbConfiguredOption::key.startsWith("${targetOption.description}."))
                             .asSequence().associate { it.key to it.value }
-                    BasicVoteValidator(template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges, parameters = parameters)
+                    BasicVoteValidator(template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges, parameters = parameters, recorder = recorder)
                 }
 
                 else -> throw IllegalStateException("The provided target option ${targetOption.description} is not supported by interactive tasks.")

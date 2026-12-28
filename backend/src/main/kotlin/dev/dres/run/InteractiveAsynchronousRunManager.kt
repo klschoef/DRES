@@ -588,6 +588,7 @@ class InteractiveAsynchronousRunManager(
                 if (ignoreRepeatedItems && RepeatedItemRule.hasCorrect(it)) {
                     /* The member already has a correct submission for this item: the answer set is neither validated nor judged. */
                     it.status = DbVerdictStatus.UNDECIDABLE
+                    (task.validator as? JudgementValidator)?.ignored(it)
                 } else {
                     task.validator.validate(it)
                 }
