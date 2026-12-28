@@ -57,10 +57,9 @@ object RepeatedItemRule {
         val answerSetId = answerSet.id
         val teamId = answerSet.submission.team.id
         val userId = answerSet.submission.user.id
-        return answerSet.task.answerSets.filter {
-            (it.status eq DbVerdictStatus.CORRECT) and (it.submission.team.id eq teamId) and (it.submission.user.id eq userId)
-        }.asSequence().any { other ->
-            other.id != answerSetId && itemIds(other).any { it in items }
+        /* Team first, the rest here: see MemberLimitRule.ofMember() for why the database is not asked for more. */
+        return MemberLimitRule.ofMember(answerSet.task, teamId, userId).any { other ->
+            other.id != answerSetId && other.status == DbVerdictStatus.CORRECT && itemIds(other).any { it in items }
         }
     }
 
@@ -79,9 +78,7 @@ object RepeatedItemRule {
         val answerSetId = correct.id
         val teamId = correct.submission.team.id
         val userId = correct.submission.user.id
-        val others = correct.task.answerSets.filter {
-            (it.submission.team.id eq teamId) and (it.submission.user.id eq userId)
-        }.asSequence().filter { other ->
+        val others = MemberLimitRule.ofMember(correct.task, teamId, userId).filter { other ->
             other.id != answerSetId && other.status == DbVerdictStatus.INDETERMINATE && itemIds(other).any { it in items }
         }.toList()
         others.forEach { it.status = DbVerdictStatus.UNDECIDABLE }
