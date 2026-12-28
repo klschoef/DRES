@@ -2404,6 +2404,98 @@
         "security" : [ ]
       }
     },
+    "/api/v2/evaluation/{evaluationId}/judge/alive" : {
+      "post" : {
+        "tags" : [ "Judgement" ],
+        "summary" : "Endpoint to signal that a judge is still working on a previously detached judgement request, which extends the time until the request times out.",
+        "operationId" : "postApiV2EvaluationByEvaluationIdJudgeAlive",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApiJudgementKeepAlive"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuccessStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "408" : {
+            "description" : "On timeout: the judgement request is no longer reserved",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/evaluation/{evaluationId}/judge/next" : {
       "get" : {
         "tags" : [ "Judgement" ],
@@ -6796,6 +6888,19 @@
           }
         },
         "required" : [ "token", "validator", "verdict" ]
+      },
+      "ApiJudgementKeepAlive" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "token" : {
+            "type" : "string"
+          },
+          "validator" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "token", "validator" ]
       },
       "ApiJudgementRequest" : {
         "type" : "object",

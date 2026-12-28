@@ -111,7 +111,15 @@ class BasicVoteValidator(
     override fun judge(token: String, verdict: ApiVerdictStatus) = this.updateLock.write {
         val next = this.judgeInternal(token, verdict)
         if (verdict == ApiVerdictStatus.UNDECIDABLE) {
-            this.submissionQueue.add(next)
+            if (!this.submissionQueue.contains(next)) {
+                this.submissionQueue.add(next)
+            }
+        } else {
+            /* A judge has revised an 'undecidable' verdict: the audience does not vote on it any more. */
+            val current = this.submissionQueue.peek() == next
+            if (this.submissionQueue.remove(next) && current) {
+                this.voteCountMap.clear()
+            }
         }
     }
 

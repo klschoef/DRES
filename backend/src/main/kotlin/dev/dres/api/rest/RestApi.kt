@@ -209,6 +209,7 @@ object RestApi {
             DequeueJudgementHandler(),
             DequeueVoteHandler(),
             PostJudgementHandler(),
+            JudgementKeepAliveHandler(),
             PostVoteHandler(),
             JudgementStatusHandler(),
 

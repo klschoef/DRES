@@ -50,5 +50,15 @@ interface JudgementValidator {
      * @param verdict The [DbVerdictStatus] assigned by the judge.
      */
     fun judge(token: String, verdict: ApiVerdictStatus)
+
+    /**
+     * Signals that the judge who holds the given token is still working on the element, so that it is not handed
+     * to another judge for another period.
+     *
+     * @param token The token used to identify the element.
+     * @return True, if the element is still reserved for the holder of the token. False, if the token is unknown,
+     * e.g., because the reservation has timed out and the element is back in the queue.
+     */
+    fun keepAlive(token: String): Boolean = false
 }
 

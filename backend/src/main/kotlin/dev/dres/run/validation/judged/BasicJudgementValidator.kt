@@ -41,6 +41,9 @@ open class BasicJudgementValidator(
         private val counter = AtomicInteger()
         private const val judgementTimeout = 60_000 //ms until a request is re-scheduled
 
+        /** The number of verdicts per validator that a judge can still revise (see [judge]). */
+        private const val REVISABLE_JUDGEMENTS = 100
+
         private const val defaultPriority = 0;
 
         /**
@@ -86,6 +89,24 @@ open class BasicJudgementValidator(
 
     /** Internal map of known [ItemRange]s to associated [DbVerdictStatus]. */
     private val cache: MutableMap<ItemRange, DbVerdictStatus> = ConcurrentHashMap()
+
+    /**
+     * The most recent judgements by token. A judge who notices a mistake can send another verdict for the same
+     * token (see [judge]).
+     */
+    private val judged = object : LinkedHashMap<String, Judgement>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Judgement>): Boolean = this.size > REVISABLE_JUDGEMENTS
+    }
+
+    /**
+     * A judgement that has been made.
+     *
+     * @param first The [AnswerSetId] that was presented to the judge.
+     * @param range The judged [ItemRange].
+     * @param verdict The verdict.
+     * @param answerSets The [AnswerSetId]s that received the verdict.
+     */
+    private class Judgement(val first: AnswerSetId, val range: ItemRange, val verdict: ApiVerdictStatus, val answerSets: List<AnswerSetId>)
 
     /** Internal flag whether to use LIFO */
     private val lifo = when(this.taskType.configuration.getOrDefault(CONFIGURATION_ORDER_KEY, "fifo")) {
@@ -193,6 +214,9 @@ open class BasicJudgementValidator(
     /**
      * Places a verdict for the [Submission] identified by the given token.
      *
+     * A token can be used again after its verdict, in order to revise that verdict (a judge who has pressed the
+     * wrong button). This is possible for the most recent verdicts of this [JudgementValidator].
+     *
      * @param token The token used to identify the [Submission].
      * @param verdict The verdict of the judge.
      */
@@ -203,6 +227,23 @@ open class BasicJudgementValidator(
     }
 
     /**
+     * Extends the reservation of the element identified by the given token by another timeout period, because the
+     * judge is still working on it.
+     *
+     * @param token The token used to identify the element.
+     * @return True, if the element is still reserved for the holder of the token.
+     */
+    override fun keepAlive(token: String): Boolean = this.updateLock.write {
+        this.checkTimeOuts()
+        if (!this.waiting.containsKey(token)) {
+            return@write false
+        }
+        this.timeouts.removeAll { it.second == token }
+        this.timeouts.add((System.currentTimeMillis() + judgementTimeout) to token)
+        true
+    }
+
+    /**
      * Internal implementation for re-use of the judgement logic for re-use.
      *
      * @param token The token used to identify the [DbSubmission].
@@ -210,11 +251,17 @@ open class BasicJudgementValidator(
      */
     protected fun judgeInternal(token: String, verdict: ApiVerdictStatus): AnswerSetId = this.updateLock.write {
         val next = this.waiting.remove(token)
-            ?: throw JudgementTimeoutException("This JudgementValidator does not contain a submission for the token '$token'.") //submission with token not found TODO: this should be logged
+        if (next == null) {
+            val previous = this.judged[token]
+                ?: throw JudgementTimeoutException("This JudgementValidator does not contain a submission for the token '$token'.") //submission with token not found TODO: this should be logged
+            return@write this.revise(token, previous, verdict)
+        }
 
         /* Remove from queue set. */
         val otherSubmissions = this.queuedItemRanges.remove(next.second) ?: emptyList()
+        val judgedAnswerSets = mutableListOf<AnswerSetId>()
         val ignored = this.store.transactional {
+            judgedAnswerSets.clear() /* The transaction may be executed more than once. */
             val dbVerdict = verdict.toDb()
             val rules = this.ignoreRepeatedItems || this.memberLimit != null
             val withdrawn = mutableListOf<AnswerSetId>()
@@ -227,6 +274,7 @@ open class BasicJudgementValidator(
                     }
                     if (!rules) {
                         answerSet.status = dbVerdict
+                        judgedAnswerSets.add(answerSet.id)
                     } else if (answerSet.status == DbVerdictStatus.INDETERMINATE) {
                         /* With the rules below, an answer set that has been withdrawn from judgement in the meantime keeps its status. */
                         unjudged.add(answerSet)
@@ -243,22 +291,90 @@ open class BasicJudgementValidator(
                 if (answerSet.status != DbVerdictStatus.INDETERMINATE) {
                     continue /* Withdrawn by the verdict for another answer set of the same member. */
                 }
-                val limit = this.memberLimit
-                if (limit != null && MemberLimitRule.counts(dbVerdict) && MemberLimitRule.reached(answerSet, limit)) {
-                    answerSet.status = DbVerdictStatus.UNDECIDABLE /* The member has reached the limit already. */
-                    continue
+                if (this.applyVerdict(answerSet, dbVerdict, withdrawn)) {
+                    judgedAnswerSets.add(answerSet.id)
                 }
-                if (this.ignoreRepeatedItems && dbVerdict == DbVerdictStatus.CORRECT && RepeatedItemRule.hasCorrect(answerSet)) {
-                    answerSet.status = DbVerdictStatus.UNDECIDABLE /* The member has a correct submission for the item already. */
-                    continue
-                }
-                answerSet.status = dbVerdict
-                withdrawn.addAll(this.applyRules(answerSet))
             }
             withdrawn
         }
+        this.judged[token] = Judgement(next.first, next.second, verdict, judgedAnswerSets.toList())
         this.dequeue(ignored)
         next.first
+    }
+
+    /**
+     * Gives the verdict to the given [DbAnswerSet], unless one of the rules for repeated items and for the number of
+     * submissions per member stands against it: in that case, the [DbAnswerSet] is ignored
+     * ([DbVerdictStatus.UNDECIDABLE]). Requires an ongoing transaction.
+     *
+     * @param answerSet The [DbAnswerSet] to give the verdict to.
+     * @param verdict The verdict.
+     * @param withdrawn Collects the [AnswerSetId]s of other [DbAnswerSet]s that are no longer to be judged because of this verdict.
+     * @return True, if the [DbAnswerSet] has received the verdict.
+     */
+    private fun applyVerdict(answerSet: DbAnswerSet, verdict: DbVerdictStatus, withdrawn: MutableList<AnswerSetId>): Boolean {
+        val limit = this.memberLimit
+        if (limit != null && MemberLimitRule.counts(verdict) && !MemberLimitRule.counts(answerSet.status) && MemberLimitRule.reached(answerSet, limit)) {
+            answerSet.status = DbVerdictStatus.UNDECIDABLE /* The member has reached the limit already. */
+            return false
+        }
+        if (this.ignoreRepeatedItems && verdict == DbVerdictStatus.CORRECT && RepeatedItemRule.hasCorrect(answerSet)) {
+            answerSet.status = DbVerdictStatus.UNDECIDABLE /* The member has a correct submission for the item already. */
+            return false
+        }
+        answerSet.status = verdict
+        withdrawn.addAll(this.applyRules(answerSet))
+        return true
+    }
+
+    /**
+     * Replaces the verdict of an earlier judgement: all [DbAnswerSet]s that received the earlier verdict and still
+     * have it receive the new one, including later submissions of the same segment. Submissions that the rules have
+     * withdrawn from judgement because of the earlier verdict stay withdrawn; the rules are applied again for the
+     * new verdict.
+     *
+     * The caller must hold the write lock.
+     *
+     * @param token The token of the earlier judgement.
+     * @param previous The earlier [Judgement].
+     * @param verdict The new verdict.
+     * @return The [AnswerSetId] that was presented to the judge.
+     */
+    private fun revise(token: String, previous: Judgement, verdict: ApiVerdictStatus): AnswerSetId {
+        if (verdict == previous.verdict) {
+            return previous.first
+        }
+        val revised = mutableListOf<AnswerSetId>()
+        val ignored = this.store.transactional {
+            revised.clear() /* The transaction may be executed more than once. */
+            val dbVerdict = verdict.toDb()
+            val previousVerdict = previous.verdict.toDb()
+            val withdrawn = mutableListOf<AnswerSetId>()
+            this.cache[previous.range] = dbVerdict
+            val answerSets = LinkedHashMap<AnswerSetId, DbAnswerSet>()
+            for (answerSetId in previous.answerSets) {
+                DbAnswerSet.query(DbAnswerSet::id eq answerSetId).singleOrNull()?.let { answerSets[answerSetId] = it }
+            }
+            /* Submissions of the same segment that arrived after the judgement have received its verdict right away; they follow it. */
+            DbAnswerSet.query(DbAnswerSet::id eq previous.first).singleOrNull()?.task?.answerSets?.asSequence()?.forEach { other ->
+                val answer = other.answers.firstOrNull()
+                if (answer != null && other.status == previousVerdict && ItemRange(answer) == previous.range) {
+                    answerSets.putIfAbsent(other.id, other)
+                }
+            }
+            for (answerSet in answerSets.values.sortedBy { it.submission.timestamp }) {
+                if (answerSet.status != previousVerdict) {
+                    continue /* Changed in the meantime, e.g., by an administrator. */
+                }
+                if (this.applyVerdict(answerSet, dbVerdict, withdrawn)) {
+                    revised.add(answerSet.id)
+                }
+            }
+            withdrawn
+        }
+        this.judged[token] = Judgement(previous.first, previous.range, verdict, revised.toList())
+        this.dequeue(ignored)
+        return previous.first
     }
 
     /**
