@@ -7,6 +7,7 @@ import dev.dres.api.rest.types.status.ErrorStatusException
 import dev.dres.run.RunManager
 import dev.dres.utilities.extensions.eligibleManagerForId
 import dev.dres.utilities.extensions.sessionToken
+import dev.dres.utilities.extensions.userId
 import io.javalin.http.Context
 import io.javalin.openapi.*
 import jetbrains.exodus.database.TransientEntityStore
@@ -54,7 +55,7 @@ class DequeueJudgementHandler : AbstractJudgementHandler(),
         val evaluationManager = ctx.eligibleManagerForId<RunManager>()
         checkEligibility(ctx, evaluationManager)
         val validator = evaluationManager.judgementValidators.sortedBy { it.priority }.reversed().find { it.hasOpen } ?: return null
-        val next = validator.next() ?: return null
+        val next = validator.next(ctx.userId()) ?: return null
         val taskDescription = validator.taskTemplate.textualDescription()
         return ApiJudgementRequest(
             token = next.first,

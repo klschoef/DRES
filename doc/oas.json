@@ -2404,6 +2404,81 @@
         "security" : [ ]
       }
     },
+    "/api/v2/evaluation/{evaluationId}/judge/activity" : {
+      "get" : {
+        "tags" : [ "Judgement" ],
+        "summary" : "Lists the most recent verdicts of the judges of the evaluation, oldest first.",
+        "operationId" : "getApiV2EvaluationByEvaluationIdJudgeActivity",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ApiJudgementActivity"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/evaluation/{evaluationId}/judge/alive" : {
       "post" : {
         "tags" : [ "Judgement" ],
@@ -2529,6 +2604,81 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/evaluation/{evaluationId}/judge/queue" : {
+      "get" : {
+        "tags" : [ "Judgement" ],
+        "summary" : "Lists the submissions that wait for a verdict, with the users who have submitted them and the judge who is looking at them, if any. Entries with a judge come first. This is a method for administrators.",
+        "operationId" : "getApiV2EvaluationByEvaluationIdJudgeQueue",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ApiJudgementQueueEntry"
+                  }
                 }
               }
             }
@@ -6889,6 +7039,43 @@
         },
         "required" : [ "token", "validator", "verdict" ]
       },
+      "ApiJudgementActivity" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "age" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "judge" : {
+            "type" : "string"
+          },
+          "users" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "verdict" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          },
+          "automatic" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "revised" : {
+            "type" : "boolean"
+          },
+          "own" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "id", "age", "users", "verdict", "automatic", "revised", "own" ]
+      },
       "ApiJudgementKeepAlive" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -6901,6 +7088,56 @@
           }
         },
         "required" : [ "token", "validator" ]
+      },
+      "ApiJudgementQueueEntry" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "validator" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          },
+          "item" : {
+            "type" : "string"
+          },
+          "start" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "end" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "users" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "teams" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "waiting" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "judge" : {
+            "type" : "string"
+          },
+          "judgeFor" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "own" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "validator", "task", "users", "teams", "waiting", "own" ]
       },
       "ApiJudgementRequest" : {
         "type" : "object",
@@ -7629,6 +7866,10 @@
           },
           "participantCanSeeHints" : {
             "type" : "boolean"
+          },
+          "judgementOverlap" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
         "required" : [ "participantCanView", "shuffleTasks", "allowRepeatedTasks", "limitSubmissionPreviews" ]

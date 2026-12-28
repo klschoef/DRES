@@ -51,7 +51,11 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
                             .asSequence().map {
                                 ItemRange(it.item!!, it.start!!, it.end!!) /* keyed by item ID, like ItemRange(answer) */
                             }.toSet()
-                    BasicJudgementValidator(template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges)
+                    BasicJudgementValidator(
+                        template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges,
+                        /* The setting of the evaluation for automatic rating by overlap; it can change while the task runs. */
+                        overlapThreshold = { (this.evaluationRun as? AbstractEvaluation)?.judgementOverlap ?: 100 }
+                    )
                 }
 
                 DbTargetOption.VOTE -> {

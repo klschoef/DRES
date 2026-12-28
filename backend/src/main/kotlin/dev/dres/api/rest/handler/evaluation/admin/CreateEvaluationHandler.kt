@@ -6,6 +6,7 @@ import dev.dres.api.rest.types.evaluation.ApiEvaluationType
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
 import dev.dres.api.rest.types.status.SuccessStatus
+import dev.dres.data.model.run.ApiRunProperties
 import dev.dres.data.model.run.DbEvaluation
 import dev.dres.data.model.template.DbEvaluationTemplate
 import dev.dres.mgmt.TemplateManager
@@ -101,6 +102,7 @@ class CreateEvaluationHandler(private val store: TransientEntityStore, private v
                 this.allowRepeatedTasks = message.properties.allowRepeatedTasks
                 this.participantCanView = message.properties.participantCanView
                 this.hideHintsFromParticipants = !message.properties.participantCanSeeHints
+                this.judgementOverlap = (message.properties.judgementOverlap ?: 100).coerceIn(ApiRunProperties.MIN_JUDGEMENT_OVERLAP, 100)
                 this.shuffleTasks = message.properties.shuffleTasks
                 this.limitSubmissionPreviews = message.properties.limitSubmissionPreviews
                 initPermutation()

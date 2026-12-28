@@ -4,6 +4,7 @@ import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.template.tasks.ApiTaskTemplate
 import dev.dres.data.model.submissions.*
+import dev.dres.run.validation.judged.ItemRange
 
 /**
  * A [AnswerSetValidator] that bases validation on human (manual) verdicts.
@@ -52,6 +53,40 @@ interface JudgementValidator {
     fun judge(token: String, verdict: ApiVerdictStatus)
 
     /**
+     * Places a verdict for the element identified by the given token on behalf of the given judge.
+     *
+     * @param token The token used to identify the element.
+     * @param verdict The verdict of the judge.
+     * @param judge The ID of the user who has judged; null if unknown.
+     */
+    fun judge(token: String, verdict: ApiVerdictStatus, judge: String?) = this.judge(token, verdict)
+
+    /**
+     * Retrieves the next element to judge for the given judge; see [next].
+     *
+     * @param judge The ID of the user who is going to judge the element; null if unknown.
+     */
+    fun next(judge: String?): Pair<String, ApiAnswerSet>? = this.next()
+
+    /**
+     * Returns the elements that wait for a verdict: first those a judge is looking at, then the others in the
+     * order in which they are handed out.
+     */
+    fun queued(): List<QueuedJudgement> = emptyList()
+
+    /** The most recent verdicts of this [JudgementValidator], oldest first. */
+    val events: List<JudgementEvent>
+        get() = emptyList()
+
+    /**
+     * Rates the waiting elements that overlap sufficiently with an element that has a verdict already, if that kind
+     * of automatic rating is switched on. Called when the setting changes.
+     *
+     * @return The number of submissions that have received a verdict.
+     */
+    fun rateOverlapping(): Int = 0
+
+    /**
      * Signals that the judge who holds the given token is still working on the element, so that it is not handed
      * to another judge for another period.
      *
@@ -62,3 +97,25 @@ interface JudgementValidator {
     fun keepAlive(token: String): Boolean = false
 }
 
+/**
+ * An element that waits for a verdict.
+ *
+ * @param range The [ItemRange] to judge.
+ * @param answerSets The IDs of the answer sets that will receive the verdict (submissions of the same range).
+ * @param judge The ID of the user who is looking at the element; null if the element waits for a judge.
+ * @param since The time (in milliseconds) since which that judge has had the element.
+ */
+data class QueuedJudgement(val range: ItemRange, val answerSets: List<String>, val judge: String?, val since: Long?)
+
+/**
+ * A verdict that has been given.
+ *
+ * @param id A number that increases from one verdict to the next.
+ * @param timestamp The time of the verdict in milliseconds.
+ * @param judge The name of the judge; null if unknown.
+ * @param verdict The verdict.
+ * @param users The names of the users whose submissions the judge has rated.
+ * @param automatic The number of further submissions that have received the verdict automatically, because they overlap with the rated one.
+ * @param revised True, if the judge has changed an earlier verdict.
+ */
+data class JudgementEvent(val id: Long, val timestamp: Long, val judge: String?, val verdict: ApiVerdictStatus, val users: List<String>, val automatic: Int, val revised: Boolean)

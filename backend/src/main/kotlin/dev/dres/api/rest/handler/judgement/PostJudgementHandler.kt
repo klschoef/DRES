@@ -12,6 +12,7 @@ import dev.dres.run.audit.AuditLogger
 import dev.dres.run.exceptions.JudgementTimeoutException
 import dev.dres.utilities.extensions.eligibleManagerForId
 import dev.dres.utilities.extensions.sessionToken
+import dev.dres.utilities.extensions.userId
 import io.javalin.http.BadRequestResponse
 import io.javalin.http.Context
 import io.javalin.openapi.*
@@ -57,7 +58,7 @@ class PostJudgementHandler : AbstractJudgementHandler(),
         val validator = evaluationManager.judgementValidators.find { it.id == judgement.validator }
             ?: throw ErrorStatusException(404, "No matching task found for validator ${judgement.validator}.", ctx)
         try {
-            validator.judge(judgement.token, judgement.verdict)
+            validator.judge(judgement.token, judgement.verdict, ctx.userId())
         } catch (ex: JudgementTimeoutException) {
             throw ErrorStatusException(408, ex.message!!, ctx)
         }

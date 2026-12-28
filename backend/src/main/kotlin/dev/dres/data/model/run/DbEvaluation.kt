@@ -73,6 +73,12 @@ class DbEvaluation(entity: Entity) : PersistentEntity(entity), Evaluation {
      */
     var hideHintsFromParticipants by xdBooleanProp()
 
+    /**
+     * The overlap (in percent) from which a submission that waits for a judge receives the verdict of a judged
+     * submission automatically (see ApiRunProperties). Not set means 100: only equal segments.
+     */
+    var judgementOverlap by xdNullableIntProp()
+
     /** Flag indicating that tasks should be shuffled. is only used for asynchronous runs */
     var shuffleTasks by xdBooleanProp()
 

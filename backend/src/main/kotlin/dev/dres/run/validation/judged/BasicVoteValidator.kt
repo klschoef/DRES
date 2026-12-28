@@ -108,8 +108,8 @@ class BasicVoteValidator(
      * @param token The token used to identify the [DbSubmission].
      * @param verdict The verdict of the judge.
      */
-    override fun judge(token: String, verdict: ApiVerdictStatus) = this.updateLock.write {
-        val next = this.judgeInternal(token, verdict)
+    override fun judge(token: String, verdict: ApiVerdictStatus, judge: String?) = this.updateLock.write {
+        val next = this.judgeInternal(token, verdict, judge)
         if (verdict == ApiVerdictStatus.UNDECIDABLE) {
             if (!this.submissionQueue.contains(next)) {
                 this.submissionQueue.add(next)

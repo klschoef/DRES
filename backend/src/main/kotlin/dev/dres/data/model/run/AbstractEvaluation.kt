@@ -71,6 +71,14 @@ abstract class AbstractEvaluation(protected val store: TransientEntityStore, eva
         get() = this.store.transactional (true) { !this.dbEvaluation.hideHintsFromParticipants }
         internal set(value) { this.dbEvaluation.hideHintsFromParticipants = !value }
 
+    /**
+     * The overlap (in percent) from which a submission that waits for a judge receives the verdict of a judged
+     * submission automatically (see ApiRunProperties); 100 means that only equal segments do.
+     */
+    var judgementOverlap: Int
+        get() = this.store.transactional (true) { (this.dbEvaluation.judgementOverlap ?: 100).coerceIn(ApiRunProperties.MIN_JUDGEMENT_OVERLAP, 100) }
+        internal set(value) { this.dbEvaluation.judgementOverlap = value.coerceIn(ApiRunProperties.MIN_JUDGEMENT_OVERLAP, 100) }
+
 
     /** Flag indicating that tasks can be repeated.*/
     override var allowRepeatedTasks: Boolean
