@@ -13,14 +13,14 @@ import kotlinx.dnq.query.filter
 /**
  * Implements the task option [ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER]:
  *
- * Once a team member has a correct submission for a media item (e.g., a video), all later submissions of that member
+ * Once a team member has a correct submission for a media item (e.g., a video), all further submissions of that member
  * for the same media item in the same task are ignored. They are stored, but they are not validated (and thus not
  * sent to a judge) and their status is [DbVerdictStatus.UNDECIDABLE], which no scorer counts.
  *
  * The rule is applied at two points in time:
  * - when a submission arrives and the member already has a correct submission for the item ([hasCorrect]),
- * - when a verdict arrives later (judgement) and submissions the member made afterwards for the same item are still
- *   waiting for a verdict ([ignoreLaterPending]).
+ * - when a verdict arrives later (judgement) and makes a submission correct: from that moment, all other submissions
+ *   of the member for the same item that are still waiting for a verdict are ignored ([ignoreOtherPending]).
  *
  * All functions require an ongoing transaction.
  *
@@ -35,6 +35,14 @@ object RepeatedItemRule {
      */
     fun appliesTo(taskType: ApiTaskType?): Boolean
         = taskType?.taskOptions?.contains(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER) == true
+
+    /**
+     * Returns true, if the rule is active for the task the given [DbAnswerSet] belongs to.
+     *
+     * @param answerSet The [DbAnswerSet] to check.
+     */
+    fun appliesTo(answerSet: DbAnswerSet): Boolean
+        = answerSet.task.template.taskGroup.type.options.contains(DbTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER)
 
     /**
      * Checks, if the member who made the given [DbAnswerSet] already has a correct [DbAnswerSet] for one of its
@@ -57,27 +65,27 @@ object RepeatedItemRule {
     }
 
     /**
-     * Marks all [DbAnswerSet]s as [DbVerdictStatus.UNDECIDABLE] that the member who made the given, correct
-     * [DbAnswerSet] submitted afterwards for the same media item and that are still waiting for a verdict.
+     * Marks all other [DbAnswerSet]s as [DbVerdictStatus.UNDECIDABLE] that the member who made the given, correct
+     * [DbAnswerSet] has submitted for the same media item and that are still waiting for a verdict, no matter whether
+     * they were submitted before or after the correct one: the rule takes effect at the moment the member has a
+     * correct submission for the item.
      *
      * @param correct The [DbAnswerSet] that has become correct.
      * @return The [AnswerSetId]s of the [DbAnswerSet]s that are now ignored.
      */
-    fun ignoreLaterPending(correct: DbAnswerSet): List<AnswerSetId> {
+    fun ignoreOtherPending(correct: DbAnswerSet): List<AnswerSetId> {
         val items = itemIds(correct)
         if (items.isEmpty()) return emptyList()
         val answerSetId = correct.id
         val teamId = correct.submission.team.id
         val userId = correct.submission.user.id
-        val timestamp = correct.submission.timestamp
-        val later = correct.task.answerSets.filter {
-            (it.status eq DbVerdictStatus.INDETERMINATE) and (it.submission.team.id eq teamId) and (it.submission.user.id eq userId)
+        val others = correct.task.answerSets.filter {
+            (it.submission.team.id eq teamId) and (it.submission.user.id eq userId)
         }.asSequence().filter { other ->
-            other.id != answerSetId && other.status == DbVerdictStatus.INDETERMINATE
-                && other.submission.timestamp > timestamp && itemIds(other).any { it in items }
+            other.id != answerSetId && other.status == DbVerdictStatus.INDETERMINATE && itemIds(other).any { it in items }
         }.toList()
-        later.forEach { it.status = DbVerdictStatus.UNDECIDABLE }
-        return later.map { it.id }
+        others.forEach { it.status = DbVerdictStatus.UNDECIDABLE }
+        return others.map { it.id }
     }
 
     /**
@@ -88,9 +96,7 @@ object RepeatedItemRule {
      * @return True, if the [DbAnswerSet] has been ignored by this rule.
      */
     fun isIgnored(answerSet: DbAnswerSet): Boolean
-        = answerSet.status == DbVerdictStatus.UNDECIDABLE
-            && answerSet.task.template.taskGroup.type.options.contains(DbTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER)
-            && hasCorrect(answerSet)
+        = answerSet.status == DbVerdictStatus.UNDECIDABLE && appliesTo(answerSet) && hasCorrect(answerSet)
 
     /** Returns the IDs of the media items the given [DbAnswerSet] refers to. */
     private fun itemIds(answerSet: DbAnswerSet): Set<String>

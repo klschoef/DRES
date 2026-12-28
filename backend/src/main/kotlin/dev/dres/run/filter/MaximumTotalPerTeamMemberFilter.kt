@@ -6,14 +6,19 @@ import dev.dres.data.model.submissions.DbVerdictStatus
 import dev.dres.data.model.template.task.options.DbSubmissionOption
 import dev.dres.run.filter.basics.AbstractSubmissionFilter
 import dev.dres.run.filter.basics.SubmissionFilter
+import dev.dres.run.validation.MemberLimitRule
 import kotlinx.dnq.query.filter
 import kotlinx.dnq.query.singleOrNull
 import kotlinx.dnq.query.size
 
 /**
- * A [SubmissionFilter] that checks that the maximum number of submissions (regardless of their verdict) has not been exceeded for the submitting team member and task.
+ * A [SubmissionFilter] that checks that the maximum number of submissions has not been reached for the submitting team member and task.
  *
- * @version 1.0.0
+ * A submission counts once it has a verdict, correct or wrong. Submissions that are waiting for a verdict (judgement)
+ * or that are ignored (undecidable) do not count; see [MemberLimitRule], which also takes care of the submissions that
+ * are still waiting for a verdict when a member reaches the limit.
+ *
+ * @version 1.1.0
  */
 class MaximumTotalPerTeamMemberFilter(private val limit: Int = PARAMETER_KEY_LIMIT_DEFAULT) : AbstractSubmissionFilter("Maximum number of submissions ($limit) exceeded for the team member.") {
     companion object {
@@ -46,7 +51,7 @@ class MaximumTotalPerTeamMemberFilter(private val limit: Int = PARAMETER_KEY_LIM
         for (answerSet in t.answerSets) {
             require(answerSet.taskId != null) { "Answer for submission ${t.submissionId} is not associated with a task." }
             val task = DbTask.filter { it.id eq answerSet.taskId }.singleOrNull() ?: throw IllegalStateException("The specified task ${answerSet.taskId} does not exist in the database.")
-            if (task.answerSets.filter { (it.submission.team.id eq t.teamId) and (it.submission.user.id eq t.userId) }.size() >= this.limit) {
+            if (MemberLimitRule.counted(task, t.teamId!!, t.userId!!) >= this.limit) {
                 return false
             }
         }

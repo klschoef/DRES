@@ -7,6 +7,7 @@ import dev.dres.api.rest.types.template.tasks.ApiTaskType
 import dev.dres.data.model.submissions.*
 import dev.dres.run.audit.AuditLogger
 import dev.dres.run.exceptions.JudgementTimeoutException
+import dev.dres.run.validation.MemberLimitRule
 import dev.dres.run.validation.RepeatedItemRule
 import dev.dres.run.validation.interfaces.JudgementValidator
 import dev.dres.run.validation.interfaces.AnswerSetValidator
@@ -95,6 +96,9 @@ open class BasicJudgementValidator(
     /** True, if submissions of a member for a media item are ignored once that member has a correct submission for the item; see [RepeatedItemRule]. */
     private val ignoreRepeatedItems = RepeatedItemRule.appliesTo(this.taskType)
 
+    /** The maximum number of submissions of a member that count (verdict correct or wrong), or null if there is no such limit; see [MemberLimitRule]. */
+    private val memberLimit: Int? = MemberLimitRule.limitOf(this.taskType)
+
     init {
         knownCorrectRanges.forEach { this.cache[it] = DbVerdictStatus.CORRECT }
         knownWrongRanges.forEach { this.cache[it] = DbVerdictStatus.WRONG }
@@ -135,6 +139,11 @@ open class BasicJudgementValidator(
             val cachedStatus = this.cache[itemRange]
             if (cachedStatus != null) {
                 answerSet.status = cachedStatus
+                /* A verdict that is known right away can also be the one a rule waits for (see applyRules). */
+                val withdrawn = this.applyRules(answerSet)
+                if (withdrawn.isNotEmpty()) {
+                    this.updateLock.write { this.dequeue(withdrawn) }
+                }
                 return@transactional
             }
 
@@ -207,35 +216,75 @@ open class BasicJudgementValidator(
         val otherSubmissions = this.queuedItemRanges.remove(next.second) ?: emptyList()
         val ignored = this.store.transactional {
             val dbVerdict = verdict.toDb()
+            val rules = this.ignoreRepeatedItems || this.memberLimit != null
             val withdrawn = mutableListOf<AnswerSetId>()
-            val judged = mutableListOf<DbAnswerSet>()
+            val unjudged = mutableListOf<DbAnswerSet>()
             for ((i, answerSetId) in (otherSubmissions + next.first).distinct().withIndex()) {
                 val answerSet = DbAnswerSet.query(DbAnswerSet::id eq answerSetId).singleOrNull()
                 if (answerSet != null) {
                     if (i == 0) {
                         this.cache[ItemRange(answerSet.answers.first())] = dbVerdict //TODO reason about semantics
                     }
-                    /* An answer set that has been withdrawn from judgement in the meantime keeps its status. */
-                    if (this.ignoreRepeatedItems && answerSet.status != DbVerdictStatus.INDETERMINATE) {
-                        continue
+                    if (!rules) {
+                        answerSet.status = dbVerdict
+                    } else if (answerSet.status == DbVerdictStatus.INDETERMINATE) {
+                        /* With the rules below, an answer set that has been withdrawn from judgement in the meantime keeps its status. */
+                        unjudged.add(answerSet)
                     }
-                    answerSet.status = dbVerdict
-                    judged.add(answerSet)
                 }
             }
 
-            /* Submissions a member made for the same item after a submission that is now correct are no longer judged. */
-            if (this.ignoreRepeatedItems && dbVerdict == DbVerdictStatus.CORRECT) {
-                for (answerSet in judged.sortedBy { it.submission.timestamp }) {
-                    if (answerSet.status == DbVerdictStatus.CORRECT) {
-                        withdrawn.addAll(RepeatedItemRule.ignoreLaterPending(answerSet))
-                    }
+            /*
+             * With the rules for repeated items and for the number of submissions per member, the verdict is applied in
+             * the order of submission. Every verdict can withdraw other answer sets of the same member from judgement,
+             * also answer sets that are part of this very judgement.
+             */
+            for (answerSet in unjudged.sortedBy { it.submission.timestamp }) {
+                if (answerSet.status != DbVerdictStatus.INDETERMINATE) {
+                    continue /* Withdrawn by the verdict for another answer set of the same member. */
                 }
+                val limit = this.memberLimit
+                if (limit != null && MemberLimitRule.counts(dbVerdict) && MemberLimitRule.reached(answerSet, limit)) {
+                    answerSet.status = DbVerdictStatus.UNDECIDABLE /* The member has reached the limit already. */
+                    continue
+                }
+                if (this.ignoreRepeatedItems && dbVerdict == DbVerdictStatus.CORRECT && RepeatedItemRule.hasCorrect(answerSet)) {
+                    answerSet.status = DbVerdictStatus.UNDECIDABLE /* The member has a correct submission for the item already. */
+                    continue
+                }
+                answerSet.status = dbVerdict
+                withdrawn.addAll(this.applyRules(answerSet))
             }
             withdrawn
         }
         this.dequeue(ignored)
         next.first
+    }
+
+    /**
+     * Applies the rules that take effect when a [DbAnswerSet] has received its verdict:
+     *
+     * - [RepeatedItemRule]: once a member has a correct submission for a media item, the other submissions of that
+     *   member for the item that are still waiting for a verdict are ignored.
+     * - [MemberLimitRule]: once a member has reached the maximum number of submissions that count, all submissions of
+     *   that member that are still waiting for a verdict are ignored.
+     *
+     * Ignored submissions are [DbVerdictStatus.UNDECIDABLE]. Requires an ongoing transaction.
+     *
+     * @param answerSet The [DbAnswerSet] that has received its verdict.
+     * @return The [AnswerSetId]s of the [DbAnswerSet]s that are no longer to be judged (see [dequeue]).
+     */
+    private fun applyRules(answerSet: DbAnswerSet): List<AnswerSetId> {
+        val withdrawn = mutableListOf<AnswerSetId>()
+        val status = answerSet.status
+        if (this.ignoreRepeatedItems && status == DbVerdictStatus.CORRECT) {
+            withdrawn.addAll(RepeatedItemRule.ignoreOtherPending(answerSet))
+        }
+        val limit = this.memberLimit
+        if (limit != null && MemberLimitRule.counts(status)) {
+            withdrawn.addAll(MemberLimitRule.dropPendingIfReached(answerSet, limit))
+        }
+        return withdrawn
     }
 
     /**

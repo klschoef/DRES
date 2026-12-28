@@ -10,6 +10,8 @@ import dev.dres.data.model.run.RunActionContext.Companion.runActionContext
 import dev.dres.data.model.submissions.DbVerdictStatus
 import dev.dres.run.audit.AuditLogSource
 import dev.dres.run.audit.AuditLogger
+import dev.dres.run.validation.MemberLimitRule
+import dev.dres.run.validation.RepeatedItemRule
 import dev.dres.utilities.extensions.evaluationId
 import dev.dres.utilities.extensions.sessionToken
 import io.javalin.http.BadRequestResponse
@@ -76,6 +78,19 @@ class OverrideAnswerSetVerdictHandler(private val store: TransientEntityStore): 
             val answerSet = dbSubmission.answerSets.filter { it.id eq answerSetId }.first()
             val verdictStatus = apiVerdictStatus.toDb()
             answerSet.status = verdictStatus
+
+            /*
+             * The rules for repeated items and for the number of submissions per member also take effect with a
+             * verdict of an administrator: submissions of the member that are still waiting for a verdict and that
+             * these rules exclude now are ignored (undecidable).
+             */
+            if (verdictStatus == DbVerdictStatus.CORRECT && RepeatedItemRule.appliesTo(answerSet)) {
+                RepeatedItemRule.ignoreOtherPending(answerSet)
+            }
+            val limit = MemberLimitRule.limitOf(answerSet)
+            if (limit != null && MemberLimitRule.counts(verdictStatus)) {
+                MemberLimitRule.dropPendingIfReached(answerSet, limit)
+            }
 
             AuditLogger.overrideVerdict(answerSet.toApi(), verdictStatus.toApi(), AuditLogSource.REST, ctx.sessionToken())
 

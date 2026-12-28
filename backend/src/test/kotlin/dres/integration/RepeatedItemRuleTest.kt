@@ -21,7 +21,7 @@ import java.util.UUID
 
 /**
  * Integration tests for [RepeatedItemRule] (task option IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER): once a member has a
- * correct submission for a media item, later submissions of that member for the same item are ignored.
+ * correct submission for a media item, further submissions of that member for the same item are ignored.
  */
 class RepeatedItemRuleTest : AbstractDresIntegrationTest() {
 
@@ -118,36 +118,36 @@ class RepeatedItemRuleTest : AbstractDresIntegrationTest() {
         store.transactional(true) { assertFalse(RepeatedItemRule.hasCorrect(next)) }
     }
 
-    // ── ignoreLaterPending ─────────────────────────────────────────────────────
+    // ── ignoreOtherPending ─────────────────────────────────────────────────────
 
     @Test
-    fun `ignoreLaterPending marks later unjudged submissions of the member for the item as undecidable`() {
+    fun `ignoreOtherPending marks the unjudged submissions of the member for the item as undecidable`() {
         val f = createFixture()
+        val earlier = submit(f, f.user, f.video, "INDETERMINATE", 1_000L, start = 20_000L)
         val correct = submit(f, f.user, f.video, "CORRECT", 2_000L)
         val later = submit(f, f.user, f.video, "INDETERMINATE", 3_000L, start = 10_000L)
-        val laterId = store.transactional(true) { later.id }
+        val expected = store.transactional(true) { setOf(earlier.id, later.id) }
 
-        val ignored = store.transactional { RepeatedItemRule.ignoreLaterPending(correct) }
+        val ignored = store.transactional { RepeatedItemRule.ignoreOtherPending(correct) }
 
-        assertEquals(listOf(laterId), ignored)
+        assertEquals(expected, ignored.toSet())
+        assertEquals("UNDECIDABLE", statusOf(earlier))
         assertEquals("UNDECIDABLE", statusOf(later))
         assertEquals("CORRECT", statusOf(correct))
     }
 
     @Test
-    fun `ignoreLaterPending leaves earlier, judged and unrelated submissions untouched`() {
+    fun `ignoreOtherPending leaves judged and unrelated submissions untouched`() {
         val f = createFixture()
         val other = createTestUser("o-${UUID.randomUUID().toString().take(8)}")
-        val earlier = submit(f, f.user, f.video, "INDETERMINATE", 1_000L, start = 20_000L)
         val correct = submit(f, f.user, f.video, "CORRECT", 2_000L)
         val laterWrong = submit(f, f.user, f.video, "WRONG", 3_000L, start = 10_000L)
         val laterOtherItem = submit(f, f.user, f.image, "INDETERMINATE", 3_000L)
         val laterOtherMember = submit(f, other, f.video, "INDETERMINATE", 3_000L, start = 10_000L)
 
-        val ignored = store.transactional { RepeatedItemRule.ignoreLaterPending(correct) }
+        val ignored = store.transactional { RepeatedItemRule.ignoreOtherPending(correct) }
 
         assertTrue(ignored.isEmpty())
-        assertEquals("INDETERMINATE", statusOf(earlier))
         assertEquals("WRONG", statusOf(laterWrong))
         assertEquals("INDETERMINATE", statusOf(laterOtherItem))
         assertEquals("INDETERMINATE", statusOf(laterOtherMember))
