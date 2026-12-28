@@ -1,17 +1,18 @@
 <ng-container *ngIf="(activeType | async) === 'TEMPORAL'"
   ><!-- Media Type Video or Segment -->
   Answer Index: {{answerIndex}}<br>
+  <!-- The source is set, the segment is played in a loop and the video is released again by JudgementPlayer -->
   <video
     #videoPlayer
     class="video-player"
+    [class.temporalContext]="inTemporalContext"
     preload="auto"
-    [src]="mediaUrl | async"
     autoplay
-    loop
     [muted]="(config.configAsObservable | async).effects.mute"
     (click)="togglePlaying()"
     style="cursor: pointer"
   ></video>
+  <div class="playback-error" *ngIf="playbackError">{{ playbackError }}</div>
   <div class="controls-container flex flex-row content-between align-center fill" *ngIf="mediaUrl | async">
     <div class="flex-5">
       <button
@@ -26,7 +27,7 @@
     <div class="flex-70" (click)="seekToPosition($event)" style="cursor: pointer" matTooltip="Click to seek">
       <mat-progress-bar
         mode="determinate"
-        [value]="playtimeRelative | async"
+        [value]="playtime"
       ></mat-progress-bar>
     </div>
     <div class="flex-15">

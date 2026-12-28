@@ -25,6 +25,7 @@ describe('JudgementViewerComponent', () => {
     mockDialog.open.and.returnValue(fakeDialogRef);
     mockJudgementService = jasmine.createSpyObj('JudgementService', [
       'postApiV2EvaluationByEvaluationIdJudge',
+      'postApiV2EvaluationByEvaluationIdJudgeAlive',
       'getApiV2EvaluationByEvaluationIdJudgeNext',
       'getApiV2EvaluationByEvaluationIdJudgeStatus',
     ]);
@@ -47,6 +48,14 @@ describe('JudgementViewerComponent', () => {
     component.judgePlayer = jasmine.createSpyObj('JudgementMediaViewerComponent', ['stop', 'togglePlaying']);
   });
 
+  /** Puts a request on display the way a poll does; `seen` makes it old enough to be judged. */
+  function display(req: ApiJudgementRequest, seen = true) {
+    component.judgementRequest = req;
+    component.isJudgmentAvailable = true;
+    component.observableJudgementRequest.next(req);
+    component['shownAt'] = seen ? 0 : Date.now();
+  }
+
   // --- goBack ---
 
   describe('goBack', () => {
@@ -59,6 +68,42 @@ describe('JudgementViewerComponent', () => {
 
       expect(component.judgementRequest).toBe(req);
       expect(component.isJudgmentAvailable).toBeTrue();
+      expect(component.revising).toBeTrue();
+    });
+
+    it('returns to the request that was on display once the previous verdict has been changed', () => {
+      const previous = makeRequest('tok-previous');
+      const current = makeRequest('tok-current');
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok' } as any));
+      component['runId'] = of('run1');
+      component.previousJudgementRequest = previous;
+      display(current);
+
+      component.goBack();
+      expect(component.judgementRequest).toBe(previous);
+      component['shownAt'] = 0;
+      component.judge('WRONG');
+
+      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).toHaveBeenCalledWith('run1', jasmine.objectContaining({ token: 'tok-previous', verdict: 'WRONG' }));
+      expect(component.judgementRequest).toBe(current);
+      expect(component.isJudgmentAvailable).toBeTrue();
+      expect(component.revising).toBeFalse();
+      expect(component.previousJudgementRequest).toBe(previous);
+    });
+
+    it('returns to the request that was on display when the verdict is kept', () => {
+      const previous = makeRequest('tok-previous');
+      const current = makeRequest('tok-current');
+      component.previousJudgementRequest = previous;
+      display(current);
+
+      component.goBack();
+      component.cancelRevision();
+
+      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).not.toHaveBeenCalled();
+      expect(component.judgementRequest).toBe(current);
+      expect(component.revising).toBeFalse();
+      expect(component.previousJudgementRequest).toBe(previous);
     });
 
     it('clears previousJudgementRequest after going back', () => {
@@ -92,7 +137,7 @@ describe('JudgementViewerComponent', () => {
   describe('judge', () => {
     it('saves the current request as previousJudgementRequest before clearing', () => {
       const req = makeRequest('tok3');
-      component.judgementRequest = req;
+      display(req);
       mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok' } as any));
       component['runId'] = of('run1');
 
@@ -101,6 +146,52 @@ describe('JudgementViewerComponent', () => {
       expect(component.previousJudgementRequest).toBe(req);
       expect(component.judgementRequest).toBeNull();
       expect(component.isJudgmentAvailable).toBeFalse();
+      expect(component.observableJudgementRequest.value).toBeNull();
+    });
+
+    it('does nothing while there is no request on display', () => {
+      component['runId'] = of('run1');
+
+      expect(() => component.judge('CORRECT')).not.toThrow();
+
+      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).not.toHaveBeenCalled();
+    });
+
+    it('ignores a verdict for a request that has only just appeared', () => {
+      const req = makeRequest('tok4');
+      display(req, false);
+      component['runId'] = of('run1');
+
+      component.judge('CORRECT');
+
+      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).not.toHaveBeenCalled();
+      expect(component.judgementRequest).toBe(req);
+      expect(component.isJudgmentAvailable).toBeTrue();
+    });
+  });
+
+  // --- keyboard shortcuts ---
+
+  describe('handleKeyboardEvent', () => {
+    beforeEach(() => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok' } as any));
+      component['runId'] = of('run1');
+      display(makeRequest('tok5'));
+    });
+
+    it('judges with the shortcut keys', () => {
+      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'w' }));
+      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).toHaveBeenCalledWith('run1', jasmine.objectContaining({ token: 'tok5', verdict: 'WRONG' }));
+    });
+
+    it('ignores a key that is held down', () => {
+      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'a', repeat: true }));
+      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).not.toHaveBeenCalled();
+    });
+
+    it('ignores shortcuts of the browser', () => {
+      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'r', ctrlKey: true }));
+      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).not.toHaveBeenCalled();
     });
   });
 

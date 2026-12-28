@@ -1,18 +1,16 @@
-import { AfterViewChecked, AfterViewInit, Component, ElementRef, ErrorHandler, Input, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { AfterViewChecked, Component, ElementRef, Input, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { BehaviorSubject, Observable, Subscription } from 'rxjs';
 import { AppConfig } from '../app.config';
 import { ApiAnswerType, ApiJudgementRequest } from "../../../openapi";
+import { JudgementPlayer, JudgementSegment, JudgementSegments } from './judgement-player';
 
 @Component({
     selector: 'app-judgement-media-viewer',
     templateUrl: './judgement-media-viewer.component.html',
     styleUrls: ['./judgement-media-viewer.component.scss'],
-    providers: [
-        { provide: ErrorHandler, useClass: JudgementMediaViewerComponent }
-    ],
     standalone: false
 })
-export class JudgementMediaViewerComponent implements OnInit, OnDestroy, AfterViewChecked, ErrorHandler {
+export class JudgementMediaViewerComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   /**
    * The zero-based index in the answerset to which this viewer is for
@@ -35,11 +33,15 @@ export class JudgementMediaViewerComponent implements OnInit, OnDestroy, AfterVi
    */
   @Input() tooShortThreshold = 10;
   @ViewChild('videoPlayer', { static: false }) video: ElementRef;
-  private videoPlayerInitialized = false;
 
   mediaUrl: Observable<string>;
   videoUrlDebug: Observable<string>;
-  playtimeRelative: Observable<number>;
+  /** Position within the played segment in percent. */
+  playtime = 0;
+  /** True, while the video shows temporal context and not the submitted segment. */
+  inTemporalContext = false;
+  /** Set, if the video cannot be played. */
+  playbackError: string = null;
   activeType: BehaviorSubject<ApiAnswerType> = new BehaviorSubject<ApiAnswerType>(null);
   /** Current text to display. */
   currentText: Observable<string>;
@@ -48,67 +50,44 @@ export class JudgementMediaViewerComponent implements OnInit, OnDestroy, AfterVi
 
   hasTemporalPadding = false;
 
-  private startInSeconds: number;
-  private endInSeconds: number;
   private requestSub: Subscription;
-  private startPaddingApplied: boolean;
-  private relativePlaytimeSeconds = 0;
-  private originalLengthInSeconds: number;
-
+  /** The request that is on display. */
+  private request: ApiJudgementRequest = null;
+  /** The player of the video on display, the segment it plays and the URL of the video. */
+  private player: JudgementPlayer = null;
+  private segment: JudgementSegment = null;
+  private playerUrl: string = null;
+  /** True, if a video is to be played as soon as the video element exists. */
+  private playerPending = false;
 
   constructor(public config: AppConfig) {}
 
-  handleError(error: Error): void {
-        if(error?.message?.includes("uncaught in Promise")){
-          // silently ignore
-        }else{
-          throw error;
-        }
-    }
-
   private static log(msg: string) {
     console.log(`[JudgeMedia] ${msg}`);
-  }
-
-  private static detectType(req: ApiJudgementRequest, index: number): ApiAnswerType {
-    console.log("Detect type: ", index)
-    return req?.answerSet?.answers[index]?.type
   }
 
   ngOnInit(): void {
     /* Handling request */
     this.requestSub = this.req.subscribe((req) => {
       if (req != null) {
-        JudgementMediaViewerComponent.log(`Request=${JSON.stringify(req)}`);
-        this.activeType.next(JudgementMediaViewerComponent.detectType(req, this.answerIndex));
-        switch (this.activeType.value) {
-          case "ITEM":
-            this.initItem(req);
-            break;
-          case "TEMPORAL":
-            this.initSegment(req);
-            break;
-          case "TEXT":
-            this.initText(req);
-            break;
-        }
+        this.show(req);
+      } else {
+        this.stop();
       }
     });
   }
 
+  /** Stops playback, releases the video and shows nothing. */
   stop() {
+    this.releasePlayer();
+    this.request = null;
     this.mediaUrl = undefined;
-    this.activeType.next(undefined);
     this.videoUrlDebug = undefined;
-    this.startInSeconds = undefined;
-    this.endInSeconds = undefined;
-    this.relativePlaytimeSeconds = 0;
     this.currentText = undefined;
-    if (this.video) {
-      this.video?.nativeElement?.pause();
+    this.playbackError = null;
+    if (this.activeType.value != null) {
+      this.activeType.next(undefined);
     }
-    this.videoPlayerInitialized = false;
-    this.removeTemporalContextClass();
   }
 
   ngOnDestroy(): void {
@@ -117,42 +96,67 @@ export class JudgementMediaViewerComponent implements OnInit, OnDestroy, AfterVi
   }
 
   togglePlaying() {
-    if (this.video && this.video.nativeElement) {
-      if (this.video.nativeElement.paused) {
-        this.video.nativeElement.play();
-      } else {
-        this.video.nativeElement.pause();
-      }
-    }
+    this.player?.togglePlaying();
   }
 
   seekToPosition(event: MouseEvent) {
     const element = event.currentTarget as HTMLElement;
-    const fraction = event.offsetX / element.clientWidth;
-    if (this.video && this.video.nativeElement && this.startInSeconds !== undefined && this.endInSeconds !== undefined) {
-      this.video.nativeElement.currentTime = this.startInSeconds + fraction * (this.endInSeconds - this.startInSeconds);
+    if (this.player && element && element.clientWidth > 0) {
+      this.player.seekTo(event.offsetX / element.clientWidth);
     }
   }
 
   play() {
-    if (this.mediaUrl && this.video && this.video.nativeElement) {
-      this.video.nativeElement.play();
+    this.player?.resume();
+  }
+
+  onTemporalContextToggle(event) {
+    /* Play the same submission again, with or without temporal context. */
+    if (this.request != null) {
+      this.show(this.request);
+    }
+  }
+
+  ngAfterViewChecked(): void {
+    this.attachPlayer();
+  }
+
+  /** Shows the answer of the given request this viewer is for. */
+  private show(req: ApiJudgementRequest) {
+    this.releasePlayer();
+    this.request = req;
+    this.playbackError = null;
+    const type = req?.answerSet?.answers[this.answerIndex]?.type;
+    if (this.activeType.value !== type) {
+      this.activeType.next(type);
+    }
+    switch (type) {
+      case "ITEM":
+        this.initItem(req);
+        break;
+      case "TEMPORAL":
+        this.initSegment(req);
+        break;
+      case "TEXT":
+        this.initText(req);
+        break;
     }
   }
 
   private initSegment(req: ApiJudgementRequest) {
-    this.calculateTime(req);
-    const url = this.resolvePath(req, this.answerIndex);
+    const answer = req.answerSet.answers[this.answerIndex];
+    this.segment = JudgementSegments.of(answer.start, answer.end, this.hasTemporalPadding, this.padding, this.tooShortThreshold);
+    this.playerUrl = this.config.resolveApiUrl(`/media/${answer.item.mediaItemId}`);
+    const url = `${this.playerUrl}#t=${this.segment.start},${this.segment.end}`;
     this.mediaUrl = new Observable<string>((sub) => sub.next(url));
     this.videoUrlDebug = new Observable<string>((sub) => sub.next(url)); // TODO Debug only
-    this.initVideoPlayerHandling();
-    JudgementMediaViewerComponent.log(
-      `Handled request: src=${this?.video?.nativeElement?.src}, start=${this.startInSeconds}, end=${this.endInSeconds}`
-    );
+    this.playerPending = true;
+    this.attachPlayer();
+    JudgementMediaViewerComponent.log(`Handled request: src=${this.playerUrl}, start=${this.segment.start}, end=${this.segment.end}`);
   }
 
   private initItem(req: ApiJudgementRequest) {
-    const url = this.resolvePath(req, this.answerIndex, false);
+    const url = this.config.resolveApiUrl(`/media/${req.answerSet.answers[this.answerIndex].item.mediaItemId}`);
     this.mediaUrl = new Observable<string>((sub) => sub.next(url));
     this.videoUrlDebug = new Observable<string>((sub) => sub.next(url)); // TODO Debug only
   }
@@ -161,125 +165,37 @@ export class JudgementMediaViewerComponent implements OnInit, OnDestroy, AfterVi
     this.currentText = new Observable<string>((sub) => sub.next(req.answerSet.answers[this.answerIndex].text));
   }
 
-  private initVideoPlayerHandling() {
-    /* Custom loop handler */
-    if (this.video) {
-      this.videoPlayerInitialized = true;
-      this.video.nativeElement.addEventListener('timeupdate', () => {
-        if(this.video && this.video.nativeElement){
-          const playtime =
-            ((this.video.nativeElement.currentTime - this.startInSeconds) / (this.endInSeconds - this.startInSeconds)) * 100;
-          this.playtimeRelative = new Observable<number>((subscriber) => subscriber.next(playtime));
-          this.relativePlaytimeSeconds = Math.round(this.video.nativeElement.currentTime) - this.startInSeconds;
-          // JudgementMediaViewerComponent.log(`t=${this.relativePlaytimeSeconds}, ol=${this.originalLengthInSeconds}, ct=${this.video.nativeElement.currentTime}`);
-          if (
-            this.hasTemporalPadding &&
-            this.startPaddingApplied &&
-            this.video.nativeElement.currentTime < this.startInSeconds + this.padding
-          ) {
-            /* Start padding */
-            JudgementMediaViewerComponent.log('Start padding');
-            this.addTemporalContextClass();
-          } else if (
-            this.hasTemporalPadding &&
-            this.video.nativeElement.currentTime >
-              this.startInSeconds + (this.startPaddingApplied ? this.padding : 0) + this.originalLengthInSeconds
-          ) {
-            /* End padding */
-            JudgementMediaViewerComponent.log('End padding');
-            this.addTemporalContextClass();
-          } else {
-            /* no padding */
-            this.removeTemporalContextClass();
-          }
-          if (this.endInSeconds) {
-            if (this.video.nativeElement.currentTime >= this.endInSeconds) {
-              JudgementMediaViewerComponent.log('Rewind video');
-              this.relativePlaytimeSeconds = 0;
-              this.video.nativeElement.currentTime = this.startInSeconds;
-              this.video.nativeElement.play().then((r) => {});
-            }
-          }
-        }
-      });
-
-      /* custom handler to force-start when loaded. */
-      this.video.nativeElement.addEventListener('loadeddata', () => {
-        JudgementMediaViewerComponent.log('Event loadeddata fired.');
-        if(this.startInSeconds === undefined){
-          this.req.subscribe((req) => {
-            this.calculateTime(req);
-            if(this?.video?.nativeElement){
-              this.video.nativeElement.currentTime = this.startInSeconds;
-              this.video.nativeElement.play().then((r) => JudgementMediaViewerComponent.log('Playing video after event fired, recalc done'))
-            }
-          })
-        }else{
-          if(this?.video?.nativeElement){
-            this.video.nativeElement.currentTime = this.startInSeconds;
-            this.video.nativeElement.play().then((r) => JudgementMediaViewerComponent.log('Playing video after event fired'));
-          }
-        }
-      });
+  /**
+   * Starts to play the pending segment, once the video element exists. The element is created by the template
+   * after the request has arrived, hence this is tried again after every change detection.
+   */
+  private attachPlayer() {
+    const element = this.video?.nativeElement as HTMLVideoElement;
+    if (!this.playerPending || !element) {
+      return;
     }
-  }
-
-  private addTemporalContextClass() {
-    if (!this.video?.nativeElement?.classList.contains('temporalContext')) {
-      this.video.nativeElement.classList.add('temporalContext');
-    }
-  }
-
-  private removeTemporalContextClass() {
-    if (this.video?.nativeElement?.classList.contains('temporalContext')) {
-      this.video.nativeElement.classList.remove('temporalContext');
-    }
-  }
-
-  private calculateTime(req: ApiJudgementRequest) {
-    JudgementMediaViewerComponent.log('Calculating time');
-    this.startInSeconds = 0;
-    /* Parse start time, given in millis */
-    if (req.answerSet.answers[this.answerIndex].start) {
-      this.startInSeconds = Math.floor(req.answerSet.answers[this.answerIndex].start/ 1000);
-    }
-    /* Parse end time, given in millis */
-    if (req.answerSet.answers[this.answerIndex].end) {
-      this.endInSeconds = Math.ceil(req.answerSet.answers[this.answerIndex].end / 1000);
-    }
-    this.originalLengthInSeconds = this.endInSeconds - this.startInSeconds;
-    JudgementMediaViewerComponent.log(`Length: ${this.originalLengthInSeconds}, Threshold: ${this.tooShortThreshold}`);
-    /* If only a frame is given OR too short is shown, add padding */
-    if(this.hasTemporalPadding){
-      if (this.originalLengthInSeconds < this.tooShortThreshold) {
-        JudgementMediaViewerComponent.log(
-          `Start: ${this.startInSeconds}, Padding: ${this.padding}, diff: ${this.startInSeconds - this.padding}`
-        );
-        if (this.startInSeconds - this.padding < 0) {
-          this.startInSeconds = 0;
-        } else {
-          this.startInSeconds = this.startInSeconds - this.padding;
-          this.startPaddingApplied = true;
-        }
-        this.endInSeconds = this.endInSeconds + this.padding;
+    this.playerPending = false;
+    this.playtime = 0;
+    this.inTemporalContext = false;
+    this.player = new JudgementPlayer(
+      element,
+      this.playerUrl,
+      this.segment,
+      (percent, context) => {
+        this.playtime = percent;
+        this.inTemporalContext = context;
+      },
+      (message) => {
+        this.playbackError = message;
       }
-    }
+    );
   }
 
-  onTemporalContextToggle(event){
-    /* Reload everything to correctly recalculate the temporal context (either if its enabled or disabled) */
-    this.stop();
-    this.ngOnInit();
-  }
-
-  private resolvePath(req: ApiJudgementRequest,index: number, time = true): string {
-    const timeSuffix = time ? `#t=${this.startInSeconds},${this.endInSeconds}` : '';
-    return this.config.resolveApiUrl(`/media/${req.answerSet.answers[index].item.mediaItemId}${timeSuffix}`);
-  }
-
-  ngAfterViewChecked(): void {
-    if (!this.videoPlayerInitialized) {
-      this.initVideoPlayerHandling();
-    }
+  private releasePlayer() {
+    this.playerPending = false;
+    this.player?.destroy();
+    this.player = null;
+    this.playtime = 0;
+    this.inTemporalContext = false;
   }
 }

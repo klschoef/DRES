@@ -20,17 +20,13 @@
   </div>
   <div class="body">
     <app-judgement-media-viewer *ngFor="let item of allAnswers(); let idx = index" id="judge-media-viewer" [req]="observableJudgementRequest" answerIndex="{{idx}}"></app-judgement-media-viewer>
-    <div *ngIf="previousJudgementRequest && !isJudgmentAvailable" class="flex flex-row content-center align-center" style="margin-top: 8px;">
-      <button mat-stroked-button (click)="goBack()" matTooltip="Re-open the last judged submission to change your verdict">
-        <mat-icon>undo</mat-icon> Go Back to Last Submission
-      </button>
-    </div>
     <div
       [@newDescBg]="isNewJudgementDesc ? 'fresh' : 'known'"
       *ngIf="isJudgmentAvailable"
-      class="controls-container flex flex-row content-evenly align-center"
+      class="controls-container verdict-row"
     >
-      <div class="button-wrapper flex-33 flex flex-row align-center">
+      <!-- The three verdict buttons sit next to each other in the horizontal centre -->
+      <div class="verdict-buttons">
         <button
           mat-fab
           style="background-color: limegreen; color: white;"
@@ -40,8 +36,6 @@
         >
           <mat-icon>thumb_up</mat-icon>
         </button>
-      </div>
-      <div class="button-wrapper flex-33 flex flex-row align-center">
         <button
           mat-fab
           style="background-color: blue; color: white"
@@ -51,8 +45,6 @@
         >
           <mat-icon>live_help</mat-icon>
         </button>
-      </div>
-      <div class="button-wrapper flex-33 flex flex-row align-center">
         <button
           mat-fab
           style="background-color: red; color: white"
@@ -62,6 +54,26 @@
           <mat-icon>thumb_down</mat-icon>
         </button>
       </div>
+      <!-- To the right of the verdict buttons: the way back to the previous submission -->
+      <div class="verdict-side" *ngIf="previousJudgementRequest && !revising">
+        <button mat-stroked-button class="go-back-button" (click)="goBack()" matTooltip="Re-open the last judged submission to change your verdict">
+          <mat-icon>undo</mat-icon> Go Back to Last Submission
+        </button>
+      </div>
+      <div class="verdict-side revision-hint" *ngIf="revising">
+        <span>This is the <strong>previous</strong> submission. Choose the new verdict.</span>
+        <button mat-stroked-button class="keep-verdict-button" (click)="cancelRevision()" matTooltip="Leave the verdict for the previous submission as it is">
+          Keep the verdict
+        </button>
+      </div>
+    </div>
+    <div *ngIf="previousJudgementRequest && !isJudgmentAvailable" class="go-back">
+      <button mat-stroked-button class="go-back-button" (click)="goBack()" matTooltip="Re-open the last judged submission to change your verdict">
+        <mat-icon>undo</mat-icon> Go Back to Last Submission
+      </button>
+    </div>
+    <div class="inactivity-warning" *ngIf="inactivityWarning !== null">
+      No input for a while: this submission goes back to the queue in {{ inactivityWarning }} s. Move the mouse or press a key to keep it.
     </div>
   </div>
 </div>

@@ -1,7 +1,7 @@
-import {AfterViewInit, Component, HostListener, Input, OnDestroy, ViewChild} from '@angular/core';
+import {AfterViewInit, Component, HostListener, Input, NgZone, OnDestroy, ViewChild} from '@angular/core';
 import {BehaviorSubject, interval, Observable, of, Subscription, timer} from 'rxjs';
 import {ActivatedRoute, Router} from '@angular/router';
-import {catchError, filter, map, switchMap, withLatestFrom} from 'rxjs/operators';
+import {catchError, exhaustMap, filter, map, switchMap, take, withLatestFrom} from 'rxjs/operators';
 import {JudgementMediaViewerComponent} from './judgement-media-viewer.component';
 import {MatSnackBar} from '@angular/material/snack-bar';
 import { HttpErrorResponse, HttpResponse } from '@angular/common/http';
@@ -12,8 +12,13 @@ import {JudgementDialogContent} from './judgement-dialog/judgement-dialog-conten
 import {ApiJudgement, ApiJudgementRequest, ApiVerdictStatus, JudgementService} from '../../../openapi';
 
 /**
- * This component subscribes to the websocket for submissions.
- * If the current task is an AVS task, a new submission triggers judgment.
+ * This component polls the server for submissions that await judgement, shows them one at a time and sends the
+ * verdict of the judge.
+ *
+ * A submission that has been handed to a judge is reserved for that judge on the server for a limited time (one
+ * minute). The judge keeps it for as long as there is any input (mouse, keyboard, touch): the component then
+ * tells the server that the judge is still there. Without any input for {@link timeout} seconds, the submission goes
+ * back to the queue and judging is paused until the judge returns.
  */
 @Component({
     selector: 'app-judgement-viewer',
@@ -35,11 +40,26 @@ import {ApiJudgement, ApiJudgementRequest, ApiVerdictStatus, JudgementService} f
     standalone: false
 })
 export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
+    /** The kinds of input that show that the judge is there. */
+    private static readonly ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'scroll'];
+
+    /** The server is told at most this often that the judge is still working on a submission (milliseconds). */
+    private static readonly KEEP_ALIVE_INTERVAL = 10000;
+
+    /**
+     * A verdict is only accepted once the submission has been on display for this long (milliseconds). This keeps
+     * a double click, or a key that is held down, from judging the next submission before the judge has seen it.
+     */
+    private static readonly MIN_VIEW_TIME = 600;
+
     status: 'fresh' | 'known' = 'known';
 
     @Input() debug = false;
     @Input() pollingFrequency = 1000;
+    /** Seconds without any input of the judge after which judging is paused. */
     @Input() timeout = 60;
+    /** Seconds before judging is paused, at which the judge is warned. */
+    @Input() warnBefore = 15;
     @ViewChild(JudgementMediaViewerComponent) judgePlayer: JudgementMediaViewerComponent;
     observableJudgementRequest: BehaviorSubject<ApiJudgementRequest> = new BehaviorSubject<ApiJudgementRequest>(null);
     judgementRequest: ApiJudgementRequest;
@@ -47,7 +67,10 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     noJudgementMessage = '';
     isJudgmentAvailable = false;
     isNewJudgementDesc = false;
+    /** The submission that was judged last. The judge can go back to it and change the verdict. */
     previousJudgementRequest: ApiJudgementRequest | null = null;
+    /** True, while the judge is changing the verdict for the previous submission. */
+    revising = false;
 
     openSubmissions = new BehaviorSubject(0);
     pendingSubmissions = new BehaviorSubject(0);
@@ -56,18 +79,46 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     private requestSub: Subscription;
     private statusSub: Subscription;
     private deadMansSwitchSub: Subscription;
+    /** Seconds since the last input of the judge. */
     private deadMansSwitchTime = 0;
+    /** The submission that was on display when the judge went back to the previous one. It is shown again afterwards. */
+    private interruptedRequest: ApiJudgementRequest | null = null;
+    /** The time at which the submission on display appeared. */
+    private shownAt = 0;
+    /** True, if there was input of the judge since the server was last told that the judge is there. */
+    private activity = false;
+    /** The time at which the server was last told that the judge is there, or handed out a submission. */
+    private lastKeepAlive = 0;
+
+    /** Called for every input of the judge; runs outside of Angular, because mouse movements are frequent. */
+    private readonly onActivity = () => {
+        this.deadMansSwitchTime = 0;
+        this.activity = true;
+    };
 
     constructor(
         private judgementService: JudgementService,
         private activeRoute: ActivatedRoute,
         private snackBar: MatSnackBar,
         private router: Router,
-        private dialog: MatDialog
+        private dialog: MatDialog,
+        private zone: NgZone
     ) {
     }
 
+    /**
+     * The number of seconds after which the submission on display goes back to the queue, because there was no input
+     * of the judge. Null, as long as that is more than {@link warnBefore} seconds away.
+     */
+    get inactivityWarning(): number | null {
+        const left = this.timeout - this.deadMansSwitchTime;
+        return this.isJudgmentAvailable && left <= this.warnBefore ? Math.max(left, 0) : null;
+    }
+
     ngAfterViewInit(): void {
+        this.zone.runOutsideAngular(() => {
+            JudgementViewerComponent.ACTIVITY_EVENTS.forEach((type) => document.addEventListener(type, this.onActivity, { capture: true, passive: true }));
+        });
         const dialogRef = this.dialog.open(JudgementDialogComponent, {
             width: '400px',
             data: {
@@ -97,7 +148,11 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
 
     @HostListener('document:keypress', ['$event'])
     handleKeyboardEvent(event: KeyboardEvent) {
-        switch (event.key.toLowerCase()) {
+        /* A key that is held down repeats; shortcuts of the browser (e.g., Ctrl+R) are not verdicts. */
+        if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+            return;
+        }
+        switch (event.key?.toLowerCase()) {
             case 'a':
             case 'c':
                 this.judge('CORRECT');
@@ -127,7 +182,8 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         this.statusSub = interval(this.pollingFrequency)
             .pipe(
                 withLatestFrom(this.runId),
-                switchMap(([i, runId]) => {
+                /* exhaustMap: a response that takes longer than the polling interval is waited for and not cancelled. */
+                exhaustMap(([i, runId]) => {
                     return this.judgementService.getApiV2EvaluationByEvaluationIdJudgeStatus(runId).pipe(
                         catchError((err) => {
                             console.log('Error in JudgeStatus');
@@ -149,11 +205,16 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                 this.updateProgress(pending, open);
             });
 
-        /* Poll for score updates in a given interval. */
+        /* Poll for the next submission in a given interval. */
         this.requestSub = interval(this.pollingFrequency)
             .pipe(
                 withLatestFrom(this.runId),
-                switchMap(([i, runId]) => {
+                /*
+                 * exhaustMap: the server hands a submission out with its response. A response that takes longer than
+                 * the polling interval must not be cancelled, or that submission would be lost for this judge and
+                 * blocked for all others until its reservation times out.
+                 */
+                exhaustMap(([i, runId]) => {
                     /* Stop polling while judgment is ongooing */
                     if (this.runId && !this.isJudgmentAvailable) {
                         return this.judgementService.getApiV2EvaluationByEvaluationIdJudgeNext(runId, 'response').pipe(
@@ -162,7 +223,6 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                                     this.noJudgementMessage = 'There is currently no submission awaiting judgement.';
                                     /* Don't penalise if there's nothing to do*/
                                     this.deadMansSwitchTime = 0;
-                                    this.isJudgmentAvailable = false;
                                     return null;
                                 } else {
                                     return req.body;
@@ -170,13 +230,9 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                             }),
                             catchError((err) => {
                                 const httperr = err as HttpErrorResponse;
-                                if (httperr) {
-                                    if (httperr.status === 404) {
-                                        this.router.navigate(['/run/list']);
-                                    } else if (httperr.status === 408) {
-                                        this.snackBar.open(`You were inactive for too long and the verdict was not accepted by teh server`, null, {duration: 2000});
-                                        return of(null);
-                                    }
+                                if (httperr && httperr.status === 404) {
+                                    this.router.navigate(['/evaluation/list']);
+                                    return of(null);
                                 }
                                 console.log('[Judgem.View] Error in getJudgeNext: ');
                                 console.log(err);
@@ -192,20 +248,13 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
             .subscribe((req) => {
                 console.log('[Judgem.View] Received request');
                 console.log(req);
-                if (this.prevDescHash) {
-                    this.isNewJudgementDesc = this.prevDescHash !== this.hashCode(req.taskDescription);
-                    console.log('new: ' + this.isNewJudgementDesc);
-                    if (this.isNewJudgementDesc) {
-                        this.status = 'fresh';
-                        window.scroll(0,0);
-                    } else {
-                        this.status = 'known';
-                    }
+                if (this.isJudgmentAvailable) {
+                    /* The judge has gone back to the previous submission in the meantime: this one is shown afterwards. */
+                    this.interruptedRequest = req;
+                    this.lastKeepAlive = Date.now();
+                } else {
+                    this.show(req);
                 }
-                this.judgementRequest = req;
-                this.observableJudgementRequest.next(req);
-                this.isJudgmentAvailable = true;
-                this.prevDescHash = this.hashCode(this.judgementRequest.taskDescription);
             });
     }
 
@@ -217,6 +266,7 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
      *
      */
     ngOnDestroy(): void {
+        JudgementViewerComponent.ACTIVITY_EVENTS.forEach((type) => document.removeEventListener(type, this.onActivity, { capture: true }));
         this.stopAll();
     }
 
@@ -226,19 +276,26 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     }
 
     public judge(status: ApiVerdictStatus) {
+        if (!this.isJudgmentAvailable || !this.judgementRequest) {
+            return; /* Nothing to judge, e.g., a shortcut key pressed while waiting for a submission. */
+        }
+        if (Date.now() - this.shownAt < JudgementViewerComponent.MIN_VIEW_TIME) {
+            return; /* A double click or a held key: the judge cannot have seen this submission yet. */
+        }
         this.deadMansSwitchTime = 0;
+        const request = this.judgementRequest;
         const judgement = {
-            token: this.judgementRequest.token,
-            validator: this.judgementRequest.validator,
+            token: request.token,
+            validator: request.validator,
             verdict: status,
         } as ApiJudgement;
         this.runId
-            .pipe(switchMap((runId) => this.judgementService.postApiV2EvaluationByEvaluationIdJudge(runId, judgement)),
+            .pipe(take(1), switchMap((runId) => this.judgementService.postApiV2EvaluationByEvaluationIdJudge(runId, judgement)),
                 catchError((err) => {
                     const httperr = err as HttpErrorResponse;
                     if (httperr) {
                         if (httperr.status === 408) {
-                            this.snackBar.open(`You were inactive for too long and the verdict was not accepted by the server`, null, {duration: 2000});
+                            this.snackBar.open(`The verdict was not accepted by the server: the submission had already gone back to the queue.`, null, {duration: 5000, verticalPosition: 'top'});
                             return of(null);
                         }
                     }
@@ -248,21 +305,76 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                 }))
             .subscribe((res) => {
                 if (res) {
-                    this.snackBar.open(res.description, null, {duration: 5000});
+                    /* At the top, so that the message does not lie on the verdict buttons. */
+                    this.snackBar.open(res.description, null, {duration: 3000, verticalPosition: 'top'});
                 }
             });
-        this.previousJudgementRequest = this.judgementRequest;
-        this.judgePlayer.stop();
-        this.judgementRequest = null;
-        this.isJudgmentAvailable = false;
+        /* The judge can go back to this submission and change the verdict. */
+        this.previousJudgementRequest = request;
+        this.continueAfterRevision();
     }
 
+    /** Shows the submission that was judged last again, so that the judge can change the verdict. */
     goBack() {
-        if (this.previousJudgementRequest) {
-            this.judgementRequest = this.previousJudgementRequest;
-            this.observableJudgementRequest.next(this.previousJudgementRequest);
-            this.isJudgmentAvailable = true;
-            this.previousJudgementRequest = null;
+        if (!this.previousJudgementRequest || this.revising) {
+            return;
+        }
+        const previous = this.previousJudgementRequest;
+        this.previousJudgementRequest = null;
+        /* The submission on display, if any, stays reserved for this judge and is shown again afterwards. */
+        this.interruptedRequest = this.isJudgmentAvailable ? this.judgementRequest : null;
+        this.deadMansSwitchTime = 0;
+        this.show(previous, true);
+    }
+
+    /** Leaves the verdict for the previous submission as it is. */
+    cancelRevision() {
+        if (!this.revising) {
+            return;
+        }
+        this.previousJudgementRequest = this.judgementRequest;
+        this.continueAfterRevision();
+    }
+
+    /** Shows the given submission to the judge. */
+    private show(req: ApiJudgementRequest, revising = false) {
+        if (this.prevDescHash) {
+            this.isNewJudgementDesc = this.prevDescHash !== this.hashCode(req.taskDescription);
+            console.log('new: ' + this.isNewJudgementDesc);
+            if (this.isNewJudgementDesc) {
+                this.status = 'fresh';
+                window.scroll(0,0);
+            } else {
+                this.status = 'known';
+            }
+        }
+        this.revising = revising;
+        this.judgementRequest = req;
+        this.observableJudgementRequest.next(req);
+        this.isJudgmentAvailable = true;
+        this.prevDescHash = this.hashCode(req.taskDescription);
+        this.shownAt = Date.now();
+        if (!revising && req !== this.interruptedRequest) {
+            this.lastKeepAlive = Date.now(); /* The server has just handed it out. */
+        }
+    }
+
+    /** Removes the submission on display; the next one is then polled for. */
+    private clear() {
+        this.judgementRequest = null;
+        this.isJudgmentAvailable = false;
+        this.revising = false;
+        this.observableJudgementRequest.next(null);
+    }
+
+    /** After a verdict: returns to the submission the judge had interrupted to change the previous verdict, if any. */
+    private continueAfterRevision() {
+        const interrupted = this.interruptedRequest;
+        if (interrupted) {
+            this.show(interrupted);
+            this.interruptedRequest = null;
+        } else {
+            this.clear();
         }
     }
 
@@ -283,12 +395,19 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         this.deadMansSwitchSub = timer(1000, 1000).subscribe((val) => {
             /* emits the second value every second, with a single second delay in the beginning */
             this.deadMansSwitchTime++;
+            this.keepAlive();
             /* If there's a timeout, display the reactivate dialog */
             if (this.deadMansSwitchTime >= this.timeout) {
                 /* No more polling */
                 this.stopAll();
                 /* Reset time, to be safe */
                 this.deadMansSwitchTime = 0;
+                /*
+                 * The submissions this judge holds go back to the queue on the server. They must not stay on
+                 * display: a verdict for them would no longer be accepted.
+                 */
+                this.interruptedRequest = null;
+                this.clear();
                 /* Show the dialog */
                 const ref = this.dialog.open(JudgementDialogComponent, {
                     width: '400px',
@@ -296,17 +415,60 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                         title: 'Judgement Inactive',
                         body:
                             '<h3>Judgement Deactivated</h3>\n' +
-                            '<p>Jugement was deactivated due to inactivity. You can continue judging by closing this dialog.</p>',
+                            '<p>Judgement was deactivated, because there was no input for ' + this.timeout + ' seconds. ' +
+                            'The submission you were looking at has gone back to the queue.</p>\n' +
+                            '<p>You can continue judging by closing this dialog.</p>',
                     } as JudgementDialogContent,
                 });
                 ref.afterClosed().subscribe((_) => {
                     /* Apparently, the judge is back, so restart everything */
+                    this.deadMansSwitchTime = 0;
                     this.init();
                     this.initialiseDeadMansSwitch();
-                    this.observableJudgementRequest.next(this.judgementRequest);
                 });
             }
         });
+    }
+
+    /**
+     * Tells the server that the judge is still working on the submissions that are reserved for this judge, if
+     * there was input since the last time and the last time is long enough ago.
+     */
+    private keepAlive() {
+        const held: ApiJudgementRequest[] = [];
+        if (this.isJudgmentAvailable && this.judgementRequest && !this.revising) {
+            held.push(this.judgementRequest);
+        }
+        if (this.interruptedRequest) {
+            held.push(this.interruptedRequest);
+        }
+        if (held.length === 0 || !this.activity || Date.now() - this.lastKeepAlive < JudgementViewerComponent.KEEP_ALIVE_INTERVAL) {
+            return;
+        }
+        this.activity = false;
+        this.lastKeepAlive = Date.now();
+        held.forEach((request) => {
+            this.runId
+                .pipe(take(1), switchMap((runId) => this.judgementService.postApiV2EvaluationByEvaluationIdJudgeAlive(runId, { token: request.token, validator: request.validator })))
+                .subscribe({
+                    next: () => {},
+                    error: (err) => {
+                        if ((err as HttpErrorResponse)?.status === 408) {
+                            this.released(request);
+                        }
+                    }
+                });
+        });
+    }
+
+    /** The server no longer reserves the given submission for this judge: it has gone back to the queue. */
+    private released(request: ApiJudgementRequest) {
+        if (this.interruptedRequest === request) {
+            this.interruptedRequest = null;
+        } else if (this.judgementRequest === request && !this.revising) {
+            this.snackBar.open(`This submission has gone back to the queue. You will see it again, unless another judge takes it.`, null, {duration: 5000, verticalPosition: 'top'});
+            this.clear();
+        }
     }
 
     /**

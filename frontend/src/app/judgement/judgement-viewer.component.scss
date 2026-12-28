@@ -8,11 +8,75 @@
   padding-bottom: 1rem;
 }
 
-.button-wrapper {
-  flex: 1 1 100%;
+.verdict-row {
+  position: relative;
 }
 
-.button-wrapper button {
+/* The verdict buttons: next to each other, in the horizontal centre. */
+.verdict-buttons {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  gap: 2.5rem;
+}
+
+.verdict-buttons button {
+  flex: 0 0 auto;
   width: 100px;
   height: 100px
+}
+
+/* What is shown to the right of the verdict buttons; it does not move them out of the centre. */
+.verdict-side {
+  position: absolute;
+  right: 0;
+  top: calc(1rem + 50px);
+  transform: translateY(-50%);
+  max-width: calc(50% - 230px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  text-align: right;
+}
+
+.revision-hint {
+  color: #ffd54f;
+}
+
+.go-back {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  padding-top: 1rem;
+}
+
+/* On a narrow screen there is no room next to the verdict buttons. */
+@media (max-width: 960px) {
+  .verdict-side {
+    position: static;
+    transform: none;
+    max-width: none;
+    align-items: center;
+    text-align: center;
+    padding-top: 1rem;
+  }
+}
+
+/* Always in view, wherever the page is scrolled to; at the top, so that it does not lie on the verdict buttons. */
+.inactivity-warning {
+  position: fixed;
+  left: 50%;
+  top: 76px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: 90vw;
+  padding: 0.75rem 1.25rem;
+  border: 1px solid #ffab40;
+  border-radius: 8px;
+  background: rgba(20, 20, 20, 0.92);
+  color: #ffab40;
+  font-weight: bold;
+  text-align: center;
 }
