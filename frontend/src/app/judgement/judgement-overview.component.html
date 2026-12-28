@@ -1,0 +1,98 @@
+<div class="overview-top">
+  <div class="overview-header">
+    <a
+      mat-icon-button
+      aria-label="Back"
+      [routerLink]="active ? ['/evaluation/admin', runId] : ['/evaluation/ended']"
+      [matTooltip]="active ? 'To the administration of the evaluation' : 'To the stopped evaluations'"
+    >
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+    <h1>
+      Judgement overview<span class="evaluation-name" *ngIf="name">: {{ name }}</span>
+    </h1>
+    <span class="spacer"></span>
+    <mat-button-toggle-group [value]="mode" (change)="setMode($event.value)" aria-label="Live overview or replay" *ngIf="loaded">
+      <mat-button-toggle value="live" [disabled]="!active" matTooltip="What is in judgement right now">Live</mat-button-toggle>
+      <mat-button-toggle value="replay" matTooltip="Plays the recorded judgement of a task again">Replay</mat-button-toggle>
+    </mat-button-toggle-group>
+  </div>
+
+  <div class="replay-bar" *ngIf="mode === 'replay' && tasks.length > 0">
+    <mat-form-field class="replay-task" subscriptSizing="dynamic">
+      <mat-label>Task</mat-label>
+      <mat-select [value]="taskId" (selectionChange)="selectTask($event.value)">
+        <mat-option *ngFor="let task of tasks; trackBy: trackTask" [value]="task.taskId">
+          {{ task.task }} &middot; {{ task.first | date: 'yyyy-MM-dd HH:mm' }} &middot; {{ task.submissions }} submissions
+        </mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-icon-button class="replay-play" (click)="togglePlaying()" [disabled]="!replay || replay.events.length === 0" [attr.aria-label]="playing ? 'Pause' : 'Play'" [matTooltip]="playing ? 'Pause' : 'Play'">
+      <mat-icon>{{ playing ? 'pause' : 'play_arrow' }}</mat-icon>
+    </button>
+    <button mat-icon-button class="replay-restart" (click)="restart()" [disabled]="!replay || replay.events.length === 0" aria-label="From the beginning" matTooltip="From the beginning">
+      <mat-icon>replay</mat-icon>
+    </button>
+    <mat-form-field class="replay-speed" subscriptSizing="dynamic">
+      <mat-label>Speed</mat-label>
+      <mat-select [(value)]="speed">
+        <mat-option *ngFor="let s of speeds" [value]="s">{{ s }}&times;</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <input
+      type="range"
+      class="replay-slider"
+      aria-label="Position in the replay"
+      [min]="replay?.start ?? 0"
+      [max]="replay?.end ?? 0"
+      step="1"
+      [value]="position"
+      [disabled]="!replay || replay.events.length === 0"
+      (input)="seek($any($event.target).value)"
+    />
+    <span class="replay-time" *ngIf="replay && replay.events.length > 0">{{ position | date: 'HH:mm:ss' }} &middot; {{ elapsed }} of {{ total }}</span>
+    <mat-slide-toggle class="replay-skip" labelPosition="before" [(ngModel)]="skipPauses" matTooltip="Jumps over times in which nothing has happened for more than 20 seconds">Skip pauses</mat-slide-toggle>
+  </div>
+
+  <div class="overview-summary" *ngIf="loaded">
+    <span class="overview-message" *ngIf="message">{{ message }}</span>
+    <ng-container *ngIf="!message && (mode === 'live' || replay)">
+      <span><strong>{{ waiting }}</strong> waiting for a judge</span>
+      <span>
+        <strong>{{ withJudge }}</strong> with a judge<ng-container *ngIf="judges.length > 0"> ({{ judges.join(', ') }})</ng-container>
+      </span>
+      <span *ngIf="mode === 'replay'"><strong>{{ submissions }}</strong> submissions and <strong>{{ verdicts }}</strong> verdicts by judges so far</span>
+    </ng-container>
+  </div>
+</div>
+
+<p class="overview-empty" *ngIf="loaded && !message && mode === 'live' && tiles.length === 0">No submission is in judgement right now.</p>
+<p class="overview-empty" *ngIf="loaded && mode === 'replay' && tasks.length === 0">
+  No judgement has been recorded for this evaluation. The history is recorded for tasks that are judged with this version of DRES or a later one.
+</p>
+
+<div class="overview-grid">
+  <div
+    class="tile"
+    *ngFor="let tile of tiles; trackBy: trackTile"
+    [class.with-judge]="!tile.verdict && !!tile.judge"
+    [class.correct]="outcome(tile) === 'correct'"
+    [class.wrong]="outcome(tile) === 'wrong'"
+    [class.unclear]="outcome(tile) === 'unclear'"
+    [class.ignored]="outcome(tile) === 'ignored'"
+    [style.opacity]="opacity(tile)"
+    [title]="details(tile)"
+  >
+    <div class="tile-user">{{ tile.user }}</div>
+    <div class="tile-what">{{ tile.task }} &middot; {{ what(tile) }}</div>
+    <div class="tile-state" *ngIf="!tile.verdict">
+      <ng-container *ngIf="tile.judge; else waitingForJudge">
+        <span class="tile-judge">{{ tile.judge }}</span> &middot; {{ span(tile.judgeFor) }}
+      </ng-container>
+      <ng-template #waitingForJudge>waiting {{ span(tile.waiting) }}</ng-template>
+    </div>
+    <div class="tile-state tile-result" *ngIf="tile.verdict">
+      <span class="tile-verdict">{{ label(tile) }}</span> &middot; {{ note(tile) }}
+    </div>
+  </div>
+</div>

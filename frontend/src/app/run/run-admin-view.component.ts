@@ -7,7 +7,6 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
 import { RunInfoOverviewTuple } from './admin-run-list.component';
 import { MatSelectChange } from '@angular/material/select';
-import { JudgementQueueDialogComponent, JudgementQueueDialogData } from '../judgement/judgement-queue-dialog.component';
 import {
     ApiEvaluationInfo,
     ApiEvaluationState, ApiRunProperties, ApiSubmissionInfo, ApiTaskTemplateInfo, ApiTeam,
@@ -278,12 +277,5 @@ export class RunAdminViewComponent {
           this.snackBar.open(`Error: ${r?.error?.description ?? 'The setting could not be changed.'}`, null, { duration: 5000 });
         },
       });
-  }
-
-  /** Opens the overview of the submissions that wait for a verdict. */
-  public showJudgementQueue() {
-    this.runId.pipe(take(1)).subscribe((runId) => {
-      this.dialog.open(JudgementQueueDialogComponent, { width: '900px', maxWidth: '95vw', data: { runId } as JudgementQueueDialogData });
-    });
   }
 }

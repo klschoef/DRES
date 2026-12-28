@@ -30,6 +30,15 @@
         [inline]="true"
         matTooltip="Download the evaluation as JSON"
       ></app-download-button>
+      <a
+        mat-icon-button
+        class="judgement-replay-link"
+        aria-label="Replay the judgement of this evaluation."
+        matTooltip="Judgement overview: replay how the submissions of the tasks were judged"
+        [routerLink]="['/evaluation/judgement', row.evaluationId]"
+      >
+        <mat-icon>grid_view</mat-icon>
+      </a>
       <button
         mat-icon-button
         color="warn"

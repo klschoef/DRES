@@ -5,6 +5,7 @@ import { RunViewerComponent } from './viewer/run-viewer.component';
 import { ProfileComponent } from './user/profile/profile.component';
 import { AdminUserListComponent } from './user/admin-user-list/admin-user-list.component';
 import { JudgementViewerComponent } from './judgement/judgement-viewer.component';
+import { JudgementOverviewComponent } from './judgement/judgement-overview.component';
 import { RunListComponent } from './run/run-list.component';
 import { EndedRunListComponent } from './run/ended-run-list.component';
 import { RunAdminViewComponent } from './run/run-admin-view.component';
@@ -63,6 +64,11 @@ const routes: Routes = [
   {
     path: EVALUATION_ROUTE+'/admin/:runId',
     component: RunAdminViewComponent,
+    canActivate: [canActivateAdministrator]
+  },
+  {
+    path: EVALUATION_ROUTE+'/judgement/:runId',
+    component: JudgementOverviewComponent,
     canActivate: [canActivateAdministrator]
   },
   {

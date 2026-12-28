@@ -1,0 +1,207 @@
+/* Header and controls stay in view while the grid scrolls; their background is that of the page. */
+.overview-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding-bottom: 0.5rem;
+  background-color: #303030;
+}
+
+:host-context(.dark-theme) .overview-top {
+  background-color: #1c1b1f;
+}
+
+.overview-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    line-height: 2.5rem;
+  }
+
+  .evaluation-name {
+    opacity: 0.8;
+  }
+
+  .spacer {
+    flex: 1 1 auto;
+  }
+}
+
+.replay-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-top: 0.75rem;
+
+  .replay-task {
+    flex: 0 1 22rem;
+    min-width: 12rem;
+  }
+
+  .replay-play,
+  .replay-restart,
+  .replay-speed,
+  .replay-time,
+  .replay-skip {
+    flex: 0 0 auto;
+  }
+
+  .replay-speed {
+    width: 6.5rem;
+  }
+
+  .replay-slider {
+    flex: 1 1 14rem;
+    min-width: 10rem;
+    accent-color: #9c27b0;
+  }
+
+  .replay-time {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .replay-skip {
+    margin-right: 2rem; /* Room for the knob of the switch. */
+  }
+}
+
+.overview-summary {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.25rem 2rem;
+  margin-top: 0.75rem;
+  min-height: 1.5rem;
+}
+
+.overview-message {
+  opacity: 0.85;
+}
+
+.overview-empty {
+  margin-top: 2rem;
+  opacity: 0.7;
+}
+
+/* One tile per submission, in the order of arrival: new ones are added at the end. */
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+  margin-top: 0.75rem;
+  padding-bottom: 2rem;
+}
+
+.tile {
+  box-sizing: border-box;
+  min-height: 4.6rem;
+  padding: 6px 10px;
+  border: 2px solid rgba(128, 128, 128, 0.35);
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.12);
+  overflow: hidden;
+  /* The opacity of a tile with a verdict is set step by step while it fades; the transition makes that smooth. */
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, opacity 0.2s linear;
+  animation: tile-in 0.3s ease-out;
+}
+
+.tile-user {
+  font-weight: bold;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-what,
+.tile-state {
+  font-size: 0.82rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-what {
+  opacity: 0.8;
+}
+
+.tile-state {
+  margin-top: 2px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A judge is looking at the submission. */
+.tile.with-judge {
+  border-color: #ffb300;
+  background: rgba(255, 179, 0, 0.16);
+
+  .tile-state {
+    opacity: 1;
+  }
+
+  .tile-judge {
+    font-weight: bold;
+    color: #ffb300;
+  }
+}
+
+/* The submission has its verdict: the tile shows it in colour for a few seconds, then it fades and disappears. */
+.tile.correct,
+.tile.wrong,
+.tile.unclear,
+.tile.ignored {
+  color: #fff;
+
+  .tile-what,
+  .tile-state {
+    opacity: 1;
+  }
+
+  .tile-verdict {
+    font-weight: bold;
+    font-size: 0.95rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+}
+
+.tile.correct {
+  border-color: #2e7d32;
+  background: #2e9e36;
+}
+
+.tile.wrong {
+  border-color: #b71c1c;
+  background: #d32f2f;
+}
+
+.tile.unclear {
+  border-color: #283593;
+  background: #3f51b5;
+}
+
+.tile.ignored {
+  border-color: #616161;
+  background: #757575;
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

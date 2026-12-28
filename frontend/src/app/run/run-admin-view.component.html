@@ -46,9 +46,15 @@
             </mat-form-field>
           </ng-container>
           <div>
-            <button mat-stroked-button (click)="showJudgementQueue()" matTooltip="Shows all submissions that wait for a verdict: who has submitted them and which judge is looking at them">
-              <mat-icon>list</mat-icon> Show judgement queue
-            </button>
+            <a
+              mat-stroked-button
+              class="judgement-overview-link"
+              [routerLink]="['/evaluation/judgement', current.info.id]"
+              target="_blank"
+              matTooltip="Opens the judgement overview in a new tab: all submissions in judgement, who has submitted them, which judge is looking at them and the verdicts as they are given; with a replay of past tasks"
+            >
+              <mat-icon>grid_view</mat-icon> Judgement overview
+            </a>
           </div>
         </mat-card-content>
       </mat-card>
