@@ -2,13 +2,15 @@ import { Component } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AppConfig } from '../app.config';
 import { combineLatest, merge, mergeMap, Observable, of, Subject, timer} from 'rxjs';
-import { catchError, filter, map, shareReplay, switchMap } from "rxjs/operators";
+import { catchError, filter, map, shareReplay, switchMap, take } from "rxjs/operators";
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
 import { RunInfoOverviewTuple } from './admin-run-list.component';
+import { MatSelectChange } from '@angular/material/select';
+import { JudgementQueueDialogComponent, JudgementQueueDialogData } from '../judgement/judgement-queue-dialog.component';
 import {
     ApiEvaluationInfo,
-    ApiEvaluationState, ApiSubmissionInfo, ApiTaskTemplateInfo, ApiTeam,
+    ApiEvaluationState, ApiRunProperties, ApiSubmissionInfo, ApiTaskTemplateInfo, ApiTeam,
     ApiViewerInfo,
     EvaluationAdministratorService,
     EvaluationService,
@@ -34,6 +36,16 @@ export class RunAdminViewComponent {
 
   runId: Observable<string>;
   run: Observable<CombinedRun>;
+
+  /** The choices for the automatic rating of submissions in the judgement queue (overlap in percent). */
+  readonly judgementOverlapOptions = [
+    { value: 100, label: 'equal segments only' },
+    { value: 95, label: 'at least 95 % overlap' },
+    { value: 90, label: 'at least 90 % overlap' },
+  ];
+
+  /** The overlap that has been chosen on this page; null as long as the setting of the evaluation is shown as loaded. */
+  private chosenJudgementOverlap: number | null = null;
   runOverview: Observable<RunInfoOverviewTuple>;
   viewers: Observable<ApiViewerInfo[]>;
   refreshSubject: Subject<void> = new Subject();
@@ -223,5 +235,55 @@ export class RunAdminViewComponent {
 
   resolveViewerById(_: number, item: ApiViewerInfo) {
     return item.viewersId;
+  }
+
+  /** The overlap (in percent) from which submissions in the judgement queue are rated automatically; 100: only equal segments. */
+  public judgementOverlapOf(run: CombinedRun): number {
+    return this.chosenJudgementOverlap ?? run?.info?.properties?.judgementOverlap ?? 100;
+  }
+
+  /**
+   * Changes the automatic rating of submissions in the judgement queue for this evaluation.
+   *
+   * @param change The choice that has been made in the selection box: the overlap in percent; 100 for equal segments only.
+   * @param previous The overlap that has been in effect so far.
+   */
+  public setJudgementOverlap(change: MatSelectChange, previous: number) {
+    const overlap = change.value as number;
+    this.runId
+      .pipe(
+        take(1),
+        /* The current properties are loaded first: the request replaces all of them, and others may have changed in the meantime. */
+        switchMap((runId) =>
+          this.runService.getApiV2EvaluationByEvaluationIdInfo(runId).pipe(
+            switchMap((info) =>
+              this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(runId, { ...info.properties, judgementOverlap: overlap } as ApiRunProperties)
+            )
+          )
+        )
+      )
+      .subscribe({
+        next: () => {
+          this.chosenJudgementOverlap = overlap;
+          this.snackBar.open(
+            overlap >= 100
+              ? 'Only submissions of exactly the same segment share a verdict.'
+              : `Submissions in the queue that overlap at least ${overlap} % with a rated segment now receive its verdict automatically.`,
+            null,
+            { duration: 5000 }
+          );
+        },
+        error: (r) => {
+          change.source.writeValue(previous); /* The selection box shows what is in effect. */
+          this.snackBar.open(`Error: ${r?.error?.description ?? 'The setting could not be changed.'}`, null, { duration: 5000 });
+        },
+      });
+  }
+
+  /** Opens the overview of the submissions that wait for a verdict. */
+  public showJudgementQueue() {
+    this.runId.pipe(take(1)).subscribe((runId) => {
+      this.dialog.open(JudgementQueueDialogComponent, { width: '900px', maxWidth: '95vw', data: { runId } as JudgementQueueDialogData });
+    });
   }
 }

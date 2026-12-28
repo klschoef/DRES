@@ -80,3 +80,97 @@
   font-weight: bold;
   text-align: center;
 }
+
+/*
+ * What the other judges are doing: a few short lines in the lower left corner of the screen. The latest verdict
+ * comes in at the bottom and the older ones roll upwards; every line fades after a while. The lines end before the
+ * verdict buttons in the centre of the page, and clicks pass through them, so that they are never in the way.
+ */
+.judge-activity {
+  position: fixed;
+  left: 12px;
+  bottom: 8px;
+  z-index: 900;
+  max-width: max(220px, calc(50vw - 215px));
+  /* Room for four lines; what is older rolls out at the top. */
+  max-height: calc(4 * (1.15rem + 4px) + 3 * 3px);
+  overflow: hidden;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+
+.judge-activity-line {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  max-width: 100%;
+  max-height: calc(1.15rem + 4px);
+  margin-top: 3px;
+  padding: 2px 12px;
+  border-radius: 10px;
+  background: rgba(20, 20, 20, 0.82);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.85rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Coming in pushes the older lines up; the fade at the end starts after the delay that is set per line. */
+  animation: judge-activity-in 0.35s ease-out, judge-activity-out 0.6s ease-in forwards;
+}
+
+/* On a low screen, where the lines would reach into the video or its controls, only the latest one is shown. */
+@media (max-height: 800px) {
+  .judge-activity {
+    max-height: calc(1.15rem + 4px + 3px);
+  }
+}
+
+.judge-activity-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: gray;
+}
+
+.judge-activity-dot.correct {
+  background: limegreen;
+}
+
+.judge-activity-dot.wrong {
+  background: red;
+}
+
+.judge-activity-dot.unclear {
+  background: #5c7cfa;
+}
+
+@keyframes judge-activity-in {
+  from {
+    max-height: 0;
+    margin-top: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    opacity: 0;
+  }
+  to {
+    max-height: calc(1.15rem + 4px);
+    margin-top: 3px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    opacity: 1;
+  }
+}
+
+@keyframes judge-activity-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

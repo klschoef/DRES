@@ -9,7 +9,18 @@ import {animate, keyframes, state, style, transition, trigger} from '@angular/an
 import {MatDialog} from '@angular/material/dialog';
 import {JudgementDialogComponent} from './judgement-dialog/judgement-dialog.component';
 import {JudgementDialogContent} from './judgement-dialog/judgement-dialog-content.model';
-import {ApiJudgement, ApiJudgementRequest, ApiVerdictStatus, JudgementService} from '../../../openapi';
+import {ApiJudgement, ApiJudgementActivity, ApiJudgementRequest, ApiVerdictStatus, JudgementService} from '../../../openapi';
+
+/** A line of the display of what the other judges are doing. */
+export interface JudgeActivityLine {
+    id: number;
+    text: string;
+    verdict: ApiVerdictStatus;
+    /** The time at which the line disappears. */
+    expires: number;
+    /** The time in milliseconds after which the line starts to fade, counted from its appearance. */
+    fadeAfter: number;
+}
 
 /**
  * This component polls the server for submissions that await judgement, shows them one at a time and sends the
@@ -52,6 +63,19 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
      */
     private static readonly MIN_VIEW_TIME = 600;
 
+    /** How often the verdicts of the other judges are asked for (milliseconds). */
+    private static readonly ACTIVITY_INTERVAL = 1000;
+
+    /** How long a verdict of another judge stays on display (milliseconds), and how long it takes to fade at the end. */
+    private static readonly ACTIVITY_DISPLAY_TIME = 12000;
+    private static readonly ACTIVITY_FADE_TIME = 600;
+
+    /**
+     * How many verdicts are kept at most. The display itself shows the latest few (see the style sheet); older ones
+     * have rolled out of it at the top by the time they are dropped here.
+     */
+    private static readonly ACTIVITY_LINES = 8;
+
     status: 'fresh' | 'known' = 'known';
 
     @Input() debug = false;
@@ -75,10 +99,16 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     openSubmissions = new BehaviorSubject(0);
     pendingSubmissions = new BehaviorSubject(0);
 
+    /** The most recent verdicts of the other judges, oldest first. */
+    activityLines: JudgeActivityLine[] = [];
+
     private runId: Observable<string>;
     private requestSub: Subscription;
     private statusSub: Subscription;
+    private activitySub: Subscription;
     private deadMansSwitchSub: Subscription;
+    /** The number of the last verdict of the judges that has been seen; null as long as none has been seen. */
+    private lastActivityId: number | null = null;
     /** Seconds since the last input of the judge. */
     private deadMansSwitchTime = 0;
     /** The submission that was on display when the judge went back to the previous one. It is shown again afterwards. */
@@ -152,6 +182,10 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
             return;
         }
+        /* While a dialog is open (e.g., the queue), the submission behind it is not judged by the keyboard. */
+        if (this.isDialogOpen()) {
+            return;
+        }
         switch (event.key?.toLowerCase()) {
             case 'a':
             case 'c':
@@ -169,7 +203,7 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
 
     @HostListener('document:keydown', ['$event'])
     handleKeydown(event: KeyboardEvent) {
-        if (event.code === 'Space' && this.judgePlayer) {
+        if (event.code === 'Space' && this.judgePlayer && !this.isDialogOpen()) {
             event.preventDefault();
             this.judgePlayer.togglePlaying();
         }
@@ -204,6 +238,14 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                 });
                 this.updateProgress(pending, open);
             });
+
+        /* Poll for the verdicts of the other judges. */
+        this.activitySub = interval(JudgementViewerComponent.ACTIVITY_INTERVAL)
+            .pipe(
+                withLatestFrom(this.runId),
+                exhaustMap(([i, runId]) => this.judgementService.getApiV2EvaluationByEvaluationIdJudgeActivity(runId).pipe(catchError(() => of(null as ApiJudgementActivity[]))))
+            )
+            .subscribe((events) => this.showActivity(events));
 
         /* Poll for the next submission in a given interval. */
         this.requestSub = interval(this.pollingFrequency)
@@ -256,6 +298,66 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                     this.show(req);
                 }
             });
+    }
+
+    /** True, while a dialog is open on top of the judgement view. */
+    private isDialogOpen(): boolean {
+        return (this.dialog.openDialogs?.length ?? 0) > 0;
+    }
+
+    trackActivity(index: number, line: JudgeActivityLine) {
+        return line.id;
+    }
+
+    /**
+     * Puts the verdicts of the other judges that have not been shown yet on display.
+     *
+     * @param events The most recent verdicts as listed by the server, oldest first; null if the request has failed.
+     */
+    private showActivity(events: ApiJudgementActivity[] | null) {
+        const now = Date.now();
+        let lines = this.activityLines.filter((line) => line.expires > now);
+        if (events != null && events.length > 0) {
+            /* Numbers below the last one seen: another evaluation, or the clock of the server was set back. Start anew. */
+            if (this.lastActivityId !== null && events[events.length - 1].id < this.lastActivityId) {
+                this.lastActivityId = null;
+            }
+            for (const event of events) {
+                if (this.lastActivityId !== null && event.id <= this.lastActivityId) {
+                    continue;
+                }
+                this.lastActivityId = event.id;
+                /* Not the own verdicts, and nothing from before this view was opened (or from a longer pause). */
+                if (event.own || event.age >= JudgementViewerComponent.ACTIVITY_DISPLAY_TIME) {
+                    continue;
+                }
+                const life = JudgementViewerComponent.ACTIVITY_DISPLAY_TIME - Math.max(0, event.age);
+                lines.push({
+                    id: event.id,
+                    text: JudgementViewerComponent.describe(event),
+                    verdict: event.verdict,
+                    expires: now + life,
+                    fadeAfter: Math.max(0, life - JudgementViewerComponent.ACTIVITY_FADE_TIME)
+                });
+            }
+        }
+        if (lines.length > JudgementViewerComponent.ACTIVITY_LINES) {
+            lines = lines.slice(lines.length - JudgementViewerComponent.ACTIVITY_LINES);
+        }
+        this.activityLines = lines;
+    }
+
+    /** A verdict of a judge as a short line, e.g. "judge1 rated submission by team7 as Correct". */
+    private static describe(event: ApiJudgementActivity): string {
+        const verdict = event.verdict === 'CORRECT' ? 'Correct' : event.verdict === 'WRONG' ? 'Wrong' : 'Unclear';
+        const judge = event.judge ?? 'A judge';
+        const users = event.users ?? [];
+        const names = users.length > 3 ? `${users.slice(0, 3).join(', ')} +${users.length - 3} more` : users.join(', ');
+        const submission = users.length === 0 ? 'a submission' : `submission${users.length > 1 ? 's' : ''} by ${names}`;
+        const automatic = event.automatic > 0 ? ` (+${event.automatic} overlapping)` : '';
+        return event.revised
+            ? `${judge} changed verdict for ${submission} to ${verdict}`
+            : `${judge} rated ${submission} as ${verdict}${automatic}`;
     }
 
     allAnswers(){
@@ -383,6 +485,9 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         this.requestSub = null;
         this.statusSub?.unsubscribe();
         this.statusSub = null;
+        this.activitySub?.unsubscribe();
+        this.activitySub = null;
+        this.activityLines = [];
         this.deadMansSwitchSub?.unsubscribe();
         this.deadMansSwitchSub = null;
         if (this.judgePlayer) {

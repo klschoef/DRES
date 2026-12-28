@@ -27,6 +27,31 @@
           </mat-action-list>
         </mat-card-content>
       </mat-card>
+      <mat-card appearance="outlined" class="judgement-card" *ngIf="run | async as current">
+        <mat-card-header>
+          <mat-card-title>Judgement</mat-card-title>
+        </mat-card-header>
+        <mat-card-content>
+          <ng-container *ngIf="current.info.type === 'SYNCHRONOUS'">
+            <p class="judgement-overlap-label">Automatically rate submissions in queue with:</p>
+            <mat-form-field class="judgement-overlap" subscriptSizing="dynamic">
+              <mat-select
+                aria-label="Automatically rate submissions in queue with"
+                [value]="judgementOverlapOf(current)"
+                (selectionChange)="setJudgementOverlap($event, judgementOverlapOf(current))"
+                matTooltip="When a judge has rated a segment, submissions in the queue for the same video receive that verdict without a judge, if their segment is equal or overlaps at least this much. The overlap is the part two segments have in common, as a share of the longer one."
+              >
+                <mat-option *ngFor="let option of judgementOverlapOptions" [value]="option.value">{{ option.label }}</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </ng-container>
+          <div>
+            <button mat-stroked-button (click)="showJudgementQueue()" matTooltip="Shows all submissions that wait for a verdict: who has submitted them and which judge is looking at them">
+              <mat-icon>list</mat-icon> Show judgement queue
+            </button>
+          </div>
+        </mat-card-content>
+      </mat-card>
     </div>
 
     <div class="main">

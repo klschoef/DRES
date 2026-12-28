@@ -77,3 +77,19 @@
     </div>
   </div>
 </div>
+<!-- What the other judges are doing: their verdicts roll through in the lower left corner of the screen -->
+<div class="judge-activity" *ngIf="activityLines.length > 0">
+  <div
+    class="judge-activity-line"
+    *ngFor="let line of activityLines; trackBy: trackActivity"
+    [style.animation-delay]="'0s, ' + line.fadeAfter + 'ms'"
+  >
+    <span
+      class="judge-activity-dot"
+      [class.correct]="line.verdict === 'CORRECT'"
+      [class.wrong]="line.verdict === 'WRONG'"
+      [class.unclear]="line.verdict === 'UNDECIDABLE'"
+    ></span
+    >{{ line.text }}
+  </div>
+</div>
