@@ -82,10 +82,7 @@ class GetExternalMediaHandler : GetRestHandler<Any>, AccessManagedRestHandler {
             return
         }
 
-        try {
-            ctx.streamFile(path)
-        } catch (e: org.eclipse.jetty.io.EofException) {
-            //is triggered by a client abruptly stopping playback, can be safely ignored
-        }
+        /* A client that abruptly stops playback is handled by streamFile(). */
+        ctx.streamFile(path)
     }
 }

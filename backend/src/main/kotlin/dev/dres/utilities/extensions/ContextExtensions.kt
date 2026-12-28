@@ -4,6 +4,7 @@ import dev.dres.api.rest.AccessManager
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
 import dev.dres.api.rest.types.users.ApiRole
+import dev.dres.api.rest.util.ByteRange
 import dev.dres.api.rest.util.MimeTypeHelper
 import dev.dres.data.model.admin.UserId
 import dev.dres.data.model.run.interfaces.EvaluationId
@@ -11,10 +12,15 @@ import dev.dres.run.RunExecutor
 import dev.dres.run.RunManager
 import dev.dres.run.RunManagerStatus
 import io.javalin.http.Context
+import io.javalin.http.Header
+import io.javalin.http.HttpStatus
 import kotlinx.dnq.query.filter
 import kotlinx.dnq.query.flatMapDistinct
 import kotlinx.dnq.query.isNotEmpty
 import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
@@ -30,24 +36,73 @@ fun Context.errorResponse(error: ErrorStatusException) {
     this.json(error.errorStatus)
 }
 
-fun Context.streamFile(file: File) {
-    if (!file.exists()){
-        this.errorResponse(404, "'${file.name}' not found")
-        return
-    }
-    val mimeType = MimeTypeHelper.mimeType(file)
-    this.contentType(mimeType) //needs to be set, probably a bug in Javalin
-    this.writeSeekableStream(file.inputStream(), mimeType)
-}
+/** Size of the buffer that is used to copy a file to a response. */
+private const val STREAM_BUFFER_SIZE = 64 * 1024
 
+fun Context.streamFile(file: File) = this.streamFile(file.toPath())
+
+/**
+ * Sends the given file, or the part of it the request asks for with a `Range` header, so that media players can
+ * seek in it.
+ *
+ * A request for everything from a position onwards ("bytes=N-", which is what browsers send for a video) is
+ * answered with the rest of the file. A player reads as much of it as it wants to buffer and then pauses or closes
+ * the connection. (Javalin's own implementation answers such a request with 128 kB only; a player then needs one
+ * request per 128 kB, about ten per second for a video in full HD, and cannot load faster than that. It also takes
+ * the size of the file from [java.io.InputStream.available], which is wrong for files of 2 GB or more, and it never
+ * returns from a request that starts beyond the end of the file.)
+ *
+ * @param path The [Path] to the file.
+ */
 fun Context.streamFile(path: Path) {
-    if (!Files.exists(path)){
-        this.errorResponse(404, "File $path not found!")
+    if (!Files.isRegularFile(path)) {
+        this.errorResponse(404, "File '${path.fileName}' not found!")
         return
     }
-    val mimeType = MimeTypeHelper.mimeType(path.toFile())
-    this.contentType(mimeType)
-    this.writeSeekableStream(Files.newInputStream(path, StandardOpenOption.READ), mimeType)
+    val size = Files.size(path)
+    this.header(Header.ACCEPT_RANGES, "bytes")
+    val range = try {
+        ByteRange.resolve(this.header(Header.RANGE), size)
+    } catch (e: ByteRange.UnsatisfiableException) {
+        this.header(Header.CONTENT_RANGE, "bytes */$size")
+        this.errorResponse(416, "The requested range is outside of the file.")
+        return
+    }
+    val from = range?.from ?: 0L
+    val length = range?.length ?: size
+    this.contentType(MimeTypeHelper.mimeType(path.toFile()))
+    this.header(Header.CONTENT_LENGTH, length.toString())
+    if (range != null) {
+        this.status(HttpStatus.PARTIAL_CONTENT)
+        this.header(Header.CONTENT_RANGE, "bytes ${range.from}-${range.to}/$size")
+    }
+    if (this.req().method.equals("HEAD", ignoreCase = true)) {
+        return /* Only the headers are asked for. */
+    }
+
+    /* The file is copied by a separate thread, so that a slow or paused client does not occupy a server thread. */
+    val output = this.res().outputStream
+    this.async {
+        try {
+            FileChannel.open(path, StandardOpenOption.READ).use { channel ->
+                channel.position(from)
+                val buffer = ByteBuffer.allocate(STREAM_BUFFER_SIZE)
+                var left = length
+                while (left > 0) {
+                    buffer.clear()
+                    if (left < buffer.capacity()) {
+                        buffer.limit(left.toInt())
+                    }
+                    val read = channel.read(buffer)
+                    if (read <= 0) break /* The file has become shorter in the meantime. */
+                    output.write(buffer.array(), 0, read)
+                    left -= read
+                }
+            }
+        } catch (e: IOException) {
+            /* The client has stopped reading, e.g., a video player that seeks, pauses or is closed. Nothing to do. */
+        }
+    }
 }
 
 fun Context.sendFile(path: Path) {
