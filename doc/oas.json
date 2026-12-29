@@ -1494,6 +1494,78 @@
         "security" : [ ]
       }
     },
+    "/api/v2/evaluation/admin/{evaluationId}/judge/verdict" : {
+      "post" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Places a verdict for submissions that wait for one in the judgement of an evaluation. The verdict counts like the verdict of a judge: other submissions of the same segments receive it as well. This is a method for administrators.",
+        "operationId" : "postApiV2EvaluationAdminByEvaluationIdJudgeVerdict",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApiJudgementRating"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuccessStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/evaluation/admin/{evaluationId}/override/{answerSetId}" : {
       "patch" : {
         "tags" : [ "Evaluation Administrator" ],
@@ -2580,6 +2652,16 @@
                 }
               }
             }
+          },
+          "409" : {
+            "description" : "An administrator has rated the submission in the meantime",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
           }
         },
         "deprecated" : false,
@@ -2740,6 +2822,16 @@
           },
           "408" : {
             "description" : "On timeout: the judgement request is no longer reserved",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "An administrator has rated the submission in the meantime",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -7192,6 +7284,9 @@
           },
           "validator" : {
             "type" : "string"
+          },
+          "extend" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "token", "validator" ]
@@ -7307,6 +7402,22 @@
       "ApiJudgementHistoryType" : {
         "type" : "string",
         "enum" : [ "QUEUED", "TAKEN", "RETURNED", "VERDICT", "AUTOMATIC", "IGNORED", "REVISED", "REMOVED" ]
+      },
+      "ApiJudgementRating" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "answerSets" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "verdict" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          }
+        },
+        "required" : [ "answerSets", "verdict" ]
       },
       "ApiJudgementOverviewEntry" : {
         "type" : "object",

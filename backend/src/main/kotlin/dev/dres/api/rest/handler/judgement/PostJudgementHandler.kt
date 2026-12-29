@@ -9,6 +9,7 @@ import dev.dres.api.rest.types.status.SuccessStatus
 import dev.dres.run.RunManager
 import dev.dres.run.audit.AuditLogSource
 import dev.dres.run.audit.AuditLogger
+import dev.dres.run.exceptions.JudgementSupersededException
 import dev.dres.run.exceptions.JudgementTimeoutException
 import dev.dres.utilities.extensions.eligibleManagerForId
 import dev.dres.utilities.extensions.sessionToken
@@ -41,6 +42,7 @@ class PostJudgementHandler : AbstractJudgementHandler(),
             OpenApiResponse("401", [OpenApiContent(ErrorStatus::class)]),
             OpenApiResponse("403", [OpenApiContent(ErrorStatus::class)]),
             OpenApiResponse("408", [OpenApiContent(ErrorStatus::class)], "On timeout: Judgement took too long"),
+            OpenApiResponse("409", [OpenApiContent(ErrorStatus::class)], "An administrator has rated the submission in the meantime"),
             OpenApiResponse("404", [OpenApiContent(ErrorStatus::class)])
         ]
     )
@@ -59,6 +61,8 @@ class PostJudgementHandler : AbstractJudgementHandler(),
             ?: throw ErrorStatusException(404, "No matching task found for validator ${judgement.validator}.", ctx)
         try {
             validator.judge(judgement.token, judgement.verdict, ctx.userId())
+        } catch (ex: JudgementSupersededException) {
+            throw ErrorStatusException(409, ex.message!!, ctx)
         } catch (ex: JudgementTimeoutException) {
             throw ErrorStatusException(408, ex.message!!, ctx)
         }

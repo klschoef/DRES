@@ -1,5 +1,6 @@
 package dev.dres.run.validation.judged
 
+import dev.dres.run.validation.interfaces.DirectJudgement
 import dev.dres.run.validation.interfaces.JudgementRecord
 import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
@@ -126,6 +127,22 @@ class BasicVoteValidator(
                 this.voteCountMap.clear()
             }
         }
+    }
+
+    /**
+     * Places a verdict for answer sets that wait for one, on behalf of an administrator. As with the verdict of a
+     * judge, undecidable entries go to the voting subsystem.
+     */
+    override fun judgeDirectly(answerSets: Collection<AnswerSetId>, verdict: ApiVerdictStatus, judge: String?): DirectJudgement = this.updateLock.write {
+        val result = super<BasicJudgementValidator>.judgeDirectly(answerSets, verdict, judge)
+        if (verdict == ApiVerdictStatus.UNDECIDABLE) {
+            result.elements.forEach {
+                if (!this.submissionQueue.contains(it)) {
+                    this.submissionQueue.add(it)
+                }
+            }
+        }
+        result
     }
 
     /**

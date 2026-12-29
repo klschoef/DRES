@@ -36,6 +36,7 @@ class JudgementKeepAliveHandler : AbstractJudgementHandler(), PostRestHandler<Su
             OpenApiResponse("401", [OpenApiContent(ErrorStatus::class)]),
             OpenApiResponse("403", [OpenApiContent(ErrorStatus::class)]),
             OpenApiResponse("408", [OpenApiContent(ErrorStatus::class)], "On timeout: the judgement request is no longer reserved"),
+            OpenApiResponse("409", [OpenApiContent(ErrorStatus::class)], "An administrator has rated the submission in the meantime"),
             OpenApiResponse("404", [OpenApiContent(ErrorStatus::class)])
         ]
     )
@@ -50,7 +51,10 @@ class JudgementKeepAliveHandler : AbstractJudgementHandler(), PostRestHandler<Su
         checkEligibility(ctx, evaluationManager)
         val validator = evaluationManager.judgementValidators.find { it.id == keepAlive.validator }
             ?: throw ErrorStatusException(404, "No matching task found for validator ${keepAlive.validator}.", ctx)
-        if (!validator.keepAlive(keepAlive.token)) {
+        if (!validator.keepAlive(keepAlive.token, keepAlive.extend)) {
+            if (validator.superseded(keepAlive.token)) {
+                throw ErrorStatusException(409, "An administrator has rated this submission in the meantime.", ctx)
+            }
             throw ErrorStatusException(408, "The judgement request is no longer reserved; it has gone back to the queue.", ctx)
         }
         return SuccessStatus("Judgement request is still reserved.")

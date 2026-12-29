@@ -1,5 +1,6 @@
 package dres.integration
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import dev.dres.DRES
 import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
@@ -18,9 +19,11 @@ import dev.dres.data.model.submissions.DbAnswerType
 import dev.dres.data.model.submissions.DbSubmission
 import dev.dres.data.model.submissions.DbVerdictStatus
 import dev.dres.data.model.template.team.DbTeam
+import dev.dres.run.exceptions.JudgementSupersededException
 import dev.dres.run.exceptions.JudgementTimeoutException
 import dev.dres.run.audit.JudgementHistory
 import dev.dres.run.validation.MemberLimitRule
+import dev.dres.run.validation.interfaces.DirectJudgement
 import dev.dres.run.validation.interfaces.JudgementRecord
 import dev.dres.run.validation.interfaces.JudgementRecordType
 import dev.dres.run.validation.judged.BasicJudgementValidator
@@ -340,12 +343,239 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
     }
 
     @Test
+    fun `a verdict of an administrator waits for a submission that is being processed, too`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        submit(f, newUser("o"), 5_000L, 1)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT)
+        val p = submit(f, f.user, 1_000L, 2)
+        val pId = store.transactional(true) { p.id }
+        var result: DirectJudgement? = null
+        val s = submitAsTheServerDoes(f, f.user, 5_000L, 3) { result = f.validator.judgeDirectly(listOf(pId), ApiVerdictStatus.CORRECT, null) }
+        assertEquals(DirectJudgement(0, 0, emptyList(), emptyList()), result)   /* Nothing left to rate: the submission was ignored in the meantime. */
+        assertEquals("CORRECT", statusOf(s))
+        assertEquals("UNDECIDABLE", statusOf(p))
+        assertEquals("UNDECIDABLE", recorded(f)[pId])
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
     fun `asking for the next submission waits for a submission that is being processed`() {
         val f = createFixture()
         var next: Pair<String, ApiAnswerSet>? = null
         val a = submitAsTheServerDoes(f, f.user, 1_000L, 1) { next = f.validator.next() }
         /* Without waiting, the judge would have been offered nothing (the queue was empty), or a submission that is not stored yet. */
         assertEquals(store.transactional(true) { a.id }, next?.second?.id)
+    }
+
+    // ---------------------------------------------------------------- audit log
+
+    @Test
+    fun `the audit log writes no more about a validator than before`() {
+        val f = createFixture()
+        submit(f, f.user, 1_000L)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT)
+        assertEquals(1, f.validator.events.size)
+        /* The audit log writes the validator with every judgement, the way Jackson sees it: the list of the recent verdicts must not be part of that. */
+        val mapper = jacksonObjectMapper()
+        val written = mapper.readTree(mapper.writeValueAsString(f.validator)).fieldNames().asSequence().toSet()
+        assertEquals(setOf("taskTemplate", "id", "deferring", "priority", "pending", "open", "hasOpen"), written)
+    }
+
+    // ---------------------------------------------------------------- verdicts of an administrator
+
+    @Test
+    fun `an administrator rates submissions that wait for a verdict`() {
+        val f = createFixture()
+        val admin = newUser("admin")
+        val (adminId, adminName) = store.transactional(true) { admin.id to admin.username }
+        val a = submit(f, f.user, 1_000L, 1)
+        val a2 = submit(f, newUser("o"), 1_000L, 2)     /* The same segment as a. */
+        val b = submit(f, newUser("b"), 5_000L, 3)
+        val c = submit(f, newUser("c"), 9_000L, 4)
+        val ids = store.transactional(true) { listOf(a.id, a2.id, b.id, c.id) }
+        f.records.clear()
+
+        val result = f.validator.judgeDirectly(listOf(ids[0], ids[2], "no-such-answer-set"), ApiVerdictStatus.WRONG, adminId)
+        assertEquals(2, result.decided)
+        assertEquals(0, result.ignored)
+        assertEquals(2, result.tokens.size)             /* One judgement per segment. */
+        assertEquals("WRONG", statusOf(a))
+        assertEquals("WRONG", statusOf(a2))             /* The verdict is one for the segment. */
+        assertEquals("WRONG", statusOf(b))
+        assertEquals("INDETERMINATE", statusOf(c))
+        assertEquals(1, f.validator.pending)
+        assertEquals(listOf(JudgementRecordType.VERDICT, JudgementRecordType.VERDICT), f.records.map { it.type })
+        assertEquals(listOf(adminName, adminName), f.records.map { it.judge })
+        assertEquals(setOf(ids[0], ids[1]), f.records[0].answerSets.toSet())
+        assertEquals(listOf(adminName, adminName, adminName, null), f.validator.overview().map { it.by })
+        assertEquals(adminName, f.validator.events.last().judge)
+        assertEquals("WRONG", statusOf(submit(f, newUser("d"), 1_000L, 5))) /* Later submissions of the segment take the verdict over. */
+
+        assertEquals(0, f.validator.judgeDirectly(listOf(ids[0]), ApiVerdictStatus.CORRECT, adminId).decided) /* Not waiting anymore: left alone. */
+        assertEquals("WRONG", statusOf(a))
+        val next = f.validator.next()!!                 /* The rest is judged as usual. */
+        f.validator.judge(next.first, ApiVerdictStatus.CORRECT)
+        assertEquals("CORRECT", statusOf(c))
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `a submission an administrator rates is taken from the judge who is looking at it`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L, 1)
+        val b = submit(f, newUser("b"), 5_000L, 2)
+        val first = f.validator.next()!!
+        val second = f.validator.next()!!
+        assertTrue(f.validator.keepAlive(first.first, false))
+        assertFalse(f.validator.superseded(first.first))
+        f.records.clear()
+
+        assertEquals(1, f.validator.judgeDirectly(listOf(store.transactional(true) { a.id }), ApiVerdictStatus.CORRECT, null).decided)
+        assertEquals("CORRECT", statusOf(a))
+        assertEquals(listOf(JudgementRecordType.VERDICT), f.records.map { it.type })
+        assertFalse(f.validator.keepAlive(first.first, false))
+        assertFalse(f.validator.keepAlive(first.first))
+        assertTrue(f.validator.superseded(first.first))
+        assertThrows(JudgementSupersededException::class.java) { f.validator.judge(first.first, ApiVerdictStatus.WRONG) }
+        assertEquals("CORRECT", statusOf(a))            /* The verdict of the judge comes too late. */
+
+        assertTrue(f.validator.keepAlive(second.first, false)) /* The other judge is not affected. */
+        assertFalse(f.validator.superseded(second.first))
+        f.validator.judge(second.first, ApiVerdictStatus.WRONG)
+        assertEquals("WRONG", statusOf(b))
+        assertEquals(0, f.validator.pending)
+        assertThrows(JudgementTimeoutException::class.java) { f.validator.judge("unknown-token", ApiVerdictStatus.WRONG) }
+    }
+
+    @Test
+    fun `asking whether a submission is still reserved does not extend the reservation`() {
+        val f = createFixture()
+        submit(f, f.user, 1_000L, 1)
+        val next = f.validator.next()!!
+        val timeouts = BasicJudgementValidator::class.java.getDeclaredField("timeouts").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val due = { (timeouts.get(f.validator) as List<Pair<Long, String>>).single { it.second == next.first }.first }
+        val before = due()
+        Thread.sleep(30)
+        assertTrue(f.validator.keepAlive(next.first, false))
+        assertEquals(before, due())
+        assertTrue(f.validator.keepAlive(next.first, true))
+        assertTrue(due() > before)
+    }
+
+    @Test
+    fun `a verdict of an administrator follows the rules and the overlap setting`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER), overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 1.5, 2)       /* Overlaps with a. */
+        val c = submit10(f, f.user, 40.0, 3)            /* Same user and video as a. */
+        val d = submit10(f, newUser("d"), 80.0, 4)
+        val ids = store.transactional(true) { listOf(a.id, b.id, c.id, d.id) }
+        f.records.clear()
+
+        val result = f.validator.judgeDirectly(listOf(ids[0], ids[1], ids[2]), ApiVerdictStatus.CORRECT, null)
+        assertEquals(3, result.decided)                 /* All three selected ones have left judgement... */
+        assertEquals(1, result.ignored)                 /* ...c without the verdict... */
+        assertEquals(1, result.tokens.size)             /* ...by one judgement: for the segment of a. */
+        assertEquals("CORRECT", statusOf(a))
+        assertEquals("CORRECT", statusOf(b))            /* Taken over by overlap. */
+        assertEquals("UNDECIDABLE", statusOf(c))        /* Ignored: the user has a correct submission for the video. */
+        assertEquals("INDETERMINATE", statusOf(d))
+        assertEquals(listOf(JudgementRecordType.VERDICT, JudgementRecordType.AUTOMATIC, JudgementRecordType.IGNORED), f.records.map { it.type })
+        assertEquals(1, f.validator.pending)
+    }
+
+    @Test
+    fun `an administrator's verdicts are given in the order in which the submissions have arrived`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        /* Eight segments of the same video by the same user: only the first correct one counts, the others are ignored. */
+        val all = (1..8).map { submit(f, f.user, 20_000L * it, it.toLong()) }
+        val ids = store.transactional(true) { all.map { it.id } }
+        f.validator.next()                              /* One of them is with a judge; that does not change the order. */
+        val result = f.validator.judgeDirectly(ids.shuffled(), ApiVerdictStatus.CORRECT, null)
+        assertEquals(8, result.decided)
+        assertEquals(7, result.ignored)
+        assertEquals(1, result.tokens.size)
+        assertEquals(listOf("CORRECT") + List(7) { "UNDECIDABLE" }, all.map { statusOf(it) })
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `an administrator's verdicts stop at the limit of submissions per member`() {
+        val f = createFixture(limit = 3)
+        val other = newUser("o")
+        val mine = (1..6).map { submit(f, f.user, 20_000L * it, it.toLong()) }
+        val theirs = (1..2).map { submit(f, other, 20_000L * it + 5_000L, 10L + it) }
+        val ids = store.transactional(true) { (mine + theirs).map { it.id } }
+        val result = f.validator.judgeDirectly(ids.reversed(), ApiVerdictStatus.WRONG, null)
+        assertEquals(8, result.decided)
+        assertEquals(3, result.ignored)
+        assertEquals(5, result.tokens.size)             /* Three for the user who has reached the limit with them, two for the other one. */
+        assertEquals(List(3) { "WRONG" } + List(3) { "UNDECIDABLE" }, mine.map { statusOf(it) })
+        assertEquals(listOf("WRONG", "WRONG"), theirs.map { statusOf(it) })
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `a segment that has its verdict keeps it when an administrator rates what is left of it`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L)
+        val next = f.validator.next()!!
+        /* b is processed while the judge gives the verdict: it stays in the queue, although the verdict for its segment is known. */
+        val b = submitWhile(f, newUser("b"), 1_000L, 2) { f.validator.judge(next.first, ApiVerdictStatus.CORRECT) }!!
+        val c = submit(f, newUser("c"), 9_000L, 3)
+        assertEquals("INDETERMINATE", statusOf(b))
+        assertEquals(2, f.validator.pending)
+
+        val result = f.validator.judgeDirectly(store.transactional(true) { listOf(b.id, c.id) }, ApiVerdictStatus.WRONG, null)
+        assertEquals(1, result.decided)                 /* c; b has only been waiting for the verdict of its segment. */
+        assertEquals("CORRECT", statusOf(a))
+        assertEquals("CORRECT", statusOf(b))
+        assertEquals("WRONG", statusOf(c))
+        assertEquals(0, f.validator.pending)
+        assertEquals("CORRECT", statusOf(submit(f, newUser("d"), 1_000L, 4)))
+    }
+
+    @Test
+    fun `a submission that is processed while an administrator rates its segment receives the verdict afterwards`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L)
+        val aId = store.transactional(true) { a.id }
+        var result: DirectJudgement? = null
+        val b = submitWhile(f, newUser("b"), 1_000L, 2) { result = f.validator.judgeDirectly(listOf(aId), ApiVerdictStatus.WRONG, null) }!!
+        assertEquals(1, result!!.decided)
+        assertEquals("WRONG", statusOf(a))
+        assertEquals("INDETERMINATE", statusOf(b))     /* Not in the database yet when the verdict was given. */
+        assertEquals(1, f.validator.pending)
+        assertNull(f.validator.next())                 /* No judge needs to look at it. */
+        assertEquals("WRONG", statusOf(b))
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `nothing happens when an administrator rates submissions that are not in judgement`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L)
+        f.records.clear()
+        assertEquals(DirectJudgement(0, 0, emptyList(), emptyList()), f.validator.judgeDirectly(emptyList(), ApiVerdictStatus.WRONG, null))
+        assertEquals(DirectJudgement(0, 0, emptyList(), emptyList()), f.validator.judgeDirectly(listOf("unknown", ""), ApiVerdictStatus.WRONG, null))
+        assertEquals("INDETERMINATE", statusOf(a))
+        assertEquals(1, f.validator.pending)
+        assertTrue(f.records.isEmpty())
+    }
+
+    @Test
+    fun `verdicts of an administrator do not take away what the judges can still change`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L, 1)
+        val others = (1..120).map { submit(f, newUser("u$it"), 10_000L * it, 10L + it) }
+        val next = f.validator.next()!!
+        f.validator.judge(next.first, ApiVerdictStatus.CORRECT)
+        val result = f.validator.judgeDirectly(store.transactional(true) { others.map { it.id } }, ApiVerdictStatus.WRONG, null)
+        assertEquals(120, result.decided)
+        assertEquals(0, f.validator.pending)
+        f.validator.judge(next.first, ApiVerdictStatus.WRONG) /* The judge goes back and changes the verdict. */
+        assertEquals("WRONG", statusOf(a))
     }
 
     // ---------------------------------------------------------------- submissions that are processed while a verdict is given

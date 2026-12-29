@@ -8,4 +8,12 @@ package dev.dres.run.exceptions
  * @author Loris Sauter
  * @version 1.0.0
  */
-class JudgementTimeoutException(msg: String) : IllegalArgumentException(msg)
+open class JudgementTimeoutException(msg: String) : IllegalArgumentException(msg)
+
+/**
+ * A [JudgementTimeoutException] for a verdict that will not be applied because an administrator has placed a
+ * verdict for the submission while the judge was looking at it.
+ *
+ * @version 1.0.0
+ */
+class JudgementSupersededException(msg: String) : JudgementTimeoutException(msg)

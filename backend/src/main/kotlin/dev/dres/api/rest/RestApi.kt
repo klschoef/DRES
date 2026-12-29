@@ -189,6 +189,7 @@ object RestApi {
             JudgementOverviewHandler(),
             JudgementHistoryHandler(store),
             JudgementHistoryEventsHandler(),
+            JudgementRatingHandler(),
             DeleteEvaluationHandler(),
             NextTaskHandler(),
             PreviousTaskHandler(),

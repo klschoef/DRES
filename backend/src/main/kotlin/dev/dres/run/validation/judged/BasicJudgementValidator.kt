@@ -1,5 +1,6 @@
 package dev.dres.run.validation.judged
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.template.tasks.ApiTaskTemplate
@@ -7,9 +8,11 @@ import dev.dres.api.rest.types.template.tasks.ApiTaskType
 import dev.dres.data.model.admin.DbUser
 import dev.dres.data.model.submissions.*
 import dev.dres.run.audit.AuditLogger
+import dev.dres.run.exceptions.JudgementSupersededException
 import dev.dres.run.exceptions.JudgementTimeoutException
 import dev.dres.run.validation.MemberLimitRule
 import dev.dres.run.validation.RepeatedItemRule
+import dev.dres.run.validation.interfaces.DirectJudgement
 import dev.dres.run.validation.interfaces.JudgedSubmission
 import dev.dres.run.validation.interfaces.JudgementEvent
 import dev.dres.run.validation.interfaces.JudgementOverviewItem
@@ -89,6 +92,9 @@ open class BasicJudgementValidator(
 
         /** The number of submissions with a verdict that are remembered for the [overview]; a changed verdict brings one back. */
         private const val OVERVIEW_RESOLVED = 1_000
+
+        /** The number of tokens of elements taken from their judge by an administrator that are remembered (see [superseded]). */
+        private const val SUPERSEDED_TOKENS = 500
 
         private val LOGGER = LoggerFactory.getLogger(BasicJudgementValidator::class.java)
 
@@ -182,6 +188,7 @@ open class BasicJudgementValidator(
     private val notFound = HashMap<AnswerSetId, Long>()
 
     /** How long an answer set of the queue may be missing from the database before it is given up; see [load]. */
+    @get:JsonIgnore
     internal var missingTimeout = MISSING_TIMEOUT
 
     /**
@@ -195,6 +202,12 @@ open class BasicJudgementValidator(
 
     /** Who is looking at the element with a given token. */
     private val holders = HashMap<String, Holder>()
+
+    /**
+     * The tokens of elements that were taken from their judge because an administrator has placed a verdict for
+     * them (see [judgeDirectly]); the most recent ones, oldest first.
+     */
+    private val supersededTokens = LinkedHashSet<String>()
 
     /** A submission in judgement, for the [overview]. */
     private class Tracked(val submission: JudgedSubmission, val queued: Long) {
@@ -234,6 +247,7 @@ open class BasicJudgementValidator(
     }
 
     /** The most recent verdicts of this [BasicJudgementValidator], oldest first. */
+    @get:JsonIgnore
     override val events: List<JudgementEvent>
         get() = this.updateLock.read { this.recent.toList() }
 
@@ -579,14 +593,103 @@ open class BasicJudgementValidator(
      * @param token The token used to identify the element.
      * @return True, if the element is still reserved for the holder of the token.
      */
-    override fun keepAlive(token: String): Boolean = this.updateLock.write {
+    override fun keepAlive(token: String, extend: Boolean): Boolean = this.updateLock.write {
         this.checkTimeOuts()
         if (!this.waiting.containsKey(token)) {
             return@write false
         }
-        this.timeouts.removeAll { it.second == token }
-        this.timeouts.add((System.currentTimeMillis() + judgementTimeout) to token)
+        if (extend) {
+            this.timeouts.removeAll { it.second == token }
+            this.timeouts.add((System.currentTimeMillis() + judgementTimeout) to token)
+        }
         true
+    }
+
+    override fun superseded(token: String): Boolean = this.updateLock.read { token in this.supersededTokens }
+
+    /**
+     * Places a verdict for answer sets that wait for one, without them having been handed out (see
+     * [JudgementValidator.judgeDirectly]).
+     *
+     * Every segment with one of the given answer sets is judged, in the order in which the segments have arrived:
+     * with the rules for repeated items and for the number of submissions per member, the earlier submission comes
+     * first, as it does when judges work through the queue.
+     */
+    override fun judgeDirectly(answerSets: Collection<AnswerSetId>, verdict: ApiVerdictStatus, judge: String?): DirectJudgement = synchronized(this.sequence) { this.judgeDirectlyInternal(answerSets, verdict, judge) }
+
+    /** See [judgeDirectly]. The caller holds the lock of the evaluation. */
+    private fun judgeDirectlyInternal(answerSets: Collection<AnswerSetId>, verdict: ApiVerdictStatus, judge: String?): DirectJudgement = this.updateLock.write {
+        this.checkTimeOuts()
+        val selected = answerSets.toSet()
+        val tokens = mutableListOf<String>()
+        val elements = mutableListOf<AnswerSetId>()
+        fun ranges(): List<ItemRange> = this.queuedItemRanges.entries.filter { (_, ids) -> ids.any { it in selected } }.map { it.key }
+
+        /*
+         * A segment whose verdict is known only waits for answer sets that were not in the database yet when the
+         * verdict was given (see load()). They receive that verdict now, and not another one for the same segment.
+         */
+        val presented = this.waiting.values.map { it.second }.toSet()
+        for (range in ranges()) {
+            val known = this.cache[range] ?: continue
+            if (range in presented) continue
+            this.queue.removeIf { it.second == range }
+            this.resolve(range, known)
+        }
+
+        /* The given answer sets that wait for a verdict: those of segments without one. */
+        fun stillWaiting(): Set<AnswerSetId> {
+            val ids = HashSet<AnswerSetId>()
+            for ((range, queued) in this.queuedItemRanges) {
+                if (this.cache[range] == null) queued.filterTo(ids) { it in selected }
+            }
+            return ids
+        }
+        val before = stillWaiting()
+        if (before.isEmpty()) return@write DirectJudgement(0, 0, tokens, elements)
+
+        val position = HashMap<AnswerSetId, Int>()
+        this.tracked.keys.forEachIndexed { index, id -> position[id] = index }
+        val inOrder = ranges().sortedBy { range -> this.queuedItemRanges[range]?.minOfOrNull { position[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE }
+        for (range in inOrder) {
+            /*
+             * A segment may be done by now: it has taken the verdict over from a segment before it (by overlap), or
+             * a rule has withdrawn its answer sets from judgement because of a verdict before it.
+             */
+            if (this.cache[range] != null) continue
+            val ids = this.queuedItemRanges[range] ?: continue
+            if (ids.none { it in selected }) continue
+
+            /* The segment is taken from the queue, or from the judge who is looking at it. */
+            val held = this.waiting.entries.firstOrNull { it.value.second == range }
+            val first = if (held != null) {
+                val heldToken = held.key
+                val heldFirst = held.value.first
+                this.waiting.remove(heldToken)
+                this.holders.remove(heldToken)
+                this.timeouts.removeAll { it.second == heldToken }
+                this.supersededTokens.add(heldToken)
+                while (this.supersededTokens.size > SUPERSEDED_TOKENS) {
+                    this.supersededTokens.remove(this.supersededTokens.first())
+                }
+                heldFirst
+            } else {
+                val entry = this.queue.firstOrNull { it.second == range }
+                this.queue.removeIf { it.second == range }
+                entry?.first ?: ids.first()
+            }
+
+            /* From here on, this is a judgement like that of a judge, with a token of its own. */
+            val token = UUID.randomUUID().toString()
+            this.store.transactional(true) {
+                DbAnswerSet.query(DbAnswerSet::id eq first).singleOrNull()?.toApi()
+            }?.let { AuditLogger.prepareJudgement(it, this, token) }
+            this.conclude(token, first to range, verdict, judge, revisable = false)
+            tokens.add(token)
+            elements.add(first)
+        }
+        val decided = before - stillWaiting()
+        DirectJudgement(decided.size, decided.count { this.tracked[it]?.how == JudgementRecordType.IGNORED }, tokens, elements)
     }
 
     /**
@@ -600,11 +703,34 @@ open class BasicJudgementValidator(
         val next = this.waiting.remove(token)
         if (next == null) {
             val previous = this.judged[token]
-                ?: throw JudgementTimeoutException("This JudgementValidator does not contain a submission for the token '$token'.") //submission with token not found TODO: this should be logged
+            if (previous == null) {
+                if (token in this.supersededTokens) {
+                    throw JudgementSupersededException("An administrator has rated this submission in the meantime.")
+                }
+                throw JudgementTimeoutException("This JudgementValidator does not contain a submission for the token '$token'.") //submission with token not found TODO: this should be logged
+            }
             return@write this.revise(token, previous, verdict, judge)
         }
         this.holders.remove(token)
+        this.conclude(token, next, verdict, judge)
+    } }
 
+    /**
+     * Applies a verdict to an element: to all answer sets of its segment and, with automatic rating by overlap, to
+     * the segments in the queue that overlap enough.
+     *
+     * The caller must hold the write lock and must have taken the element out of [waiting] or [queue].
+     *
+     * @param token The token the judgement is known by; a later verdict with the same token revises it (see [revise]).
+     * @param next The element: the answer set it was queued with and its [ItemRange].
+     * @param verdict The verdict.
+     * @param judge The ID of the user who has placed the verdict, if known.
+     * @param revisable True, if the judgement is to be remembered so that the judge can change the verdict. Not so
+     * for a verdict of an administrator: nobody holds its token, and it must not push the judgements of the judges
+     * out of the limited number that are remembered.
+     * @return The ID of the answer set the element was queued with.
+     */
+    private fun conclude(token: String, next: Pair<AnswerSetId, ItemRange>, verdict: ApiVerdictStatus, judge: String?, revisable: Boolean = true): AnswerSetId {
         /* Remove from queue set. */
         val otherSubmissions = this.queuedItemRanges.remove(next.second) ?: emptyList()
         val judgedAnswerSets = mutableListOf<AnswerSetId>()
@@ -680,7 +806,9 @@ open class BasicJudgementValidator(
             event = JudgementEvent(eventCounter.incrementAndGet(), System.currentTimeMillis(), this.nameOf(judge), verdict, users.distinct(), automatic, false)
             withdrawn
         }
-        this.judged[token] = judgement
+        if (revisable) {
+            this.judged[token] = judgement
+        }
         this.sources[next.second] = token
         this.requeue(next.second, leftover)
         applied?.let { dbVerdict -> adopted.forEach { (range, missing) -> this.settle(range, dbVerdict, judgement, missing) } }
@@ -690,8 +818,8 @@ open class BasicJudgementValidator(
         this.note(JudgementRecordType.IGNORED, ignored)
         this.note(JudgementRecordType.REMOVED, others - ignored.toSet())
         this.dequeue(ignored)
-        next.first
-    } }
+        return next.first
+    }
 
     /** The overlap in percent from which a verdict is taken over automatically; 100 if only equal segments take it over. */
     private fun threshold(): Int = this.overlapThreshold().coerceIn(1, 100)

@@ -1,5 +1,7 @@
 package dev.dres.run.validation.interfaces
 
+import com.fasterxml.jackson.annotation.JsonIgnore
+import dev.dres.data.model.submissions.AnswerSetId
 import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.template.tasks.ApiTaskTemplate
@@ -81,7 +83,12 @@ interface JudgementValidator {
      */
     fun ignored(answerSet: DbAnswerSet) {}
 
-    /** The most recent verdicts of this [JudgementValidator], oldest first. */
+    /**
+     * The most recent verdicts of this [JudgementValidator], oldest first.
+     *
+     * Not part of what the audit log writes about a [JudgementValidator] with every judgement.
+     */
+    @get:JsonIgnore
     val events: List<JudgementEvent>
         get() = emptyList()
 
@@ -101,8 +108,51 @@ interface JudgementValidator {
      * @return True, if the element is still reserved for the holder of the token. False, if the token is unknown,
      * e.g., because the reservation has timed out and the element is back in the queue.
      */
-    fun keepAlive(token: String): Boolean = false
+    fun keepAlive(token: String): Boolean = this.keepAlive(token, true)
+
+    /**
+     * As [keepAlive], with the choice of only asking whether the element is still reserved.
+     *
+     * @param token The token used to identify the element.
+     * @param extend True, to start the time the judge has for the verdict anew. False, to only ask.
+     * @return True, if the element is still reserved for the holder of the token.
+     */
+    fun keepAlive(token: String, extend: Boolean): Boolean = false
+
+    /**
+     * Tells whether the element that was handed out with the given token has been taken from its judge because
+     * an administrator has placed a verdict for it (see [judgeDirectly]).
+     *
+     * @param token The token used to identify the element.
+     */
+    fun superseded(token: String): Boolean = false
+
+    /**
+     * Places a verdict for answer sets that wait for one, without them having been handed out: this is how an
+     * administrator rates submissions in the judgement overview.
+     *
+     * The verdict counts like the verdict of a judge. It is a verdict for the segment: the other answer sets of the
+     * same segment receive it as well, later submissions of the segment take it over, and with automatic rating by
+     * overlap so do segments that overlap enough. A segment a judge is looking at is taken from that judge.
+     *
+     * @param answerSets The IDs of the answer sets to rate. Those that do not wait for a verdict (anymore) are left alone.
+     * @param verdict The verdict.
+     * @param judge The ID of the user who places the verdict, if known.
+     * @return What has been done.
+     */
+    fun judgeDirectly(answerSets: Collection<AnswerSetId>, verdict: ApiVerdictStatus, judge: String?): DirectJudgement = DirectJudgement(0, 0, emptyList(), emptyList())
 }
+
+/**
+ * The outcome of [JudgementValidator.judgeDirectly].
+ *
+ * @param decided The number of the given answer sets that have been waiting for a verdict and are decided now.
+ * @param ignored How many of these have not received the verdict, because a rule (repeated items, number of
+ * submissions per member) has ignored them on the way.
+ * @param tokens The tokens of the judgements that have been made, one per segment.
+ * @param elements The answer sets the judgements were made for, one per segment (in the order of [tokens]).
+ */
+data class DirectJudgement(val decided: Int, val ignored: Int, val tokens: List<String>, val elements: List<AnswerSetId>)
 
 /** What can happen to a submission in judgement; see [JudgementRecord]. */
 enum class JudgementRecordType {
