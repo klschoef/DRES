@@ -211,6 +211,9 @@
   height: var(--tw-row-height);
   padding: 0 0.6em 0 0.3em;
   border-radius: 0.5em;
+  /* The colour of the panel, and the higher entry in front: an entry that overtakes another one passes in front of it and covers it on the way. */
+  background-color: rgb(16, 17, 22);
+  z-index: calc(10 - var(--tw-position, 0));
   opacity: 0;
   /* An entry moves to its place when the order changes; it comes in from the left. */
   transform: translate(-1.2em, calc(var(--tw-position, 0) * var(--tw-row-height)));
@@ -321,7 +324,8 @@
 /* ── The end of the race: whoever is first stands out ────────────────────────────────────────────────────────── */
 
 .tw-row.tw-first {
-  background: rgba(245, 197, 66, 0.14);
+  /* A little of the gold on the colour of the panel. */
+  background-color: rgb(48, 42, 28);
   box-shadow: inset 0 0 0 2px rgba(245, 197, 66, 0.9), 0 0 1.2em rgba(245, 197, 66, 0.28);
 }
 
@@ -346,7 +350,7 @@
 
 /* Not final yet: whoever is in the lead is marked, but not celebrated. */
 .tw-preliminary .tw-row.tw-first {
-  background: rgba(255, 255, 255, 0.07);
+  background-color: rgb(33, 34, 38);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.4);
 }
 
