@@ -862,6 +862,11 @@ class InteractiveSynchronousRunManager(
     override fun flushed(session: TransientStoreSession, changedEntities: Set<TransientEntityChange>) {
         if (!session.isReadonly) {
             for (c in changedEntities) {
+                /*
+                 * An answer set that has been removed (its evaluation was deleted) cannot be looked up anymore, and
+                 * there is nothing to bring up to date for it.
+                 */
+                if (c.changeType == EntityChangeType.REMOVE) continue
                 if (c.transientEntity.persistentEntity.type == "DbAnswerSet") {
                     val xdId = c.transientEntity.persistentEntity.id.toString()
                     val task = DbAnswerSet.findById(xdId).task

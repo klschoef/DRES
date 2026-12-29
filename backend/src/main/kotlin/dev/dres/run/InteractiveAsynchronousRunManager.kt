@@ -27,6 +27,7 @@ import dev.dres.run.score.scoreboard.Scoreboard
 import dev.dres.run.updatables.*
 import dev.dres.run.validation.RepeatedItemRule
 import dev.dres.run.validation.interfaces.JudgementValidator
+import jetbrains.exodus.database.EntityChangeType
 import jetbrains.exodus.database.TransientEntityChange
 import jetbrains.exodus.database.TransientEntityStore
 import jetbrains.exodus.database.TransientStoreSession
@@ -873,6 +874,11 @@ class InteractiveAsynchronousRunManager(
     override fun flushed(session: TransientStoreSession, changedEntities: Set<TransientEntityChange>) {
         if (!session.isReadonly) {
             for (c in changedEntities) {
+                /*
+                 * An answer set that has been removed (its evaluation was deleted) cannot be looked up anymore, and
+                 * there is nothing to bring up to date for it.
+                 */
+                if (c.changeType == EntityChangeType.REMOVE) continue
                 if (c.transientEntity.persistentEntity.type == "DbAnswerSet") {
                     val xdId = c.transientEntity.persistentEntity.id.toString()
                     val task = DbAnswerSet.findById(xdId).task
