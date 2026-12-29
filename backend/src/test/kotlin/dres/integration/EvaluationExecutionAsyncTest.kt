@@ -1,5 +1,9 @@
 package dres.integration
 
+import dev.dres.run.validation.judged.BasicJudgementValidator
+import dev.dres.data.model.run.DbTask
+import dev.dres.data.model.run.DbTaskStatus
+import kotlinx.dnq.query.first
 import dev.dres.data.model.run.DbEvaluationType
 import dev.dres.data.model.run.InteractiveAsynchronousEvaluation
 import dev.dres.data.model.template.task.options.DbScoreOption
@@ -29,6 +33,31 @@ class EvaluationExecutionAsyncTest : AbstractDresIntegrationTest() {
         val eval = store.transactional { InteractiveAsynchronousEvaluation(store, dbEval) }
         val teamIds = store.transactional(true) { dbEval.template.teams.asSequence().map { it.teamId }.toList() }
         return eval to teamIds
+    }
+
+    @Test
+    fun `the judgement of a task of a team works under the lock of its evaluation`() {
+        val col = createTestCollection()
+        val template = createTemplateShell("async-judge-${UUID.randomUUID()}", teamCount = 2)
+        val group = addTaskTypeAndGroup(template, "AVS", "AVS", "AVS", "JUDGEMENT")
+        addTask(template, group, col, "Judge-Task")
+        val dbEval = createEvaluation(template, "async-judge-run-${UUID.randomUUID()}", "INTERACTIVE_ASYNCHRONOUS")
+        val eval = store.transactional { InteractiveAsynchronousEvaluation(store, dbEval) }
+        val dbTask = store.transactional {
+            DbTask.new {
+                status = DbTaskStatus.CREATED
+                evaluation = dbEval
+                this.template = dbEval.template.tasks.asSequence().first()
+                team = dbEval.template.teams.asSequence().first()
+            }
+        }
+
+        val task = store.transactional { eval.IATaskRun(dbTask) }
+
+        /* As for synchronous evaluations: verdicts are given under the lock under which submissions are processed. */
+        val validator = task.validator as BasicJudgementValidator
+        val sequence = BasicJudgementValidator::class.java.getDeclaredField("sequence").apply { isAccessible = true }.get(validator)
+        assertTrue(eval.submissionLock === sequence)
     }
 
     // ── Lifecycle ──────────────────────────────────────────────────────────────

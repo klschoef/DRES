@@ -122,8 +122,12 @@ class InteractiveSynchronousRunManager(
     /**
      * A lock that serialises the processing of submissions. Submission filters (e.g., limits per team) check the
      * submissions already stored; without serialisation, concurrent submissions could all pass these checks.
+     *
+     * It is the lock of the evaluation, which the judgement of its tasks uses as well: a verdict, with the rules
+     * that follow from it, is not given while a submission is being processed, and the other way round.
      */
-    private val submissionLock = Any()
+    private val submissionLock: Any
+        get() = this.evaluation.submissionLock
 
     private fun checkContext(context: RunActionContext) {
         if (!context.isAdmin)

@@ -33,15 +33,17 @@ class BasicVoteValidator(
     knownWrongRanges: Collection<ItemRange> = emptyList(),
     private val minimumVotes: Int = defaultMinimimVotes,
     private val voteDifference: Int = defaultVoteDifference,
-    recorder: ((JudgementRecord) -> Unit)? = null
-) : BasicJudgementValidator(taskTemplate, store, taskType, knownCorrectRanges, knownWrongRanges, recorder = recorder), VoteValidator {
+    recorder: ((JudgementRecord) -> Unit)? = null,
+    lock: Any? = null
+) : BasicJudgementValidator(taskTemplate, store, taskType, knownCorrectRanges, knownWrongRanges, recorder = recorder, lock = lock), VoteValidator {
 
-    constructor(taskTemplate: ApiTaskTemplate, store: TransientEntityStore, taskType: ApiTaskType, knownCorrectRanges: Collection<ItemRange> = emptyList(), knownWrongRanges: Collection<ItemRange> = emptyList(), parameters: Map<String, String>, recorder: ((JudgementRecord) -> Unit)? = null): this(
+    constructor(taskTemplate: ApiTaskTemplate, store: TransientEntityStore, taskType: ApiTaskType, knownCorrectRanges: Collection<ItemRange> = emptyList(), knownWrongRanges: Collection<ItemRange> = emptyList(), parameters: Map<String, String>, recorder: ((JudgementRecord) -> Unit)? = null, lock: Any? = null): this(
         taskTemplate, store, taskType,
         knownCorrectRanges, knownWrongRanges,
         parameters.getOrDefault(CONFIGURATION_MINIMUM_VOTES_KEY, "$defaultMinimimVotes").toIntOrNull() ?: defaultMinimimVotes,
         parameters.getOrDefault(CONFIGURATION_VOTE_DIFF_KEY, "$defaultVoteDifference").toIntOrNull() ?: defaultVoteDifference,
-        recorder
+        recorder,
+        lock
     )
 
     init {

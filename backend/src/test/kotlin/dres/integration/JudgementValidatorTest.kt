@@ -1,6 +1,7 @@
 package dres.integration
 
 import dev.dres.DRES
+import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.template.tasks.ApiTaskType
 import dev.dres.api.rest.types.template.tasks.options.ApiHintOption
@@ -46,7 +47,7 @@ import java.util.UUID
  */
 class JudgementValidatorTest : AbstractDresIntegrationTest() {
 
-    private class Fixture(val task: DbTask, val team: DbTeam, val user: DbUser, val video: DbMediaItem, val validator: BasicJudgementValidator, val records: MutableList<JudgementRecord>)
+    private class Fixture(val task: DbTask, val team: DbTeam, val user: DbUser, val video: DbMediaItem, val validator: BasicJudgementValidator, val records: MutableList<JudgementRecord>, val lock: Any)
 
     /** Handing out a judgement request is written to the audit log, which needs a folder. */
     @BeforeAll
@@ -80,7 +81,9 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         val type = ApiTaskType("AVS", 300, ApiTargetOption.JUDGEMENT, listOf(ApiHintOption.TEXT), submissionOptions, taskOptions, ApiScoreOption.AVS, configuration)
         val apiTemplate = store.transactional(true) { task.template.toApi() }
         val records = Collections.synchronizedList(mutableListOf<JudgementRecord>())
-        return Fixture(task, team, user, video, BasicJudgementValidator(apiTemplate, store, type, overlapThreshold = overlap, recorder = { records.add(it) }), records)
+        /* The lock of the evaluation: the server holds it while it processes a submission, the validator takes it for verdicts. */
+        val lock = Any()
+        return Fixture(task, team, user, video, BasicJudgementValidator(apiTemplate, store, type, overlapThreshold = overlap, recorder = { records.add(it) }, lock = lock), records, lock)
     }
 
     /** Creates a submission of [user] for the segment [start, start + length] of the video that waits for a verdict. Requires a transaction. */
@@ -271,6 +274,78 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         f.validator.judge(next.first, ApiVerdictStatus.CORRECT)
         assertEquals("CORRECT", statusOf(first))
         assertEquals(1, store.transactional(true) { MemberLimitRule.counted(f.task, f.team.id, f.user.id) })
+    }
+
+    // ---------------------------------------------------------------- verdicts and submissions take turns
+
+    /**
+     * Processes a submission the way the server does: under the lock of the evaluation, within one transaction.
+     * [meanwhile] is started in another thread as soon as that transaction has begun; with the lock, it has to wait
+     * until the submission is through.
+     */
+    private fun submitAsTheServerDoes(f: Fixture, user: DbUser, start: Long, timestamp: Long, meanwhile: () -> Unit): DbAnswerSet {
+        var error: Throwable? = null
+        val worker = Thread { try { meanwhile() } catch (e: Throwable) { error = e } }
+        val created = synchronized(f.lock) {
+            store.transactional {
+                val answerSet = create(f, user, start, timestamp, 1000L)
+                worker.start()
+                worker.join(400)                           /* Time enough to run, if nothing held it back. */
+                f.validator.validate(answerSet)
+                answerSet
+            }
+        }
+        worker.join(10_000)
+        assertFalse(worker.isAlive)
+        error?.let { throw AssertionError("The concurrent action has failed.", it) }
+        return created
+    }
+
+    /** The verdicts of the answer sets as the history of the judgement has them in the end. */
+    private fun recorded(f: Fixture): Map<String, String> {
+        val verdicts = HashMap<String, String>()
+        for (record in f.records.toList()) {
+            val verdict = when (record.type) {
+                JudgementRecordType.VERDICT, JudgementRecordType.AUTOMATIC, JudgementRecordType.REVISED -> record.verdict!!.name
+                JudgementRecordType.IGNORED -> "UNDECIDABLE"
+                else -> continue
+            }
+            record.answerSets.forEach { verdicts[it] = verdict }
+        }
+        return verdicts
+    }
+
+    @Test
+    fun `a verdict waits for a submission of the same user that is being processed`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        submit(f, newUser("o"), 5_000L, 1)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT)   /* The verdict for the segment at 5 s is known from now on. */
+        val p = submit(f, f.user, 1_000L, 2)
+        val token = f.validator.next()!!.first             /* A judge is looking at the user's submission at 1 s. */
+
+        /*
+         * The user submits the segment at 5 s, which is correct right away. At the same moment, the judge rates the
+         * submission at 1 s as correct. Only one of the two can be the user's correct submission for the video. If
+         * the verdict went ahead while the submission is processed, neither would see the other: the submission at
+         * 1 s would be stored as ignored, although the judge has rated it and the history says "correct".
+         */
+        val s = submitAsTheServerDoes(f, f.user, 5_000L, 3) { f.validator.judge(token, ApiVerdictStatus.CORRECT) }
+
+        val (pId, sId) = store.transactional(true) { p.id to s.id }
+        assertEquals("CORRECT", statusOf(s))
+        assertEquals("UNDECIDABLE", statusOf(p))        /* Ignored when the new submission turned out to be correct; the verdict of the judge came after that. */
+        assertEquals(mapOf(pId to "UNDECIDABLE", sId to "CORRECT"), recorded(f).filterKeys { it == pId || it == sId })
+        assertEquals(listOf("UNDECIDABLE", "CORRECT"), f.validator.overview().filter { it.submission.answerSetId == pId || it.submission.answerSetId == sId }.map { it.verdict!!.name })
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `asking for the next submission waits for a submission that is being processed`() {
+        val f = createFixture()
+        var next: Pair<String, ApiAnswerSet>? = null
+        val a = submitAsTheServerDoes(f, f.user, 1_000L, 1) { next = f.validator.next() }
+        /* Without waiting, the judge would have been offered nothing (the queue was empty), or a submission that is not stored yet. */
+        assertEquals(store.transactional(true) { a.id }, next?.second?.id)
     }
 
     // ---------------------------------------------------------------- submissions that are processed while a verdict is given

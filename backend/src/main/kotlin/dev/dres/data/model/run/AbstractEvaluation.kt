@@ -28,6 +28,17 @@ abstract class AbstractEvaluation(protected val store: TransientEntityStore, eva
      */
     override val id: EvaluationId = this.store.transactional (true) { evaluation.id }
 
+    /**
+     * A lock for everything that decides on submissions of this [AbstractEvaluation] by looking at the submissions
+     * that are there: the processing of a new submission (filters such as limits, rules, validation) and the
+     * verdicts that are given in judgement, with the rules that follow from them.
+     *
+     * Each of these reads the stored submissions and writes within a transaction of its own. Two of them at the
+     * same time would not see each other's changes and could, between them, break a rule (e.g., two correct
+     * submissions of a member for the same item, where the second one is to be ignored). They take turns instead.
+     */
+    val submissionLock = Any()
+
     /** The name of this [AbstractEvaluation].
      *
      * Since this cannot change during the lifetime of an evaluation, it is kept in memory. *

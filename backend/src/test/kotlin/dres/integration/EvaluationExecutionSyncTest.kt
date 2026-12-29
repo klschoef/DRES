@@ -1,5 +1,6 @@
 package dres.integration
 
+import dev.dres.run.validation.judged.BasicJudgementValidator
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
 import dev.dres.data.model.run.DbEvaluationType
 import dev.dres.data.model.run.DbTask
@@ -159,6 +160,28 @@ class EvaluationExecutionSyncTest : AbstractDresIntegrationTest() {
         createISTaskRun(eval, tmplId)
 
         assertEquals(1, eval.taskRuns.size)
+    }
+
+    @Test
+    fun `the judgement of a task works under the lock of its evaluation`() {
+        val col = createTestCollection()
+        val template = createTemplateShell("sync-judge-${UUID.randomUUID()}", teamCount = 2)
+        val group = addTaskTypeAndGroup(template, "AVS", "AVS", "AVS", "JUDGEMENT")
+        addTask(template, group, col, "Judge-Task")
+        val dbEval = createEvaluation(template, "sync-judge-run-${UUID.randomUUID()}", "INTERACTIVE_SYNCHRONOUS")
+        val eval = store.transactional { InteractiveSynchronousEvaluation(store, dbEval) }
+        store.transactional { eval.start() }
+        val tmplId = store.transactional(true) { eval.getCurrentTaskTemplate().id!! }
+
+        val task = createISTaskRun(eval, tmplId)
+
+        /*
+         * Submissions are processed under the lock of the evaluation. The validator gives its verdicts under the
+         * same lock, so that a verdict and a submission never decide at the same time (see AbstractEvaluation).
+         */
+        val validator = task.validator as BasicJudgementValidator
+        val sequence = BasicJudgementValidator::class.java.getDeclaredField("sequence").apply { isAccessible = true }.get(validator)
+        assertTrue(eval.submissionLock === sequence)
     }
 
     @Test

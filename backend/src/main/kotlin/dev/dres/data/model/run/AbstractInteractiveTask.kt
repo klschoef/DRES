@@ -37,6 +37,8 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
             val taskId = task.taskId
             val taskName = template.name
             val recorder: (JudgementRecord) -> Unit = { JudgementHistory.record(evaluationId, taskId, taskName, it) }
+            /* Verdicts and the processing of submissions take turns (see AbstractEvaluation.submissionLock). */
+            val lock = (this.evaluationRun as? AbstractEvaluation)?.submissionLock
             when (val targetOption = template.taskGroup.type.target) {
                 DbTargetOption.MEDIA_ITEM -> MediaItemsAnswerSetValidator(template.targets.filter { it.item ne null }
                     .mapDistinct { it.item }.toSet())
@@ -62,7 +64,8 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
                         template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges,
                         /* The setting of the evaluation for automatic rating by overlap; it can change while the task runs. */
                         overlapThreshold = { (this.evaluationRun as? AbstractEvaluation)?.judgementOverlap ?: 100 },
-                        recorder = recorder
+                        recorder = recorder,
+                        lock = lock
                     )
                 }
 
@@ -75,7 +78,7 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
                     val parameters =
                         template.taskGroup.type.configurations.query(DbConfiguredOption::key.startsWith("${targetOption.description}."))
                             .asSequence().associate { it.key to it.value }
-                    BasicVoteValidator(template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges, parameters = parameters, recorder = recorder)
+                    BasicVoteValidator(template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges, parameters = parameters, recorder = recorder, lock = lock)
                 }
 
                 else -> throw IllegalStateException("The provided target option ${targetOption.description} is not supported by interactive tasks.")

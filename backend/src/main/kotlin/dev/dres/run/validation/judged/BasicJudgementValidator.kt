@@ -54,6 +54,12 @@ open class BasicJudgementValidator(
      * it happens. Used to keep the history of the judgement of a task, so that it can be replayed.
      */
     private val recorder: ((JudgementRecord) -> Unit)? = null,
+    /**
+     * The lock of the evaluation, under which its submissions are processed. Everything this validator decides in
+     * a transaction of its own (a verdict with the rules that follow from it) takes place under that lock, too.
+     * Without one, the validator uses a lock of its own.
+     */
+    lock: Any? = null,
 ) : AnswerSetValidator, JudgementValidator {
 
     companion object {
@@ -113,6 +119,17 @@ open class BasicJudgementValidator(
 
     /** The priority of this [JudgementValidator], higher priorities are represent by a higher number and consumers are expected to respect this */
     override val priority = this.taskType.configuration[CONFIGURATION_PRIORITY_KEY]?.toInt() ?: defaultPriority
+
+    /**
+     * The lock under which this validator gives verdicts; see the constructor. It is taken before [updateLock],
+     * never while holding it without holding this one already.
+     *
+     * A verdict and the rules that follow from it are decided by looking at the stored submissions. So is the
+     * processing of a new submission. If the two overlapped, neither would see what the other one is about to
+     * store, and their decisions could contradict each other: a submission that a judge has just rated could be
+     * ignored in favour of a later one, or a member could end up with one submission too many that counts.
+     */
+    private val sequence: Any = lock ?: Any()
 
     /** Internal lock on relevant data structures. */
     private val updateLock = ReentrantReadWriteLock()
@@ -243,7 +260,7 @@ open class BasicJudgementValidator(
      *
      * @param answerSet The [DbAnswerSet] to validate.
      */
-    override fun validate(answerSet: DbAnswerSet) {
+    override fun validate(answerSet: DbAnswerSet) = synchronized(this.sequence) {
         this.store.transactional {
             //only validate submissions which are not already validated
             if (answerSet.status != DbVerdictStatus.INDETERMINATE) {
@@ -298,7 +315,7 @@ open class BasicJudgementValidator(
      *
      * @param answerSet The [DbAnswerSet] that has been ignored.
      */
-    override fun ignored(answerSet: DbAnswerSet) {
+    override fun ignored(answerSet: DbAnswerSet) = synchronized(this.sequence) {
         /* Within the transaction of the submission (not a read-only one of its own, which would not see the answer set yet). */
         val submission = this.store.transactional { this.describe(answerSet) }
         this.updateLock.write {
@@ -394,7 +411,10 @@ open class BasicJudgementValidator(
      *
      * @param judge The ID of the user who is going to judge the element; null if unknown.
      */
-    override fun next(judge: String?): Pair<String, ApiAnswerSet>? = this.updateLock.write {
+    override fun next(judge: String?): Pair<String, ApiAnswerSet>? = synchronized(this.sequence) { this.nextInternal(judge) }
+
+    /** See [next]. The caller holds the lock of the evaluation: an entry whose verdict is known by now receives it here. */
+    private fun nextInternal(judge: String?): Pair<String, ApiAnswerSet>? = this.updateLock.write {
         checkTimeOuts()
         var remaining = this.queue.size
         while (remaining-- > 0) {
@@ -549,9 +569,7 @@ open class BasicJudgementValidator(
      * @param judge The ID of the user who has judged; null if unknown.
      */
     override fun judge(token: String, verdict: ApiVerdictStatus, judge: String?) {
-        this.updateLock.write {
-            this.judgeInternal(token, verdict, judge)
-        }
+        this.judgeInternal(token, verdict, judge)
     }
 
     /**
@@ -578,7 +596,7 @@ open class BasicJudgementValidator(
      * @param verdict The verdict of the judge.
      * @param judge The ID of the user who has judged; null if unknown.
      */
-    protected fun judgeInternal(token: String, verdict: ApiVerdictStatus, judge: String? = null): AnswerSetId = this.updateLock.write {
+    protected fun judgeInternal(token: String, verdict: ApiVerdictStatus, judge: String? = null): AnswerSetId = synchronized(this.sequence) { this.updateLock.write {
         val next = this.waiting.remove(token)
         if (next == null) {
             val previous = this.judged[token]
@@ -673,7 +691,7 @@ open class BasicJudgementValidator(
         this.note(JudgementRecordType.REMOVED, others - ignored.toSet())
         this.dequeue(ignored)
         next.first
-    }
+    } }
 
     /** The overlap in percent from which a verdict is taken over automatically; 100 if only equal segments take it over. */
     private fun threshold(): Int = this.overlapThreshold().coerceIn(1, 100)
@@ -810,7 +828,10 @@ open class BasicJudgementValidator(
      *
      * @return The number of submissions that have received a verdict.
      */
-    override fun rateOverlapping(): Int = this.updateLock.write {
+    override fun rateOverlapping(): Int = synchronized(this.sequence) { this.rateOverlappingInternal() }
+
+    /** See [rateOverlapping]. The caller holds the lock of the evaluation. */
+    private fun rateOverlappingInternal(): Int = this.updateLock.write {
         if (this.queuedItemRanges.isEmpty() || this.sources.isEmpty()) return@write 0
         class Adopted(val range: ItemRange, val verdict: DbVerdictStatus, val apiVerdict: ApiVerdictStatus, val judgement: Judgement?, val result: Rated)
         val adopted = mutableListOf<Adopted>()
