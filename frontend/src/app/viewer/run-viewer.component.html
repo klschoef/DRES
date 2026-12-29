@@ -9,6 +9,8 @@
 </div>
 <!-- Plays the sounds for submissions and for the end of a task, whatever widgets are displayed. -->
 <app-viewer-sounds [state]="state"></app-viewer-sounds>
+<!-- When a task has ended: the best of the task and how they competed, at the bottom of the window, whatever widgets are displayed. -->
+<app-task-winners #winners [info]="info" [state]="state"></app-task-winners>
 
 <!-- Shown in full-screen mode instead of the header; hardly visible until the mouse pointer is on it. -->
 <div class="viewer-fullscreen-buttons" *ngIf="fullScreen">
@@ -27,6 +29,14 @@
           [attr.aria-label]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Switch to the scores.' : 'Switch to the video map, with the videos arranged by colour.'"
           [matTooltip]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Click to show the scores.' : 'Show the map of all videos, arranged by colour, with the submissions on it'">
     <mat-icon>{{ mapMode && mapView === 'COLOR' ? 'leaderboard' : 'palette' }}</mat-icon>
+  </button>
+  <button mat-icon-button
+          *ngIf="winners.available"
+          class="winner-replay-button"
+          (click)="winners.replay()"
+          aria-label="Replay the winner animation of the task"
+          matTooltip="Replay how the best of this task competed">
+    <mat-icon>emoji_events</mat-icon>
   </button>
   <button mat-icon-button
           (click)="toggleTeamScores()"
@@ -68,6 +78,16 @@
                 [attr.aria-label]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Switch to the scores.' : 'Switch to the video map, with the videos arranged by colour.'"
                 [matTooltip]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Click to show the scores.' : 'Show the map of all videos, arranged by colour, with the submissions on it, instead of the scores'">
           <mat-icon>palette</mat-icon>
+        </button>
+
+        <button mat-icon-button
+                *ngIf="winners.available"
+                class="winner-replay-button"
+                [color]="winners.showing ? 'accent' : undefined"
+                (click)="winners.replay()"
+                aria-label="Replay the winner animation of the task"
+                matTooltip="Replay how the best of this task competed: the bars of the best users or teams and how their scores changed in the course of the task">
+          <mat-icon>emoji_events</mat-icon>
         </button>
 
         <button mat-icon-button

@@ -58,8 +58,13 @@
   overflow: hidden;
 }
 
-.judgement-card {
+.judgement-card,
+.settings-card {
   margin-top: 1rem;
+}
+
+.settings-card mat-card-content {
+  padding-top: 0.25rem;
 }
 
 .judgement-overlap-label {

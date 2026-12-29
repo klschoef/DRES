@@ -7,6 +7,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
 import { RunInfoOverviewTuple } from './admin-run-list.component';
 import { MatSelectChange } from '@angular/material/select';
+import { MatCheckboxChange } from '@angular/material/checkbox';
 import {
     ApiEvaluationInfo,
     ApiEvaluationState, ApiRunProperties, ApiSubmissionInfo, ApiTaskTemplateInfo, ApiTeam,
@@ -45,6 +46,9 @@ export class RunAdminViewComponent {
 
   /** The overlap that has been chosen on this page; null as long as the setting of the evaluation is shown as loaded. */
   private chosenJudgementOverlap: number | null = null;
+
+  /** Whether the winner animation has been switched on or off on this page; null as long as the setting of the evaluation is shown as loaded. */
+  private chosenWinnerAnimation: boolean | null = null;
   runOverview: Observable<RunInfoOverviewTuple>;
   viewers: Observable<ApiViewerInfo[]>;
   refreshSubject: Subject<void> = new Subject();
@@ -274,6 +278,52 @@ export class RunAdminViewComponent {
         },
         error: (r) => {
           change.source.writeValue(previous); /* The selection box shows what is in effect. */
+          this.snackBar.open(`Error: ${r?.error?.description ?? 'The setting could not be changed.'}`, null, { duration: 5000 });
+        },
+      });
+  }
+
+  /**
+   * True, if the viewers show the winner animation at the end of a task of this evaluation: the best users or teams
+   * of the task and how their scores developed. This is the case unless it has been switched off.
+   */
+  public winnerAnimationOf(run: CombinedRun): boolean {
+    return this.chosenWinnerAnimation ?? run?.info?.properties?.winnerAnimation !== false;
+  }
+
+  /**
+   * Switches the winner animation at the end of a task on or off for this evaluation.
+   *
+   * @param change The check box that has been ticked or cleared.
+   * @param previous What has been in effect so far.
+   */
+  public setWinnerAnimation(change: MatCheckboxChange, previous: boolean) {
+    const on = change.checked;
+    this.runId
+      .pipe(
+        take(1),
+        /* The current properties are loaded first: the request replaces all of them, and others may have changed in the meantime. */
+        switchMap((runId) =>
+          this.runService.getApiV2EvaluationByEvaluationIdInfo(runId).pipe(
+            switchMap((info) =>
+              this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(runId, { ...info.properties, winnerAnimation: on } as ApiRunProperties)
+            )
+          )
+        )
+      )
+      .subscribe({
+        next: () => {
+          this.chosenWinnerAnimation = on;
+          this.snackBar.open(
+            on
+              ? 'The viewers show the winner animation at the end of a task.'
+              : 'The viewers do not show the winner animation anymore, from the next task that ends.',
+            null,
+            { duration: 5000 }
+          );
+        },
+        error: (r) => {
+          change.source.checked = previous; /* The check box shows what is in effect. */
           this.snackBar.open(`Error: ${r?.error?.description ?? 'The setting could not be changed.'}`, null, { duration: 5000 });
         },
       });

@@ -10,6 +10,8 @@ export interface EvaluationStartDialogResult {
   participantsCanView: boolean;
   /** Whether participants get the tasks (hints) in their own viewer while a task runs; switched off for a competition. */
   participantsCanSeeHints: boolean;
+  /** Whether the viewers show the winner animation when a task has ended (synchronous evaluations). */
+  winnerAnimation: boolean;
   allowRepeatedTasks: boolean;
   shuffleTasks: boolean;
   limit: number;
@@ -28,6 +30,7 @@ export class EvaluationStartDialogComponent {
     type: new FormControl('', {nonNullable: true}),
     participantsCanView: new FormControl(true),
     participantsCanSeeHints: new FormControl(true),
+    winnerAnimation: new FormControl(true),
     shuffleTasks: new FormControl(false),
     allowRepeatedTasks: new FormControl(false),
     limit: new FormControl(0, {nonNullable: true})
@@ -57,6 +60,7 @@ export class EvaluationStartDialogComponent {
         type: this.form.get('type').value,
         participantsCanView: this.form.get('participantsCanView').value,
         participantsCanSeeHints: this.form.get('participantsCanSeeHints').value !== false,
+        winnerAnimation: this.form.get('winnerAnimation').value !== false,
         allowRepeatedTasks: this.form.get('allowRepeatedTasks').value,
         shuffleTasks: this.form.get('shuffleTasks').value,
         limit: this.form.get('limit').value,

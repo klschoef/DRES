@@ -22,6 +22,7 @@ import { SharedModule } from '../shared/shared.module';
 import { ClipboardModule } from '@angular/cdk/clipboard';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { RunScoreHistoryComponent } from './score-history/run-score-history.component';
 import { NgApexchartsModule } from 'ng-apexcharts';
 import { MatPaginatorModule } from '@angular/material/paginator';
@@ -58,6 +59,7 @@ import { VerdictCountsComponent } from './verdict-counts.component';
     ClipboardModule,
     MatButtonToggleModule,
     MatSlideToggleModule,
+    MatCheckboxModule,
     NgApexchartsModule,
     MatExpansionModule,
     MatToolbarModule,

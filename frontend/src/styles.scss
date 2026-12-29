@@ -2,6 +2,7 @@
 /* The views of the "Ranked View" of the viewer build their elements themselves, so their styles are global. */
 @use './app/viewer/ranked/ranked-views';
 @use './app/viewer/map/video-map';
+@use './app/viewer/winners/task-winners';
 /* You can add global styles to this file, and also import other style files */
 @include mat.core();
 

@@ -58,6 +58,23 @@
           </div>
         </mat-card-content>
       </mat-card>
+      <ng-container *ngIf="run | async as current">
+        <mat-card appearance="outlined" class="settings-card" *ngIf="current.info.type === 'SYNCHRONOUS'">
+          <mat-card-header>
+            <mat-card-title>Settings</mat-card-title>
+          </mat-card-header>
+          <mat-card-content>
+            <mat-checkbox
+              class="winner-animation-toggle"
+              [checked]="winnerAnimationOf(current)"
+              (change)="setWinnerAnimation($event, winnerAnimationOf(current))"
+              matTooltip="When a task has ended, the viewers show the best users or teams of the task and how their scores changed in the course of the task, for a few seconds, in addition to the correct result. It can be replayed in the viewer. Switched off, the viewers show the correct result only; this takes effect with the next task that ends."
+            >
+              Winner animation at the end of a task
+            </mat-checkbox>
+          </mat-card-content>
+        </mat-card>
+      </ng-container>
     </div>
 
     <div class="main">

@@ -216,6 +216,23 @@ Query hints are displayed as configured to all viewers, once they are all loaded
 Viewers and participants are shown the message "_Waiting for host to start task_". In case this seems to take too long,
 the operator can switch to the admin view and force all participants to be ready, by clicking the red ones.
 
+#### Winner animation
+
+When a task of a synchronous evaluation has ended, the viewers show, in addition to the correct result, a panel at
+the bottom of the window with the best five users of the task (or the best five teams, while the viewer displays team
+scores) and how they competed: every one of them comes in with their first submission, the bars grow and shrink as the
+scores did in the course of the task, and whoever overtakes moves up. The panel ends with the ranking of the task, the
+winner marked, and leaves after a few seconds; all of it takes about ten seconds. The cup button at the top of the
+viewer plays it again for as long as the task is the current one.
+
+The scores along the way are calculated by the scorer of the task, from the submissions that had arrived by each
+moment and with the verdicts they have now. The animation starts by itself once every submission of the task has a
+verdict, so that nobody is shown as the winner while judges are still at work; played with the button before that, it
+says that the result is not final. It is on unless it is switched off for the evaluation: when the evaluation is
+created, or later under _Settings_ in the admin view of the evaluation, which takes effect with the next task that ends.
+On a computer that is set to reduce motion (a setting of the operating system that the browser passes on), the panel
+shows the ranking of the task without the race.
+
 ## Examples and API Usage
 
 We provide a [bunch of examples](https://github.com/dres-dev/Client-Examples) on how to use the DRES OpenApi specifications for various languages.
