@@ -56,7 +56,8 @@ class CurrentTaskScoreHandler : AbstractScoreHandler(),
 
         val rac = ctx.runActionContext()
         val template = manager.currentTaskTemplate(rac)
-        val scorer = manager.currentTask(rac)?.scorer
+        /* A task that is still being prepared has no start time and no submissions: there is nothing to score yet (and a scorer that goes by the time would fail). */
+        val scorer = manager.currentTask(rac)?.takeIf { it.hasStarted }?.scorer
         val scores = (if (this.teamScope(ctx)) scorer?.teamScoreMap() else scorer?.scoreMap()) ?: emptyMap()
 
         return ApiScoreOverview(
