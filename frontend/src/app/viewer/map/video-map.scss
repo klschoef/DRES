@@ -363,3 +363,68 @@
   width: 100%;
   min-height: 260px;
 }
+
+/* ── The divider between the task and the map ────────────────────────────────────────────────────────────────── */
+
+/* The divider takes the place of the gap between the task and the map. */
+.grid.vm-mode > .body {
+  margin-bottom: 0;
+}
+
+.grid.vm-mode > .footer {
+  margin-top: 0;
+}
+
+.vm-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 16px;
+  cursor: row-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+
+.vm-divider-grip {
+  width: 72px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.28);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+.vm-divider:hover .vm-divider-grip,
+.vm-divider.vm-dragging .vm-divider-grip {
+  width: 120px;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.vm-divider:focus-visible .vm-divider-grip {
+  width: 120px;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+/* Nothing is selected by accident while the divider is dragged. */
+.vm-mode:has(.vm-divider.vm-dragging) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The height the divider has given the task: for its text, its video or its image, and while it only has its title. */
+.vm-mode.vm-sized app-task-viewer .rk-fit-area {
+  height: var(--vm-task-height);
+}
+
+.vm-mode.vm-sized app-task-viewer video,
+.vm-mode.vm-sized app-task-viewer img.image {
+  height: var(--vm-task-height);
+}
+
+.vm-mode.vm-sized app-task-viewer .task-preview {
+  box-sizing: border-box;
+  min-height: var(--vm-task-pane);
+}

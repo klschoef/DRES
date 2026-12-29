@@ -6,6 +6,7 @@ import { ApiEvaluationInfo, ApiEvaluationMap, ApiEvaluationState, EvaluationAdmi
 import { AppConfig } from '../../app.config';
 import { VideoMapArrangement } from './video-map-geometry';
 import { videoMapSources } from './video-map-sources';
+import { VideoMapSplit } from './video-map-split';
 import { VideoMapSubmission, VideoMapView } from './video-map-view';
 
 /**
@@ -21,11 +22,23 @@ import { VideoMapSubmission, VideoMapView } from './video-map-view';
  * The map exists in up to two arrangements: in the order of the names of the videos, and arranged by the colours of
  * their thumbnails. Which one is shown is an input; a submitted video has a place in each of them.
  *
- * The component fills the window from its position downwards.
+ * The component fills the window from its position downwards. At its upper edge it has a divider: dragged up or
+ * down, it gives the task above the map less or more of the height of the window (see VideoMapSplit).
  */
 @Component({
   selector: 'app-video-map',
   template: `
+    <div
+      #divider
+      class="vm-divider"
+      role="separator"
+      aria-orientation="horizontal"
+      tabindex="0"
+      aria-label="Height of the task above the map"
+      title="Drag to change the heights of the task and the map. Double-click for the automatic height."
+    >
+      <span class="vm-divider-grip"></span>
+    </div>
     <mat-card appearance="outlined" class="vm-card">
       <div #host class="vm-host" [style.height.px]="height"></div>
     </mat-card>
@@ -40,6 +53,10 @@ export class VideoMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() arrangement: VideoMapArrangement = 'NAME';
 
   @ViewChild('host') host: ElementRef<HTMLElement>;
+  @ViewChild('divider') divider: ElementRef<HTMLElement>;
+
+  /** The divider between the task and the map; null, if the map is not shown below a task. */
+  private split: VideoMapSplit | null = null;
 
   /** The height of the map in pixels. */
   height = 320;
@@ -65,8 +82,25 @@ export class VideoMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.zone.runOutsideAngular(() => {
       this.view = new VideoMapView(this.host.nativeElement, videoMapSources(this.config), { tilted: true, interactive: false });
       window.addEventListener('resize', this.onResize);
+      /* The divider gives the task above the map more or less of the height; the map takes what is left. */
+      const viewer = this.divider.nativeElement.closest<HTMLElement>('.vm-mode');
+      if (viewer != null) {
+        let storage: Storage | null = null;
+        try {
+          storage = window.localStorage;
+        } catch (e) {
+          /* No storage in this browser: the height is not remembered. */
+        }
+        this.split = new VideoMapSplit(viewer, this.divider.nativeElement, { onChange: () => this.fit(), storage });
+      } else {
+        this.divider.nativeElement.style.display = 'none';
+      }
     });
-    setTimeout(() => this.fit());
+    setTimeout(() => {
+      /* Now the task is laid out as well: the remembered height can be checked against the room there is. */
+      this.split?.restore();
+      this.fit();
+    });
 
     const teams = this.info.pipe(startWith(null as ApiEvaluationInfo));
     this.subscription = this.state
@@ -97,6 +131,8 @@ export class VideoMapComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   ngOnDestroy(): void {
     window.removeEventListener('resize', this.onResize);
+    this.split?.destroy();
+    this.split = null;
     this.subscription?.unsubscribe();
     this.subscription = null;
     this.view?.destroy();

@@ -170,6 +170,10 @@ like a floor. Every submitted video is marked in the colour of its verdict, and 
 view flies to its place, names the user, and returns. When more submissions arrive than the view could fly to, it stays
 at the overview and points them out from there.
 
+The bar between the task and the map can be dragged up or down, to give the task less or more of the height of the
+window and the map the rest (also with the arrow keys, once the bar has the focus). The browser remembers the choice; a
+double click on the bar, or Enter, returns to the automatic height.
+
 A click into a large map goes closer to the region that was clicked; the next click returns to the overview. While the
 view is closer in this way, it stays where it is, and new submissions are pointed out from there. A click only goes closer
 if that shows the thumbnails at least twice as large as the overview does: on a screen in full HD, that is the case for
@@ -215,6 +219,15 @@ As evaluation _operator_, one has to first start the run, then switch to a fitti
 Query hints are displayed as configured to all viewers, once they are all loaded (depending on the setup, this might take a brief moment).
 Viewers and participants are shown the message "_Waiting for host to start task_". In case this seems to take too long,
 the operator can switch to the admin view and force all participants to be ready, by clicking the red ones.
+
+The text of a task can be made larger or smaller with the buttons _A−_ and _A+_ in the top left corner of the task. The
+browser remembers the size, for every text of a task it displays. In the layouts _Ranked View_ and _Ranked View, fixed
+team bar_, a text that becomes too large for its box scrolls slowly.
+
+In these two layouts, every tile of the team bar has four numbers for the current task: the correct submissions
+(green), the wrong ones (red), those that have not been judged yet (yellow), and those that do not count (grey): ignored
+by a rule (the limit of submissions per user, or a correct submission of the user for the same video) or left undecided
+by a judge.
 
 #### Winner animation
 
