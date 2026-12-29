@@ -103,7 +103,8 @@ The backend looks for a file named `config.json` at the location from where it i
   "keystorePassword": "password",     //password for the Key Store file
   "externalPath":     "./external",   //path for external media items
   "dataPath":         "./data",       //path where the local database is to be stored
-  "cachePath":        "./cache"       //path where pre-rendered media items are to be stored
+  "cachePath":        "./cache",      //path where pre-rendered media items are to be stored
+  "mapsLocation":     "./maps"        //path where the video maps of the media collections are stored (thumbnails and image tiles)
 }
 
 ```
@@ -142,6 +143,24 @@ DRES> collection scan -c first -vt mp4
 ```
 
 Obviously, for an image collection one would replace `-vt mp4` with `-it png` or `-it jpg`. For mixed collections, use both.
+
+#### Video map
+
+In the web frontend, the list of media collections and the page of a collection have a button _Video map_. A video map is a
+grid with one thumbnail per video of the collection (a random frame), in the order of the names: the first video at the
+bottom left, the last one at the top right. Generating it reads one frame from every video with FFmpeg, which takes a
+while for a large collection (about 20 minutes for 27,000 videos on a single core; half of the server's processors are
+used, eight at most). It runs in the background, can be cancelled and continued, and an update after new videos have been
+added only reads the new ones. The map is stored in the folder `mapsLocation` (by default `maps` next to `data` and
+`cache`) as thumbnails plus an image pyramid of tiles, about 25 MB per 1,000 videos; keep that folder when you update DRES.
+
+Administrators can show the map in the viewer instead of the scores: in the layouts _Ranked View_ and _Ranked View, fixed
+team bar_ of a synchronous evaluation, the button with the map symbol at the top right puts the task at the top and the
+map of the collection of the current task below it, tilted back like a floor. Every submitted video is marked in the
+colour of its verdict, and every new submission is pointed out: the view flies to its place, names user and video, and
+returns. When more submissions arrive than the view could fly to, it stays at the overview and points them out from
+there. While a task is running whose type hides the results (`HIDDEN_RESULTS`, e.g. textual known-item search), the map
+shows no submissions; they appear when the task has ended.
 
 ### Create Evaluations
 

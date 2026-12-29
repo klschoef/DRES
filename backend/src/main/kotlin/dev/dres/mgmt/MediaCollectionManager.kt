@@ -5,6 +5,7 @@ import dev.dres.api.rest.types.collection.ApiMediaItem
 import dev.dres.api.rest.types.collection.ApiMediaSegment
 import dev.dres.api.rest.types.collection.ApiPopulatedMediaCollection
 import dev.dres.data.model.media.*
+import dev.dres.mgmt.map.MediaMapManager
 import dev.dres.utilities.extensions.cleanPathString
 import jetbrains.exodus.database.TransientEntityStore
 import kotlinx.dnq.query.*
@@ -66,12 +67,18 @@ object MediaCollectionManager {
         }
     }
 
-    fun deleteCollection(collectionId: CollectionId): ApiMediaCollection? = this.store.transactional {
-        val collection =
-            DbMediaCollection.query(DbMediaCollection::id eq collectionId).firstOrNull() ?: return@transactional null
-        val api = collection.toApi()
-        collection.delete()
-        api
+    fun deleteCollection(collectionId: CollectionId): ApiMediaCollection? {
+        val deleted = this.store.transactional {
+            val collection =
+                DbMediaCollection.query(DbMediaCollection::id eq collectionId).firstOrNull() ?: return@transactional null
+            val api = collection.toApi()
+            collection.delete()
+            api
+        }
+        if (deleted != null) {
+            MediaMapManager.collectionDeleted(collectionId) /* The map of the collection goes with it. */
+        }
+        return deleted
     }
 
     fun addMediaItem(mediaItem: ApiMediaItem) {

@@ -32,6 +32,8 @@ data class Config(
     val eventsLocation: Path = DRES.APPLICATION_ROOT.parent.resolve("events"),
     /** Location for Audit event log. Defaults to `$APPLICATION_ROOT/../audit`*/
     val auditLocation: Path = DRES.APPLICATION_ROOT.parent.resolve("audit"),
+    /** Folder for the maps of media collections (thumbnails and image tiles). Defaults to `$APPLICATION_ROOT/../maps` */
+    val mapsLocation: Path = DRES.APPLICATION_ROOT.parent.resolve("maps"),
     /** Whether API endpoints for external media should be available */
     val externalMediaEndpointsEnabled: Boolean = false,
     /** Whether to enable http3 protocol, requires enableSsl to be true, to have an effect. THIS IS CURRENTLY NOT YET SUPPORTED */

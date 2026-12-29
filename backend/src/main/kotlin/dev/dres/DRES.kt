@@ -22,6 +22,7 @@ import dev.dres.mgmt.EvaluationManager
 import dev.dres.mgmt.TemplateManager
 import dev.dres.mgmt.admin.UserManager
 import dev.dres.mgmt.cache.CacheManager
+import dev.dres.mgmt.map.MediaMapManager
 import dev.dres.run.RunExecutor
 import dev.dres.run.audit.AuditLogger
 import dev.dres.run.eventstream.EventStreamProcessor
@@ -115,6 +116,7 @@ object DRES {
         UserManager.init(store)
         MediaCollectionManager.init(store)
         MediaCollectionMaintenance.init(store) { CONFIG.cache.ffmpegPath() }
+        MediaMapManager.init(store, CONFIG.mapsLocation, { CONFIG.cache.ffmpegPath() })
         TemplateManager.init(store)
         EvaluationManager.init(store)
 

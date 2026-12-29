@@ -126,6 +126,13 @@ object RestApi {
             CheckCollectionHandler(),
             DeleteCollectionItemsHandler(),
             CollectionExportHandler(),
+            CollectionMapStatusHandler(),
+            GenerateCollectionMapHandler(),
+            CancelCollectionMapHandler(),
+            DeleteCollectionMapHandler(),
+            CollectionMapIndexHandler(),
+            CollectionMapOverviewHandler(),
+            CollectionMapTileHandler(),
             if (DRES.CONFIG.externalMediaEndpointsEnabled) {
                 UploadExternalItemHandler()
             } else {
@@ -190,6 +197,7 @@ object RestApi {
             JudgementHistoryHandler(store),
             JudgementHistoryEventsHandler(),
             JudgementRatingHandler(),
+            EvaluationMapHandler(store),
             DeleteEvaluationHandler(),
             NextTaskHandler(),
             PreviousTaskHandler(),

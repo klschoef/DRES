@@ -527,6 +527,417 @@
         "security" : [ ]
       }
     },
+    "/api/v2/collection/{collectionId}/map/status" : {
+      "get" : {
+        "tags" : [ "Collection" ],
+        "summary" : "Returns the map of a media collection (a grid with one thumbnail per video or image), if one has been generated, and the progress of its generation.",
+        "operationId" : "getApiV2CollectionByCollectionIdMapStatus",
+        "parameters" : [ {
+          "name" : "collectionId",
+          "in" : "path",
+          "description" : "Collection ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiMediaMapStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/collection/{collectionId}/map/generate" : {
+      "post" : {
+        "tags" : [ "Collection" ],
+        "summary" : "Starts generating the map of a media collection: one thumbnail per video or image, put together to an image pyramid. Runs in the background; only one map is generated at a time.",
+        "operationId" : "postApiV2CollectionByCollectionIdMapGenerate",
+        "parameters" : [ {
+          "name" : "collectionId",
+          "in" : "path",
+          "description" : "Collection ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApiMediaMapRequest"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiMediaMapStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/collection/{collectionId}/map/cancel" : {
+      "post" : {
+        "tags" : [ "Collection" ],
+        "summary" : "Stops the generation of the map of a media collection. The thumbnails that have been made are kept, so that a later generation carries on from there.",
+        "operationId" : "postApiV2CollectionByCollectionIdMapCancel",
+        "parameters" : [ {
+          "name" : "collectionId",
+          "in" : "path",
+          "description" : "Collection ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiMediaMapStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/collection/{collectionId}/map" : {
+      "delete" : {
+        "tags" : [ "Collection" ],
+        "summary" : "Deletes the map of a media collection together with its thumbnails.",
+        "operationId" : "deleteApiV2CollectionByCollectionIdMap",
+        "parameters" : [ {
+          "name" : "collectionId",
+          "in" : "path",
+          "description" : "Collection ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuccessStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "Conflict",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/collection/{collectionId}/map/index" : {
+      "get" : {
+        "tags" : [ "Collection" ],
+        "summary" : "Returns the names of the items on the map of a media collection, in the order of their cells (row by row, starting at the bottom left).",
+        "operationId" : "getApiV2CollectionByCollectionIdMapIndex",
+        "parameters" : [ {
+          "name" : "collectionId",
+          "in" : "path",
+          "description" : "Collection ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiMediaMapIndex"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/collection/{collectionId}/map/overview" : {
+      "get" : {
+        "tags" : [ "Collection" ],
+        "summary" : "Returns the map of a media collection as one image (the last level of its image pyramid).",
+        "operationId" : "getApiV2CollectionByCollectionIdMapOverview",
+        "parameters" : [ {
+          "name" : "collectionId",
+          "in" : "path",
+          "description" : "Collection ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "v",
+          "in" : "query",
+          "description" : "The version of the map; an image that is asked for with the version in use may be cached.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "image/jpeg" : { }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "404" : {
+            "description" : "Not Found"
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/collection/{collectionId}/map/tile/{level}/{x}/{y}" : {
+      "get" : {
+        "tags" : [ "Collection" ],
+        "summary" : "Returns a tile of the map of a media collection.",
+        "operationId" : "getApiV2CollectionByCollectionIdMapTileByLevelByXByY",
+        "parameters" : [ {
+          "name" : "collectionId",
+          "in" : "path",
+          "description" : "Collection ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "level",
+          "in" : "path",
+          "description" : "Level of the image pyramid; 0 is the full resolution.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "x",
+          "in" : "path",
+          "description" : "Column of the tile, from the left.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "y",
+          "in" : "path",
+          "description" : "Row of the tile, from the top.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "v",
+          "in" : "query",
+          "description" : "The version of the map; an image that is asked for with the version in use may be cached.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "image/jpeg" : { }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized"
+          },
+          "404" : {
+            "description" : "Not Found"
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/collection/{collectionId}" : {
       "delete" : {
         "tags" : [ "Collection" ],
@@ -1527,6 +1938,68 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/SuccessStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/evaluation/admin/{evaluationId}/map" : {
+      "get" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Returns the map of the media collection of the current task of a synchronous evaluation and the media items that have been submitted for that task with their positions on the map. While a task is running whose type hides the results, the submissions are only counted. This is a method for administrators.",
+        "operationId" : "getApiV2EvaluationAdminByEvaluationIdMap",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiEvaluationMap"
                 }
               }
             }
@@ -6409,6 +6882,197 @@
         },
         "required" : [ "deleted", "blocked", "blockedCount" ]
       },
+      "ApiMediaMapLevel" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "level" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "height" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tilesX" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tilesY" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "level", "width", "height", "tilesX", "tilesY" ]
+      },
+      "ApiMediaMapInfo" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionId" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          },
+          "created" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "items" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "missing" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "columns" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "rows" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cellWidth" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cellHeight" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "width" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "height" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "tileSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "levels" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiMediaMapLevel"
+            }
+          }
+        },
+        "required" : [ "collectionId", "version", "created", "items", "missing", "columns", "rows", "cellWidth", "cellHeight", "width", "height", "tileSize", "levels" ]
+      },
+      "ApiMediaMapJobState" : {
+        "type" : "string",
+        "enum" : [ "RUNNING", "DONE", "FAILED", "CANCELLED" ]
+      },
+      "ApiMediaMapJobPhase" : {
+        "type" : "string",
+        "enum" : [ "THUMBNAILS", "TILES" ]
+      },
+      "ApiMediaMapJob" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionId" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/ApiMediaMapJobState"
+          },
+          "phase" : {
+            "$ref" : "#/components/schemas/ApiMediaMapJobPhase"
+          },
+          "done" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "failed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "issues" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiCollectionIssue"
+            }
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "started" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "finished" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "collectionId", "state", "phase", "done", "total", "failed", "issues", "started" ]
+      },
+      "ApiMediaMapStatus" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionId" : {
+            "type" : "string"
+          },
+          "items" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "map" : {
+            "$ref" : "#/components/schemas/ApiMediaMapInfo"
+          },
+          "job" : {
+            "$ref" : "#/components/schemas/ApiMediaMapJob"
+          },
+          "busy" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "collectionId", "items" ]
+      },
+      "ApiMediaMapRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "fresh" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "fresh" ]
+      },
+      "ApiMediaMapIndex" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionId" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          },
+          "names" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "collectionId", "version", "names" ]
+      },
       "ApiMediaCollection" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -6732,6 +7396,94 @@
           }
         },
         "required" : [ "id", "name", "type", "status", "properties", "templateId", "teams", "taskTemplates" ]
+      },
+      "ApiEvaluationMapSubmission" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "timestamp" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "teamId" : {
+            "type" : "string"
+          },
+          "teamName" : {
+            "type" : "string"
+          },
+          "memberName" : {
+            "type" : "string"
+          },
+          "itemName" : {
+            "type" : "string"
+          },
+          "index" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "start" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "end" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "status" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          }
+        },
+        "required" : [ "id", "timestamp", "teamId", "teamName", "memberName", "itemName", "status" ]
+      },
+      "ApiEvaluationMap" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "evaluationId" : {
+            "type" : "string"
+          },
+          "collectionId" : {
+            "type" : "string"
+          },
+          "collectionName" : {
+            "type" : "string"
+          },
+          "map" : {
+            "$ref" : "#/components/schemas/ApiMediaMapInfo"
+          },
+          "generating" : {
+            "type" : "boolean"
+          },
+          "taskTemplateId" : {
+            "type" : "string"
+          },
+          "taskName" : {
+            "type" : "string"
+          },
+          "taskId" : {
+            "type" : "string"
+          },
+          "taskStatus" : {
+            "$ref" : "#/components/schemas/ApiTaskStatus"
+          },
+          "hidden" : {
+            "type" : "boolean"
+          },
+          "submissionCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "submissions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiEvaluationMapSubmission"
+            }
+          }
+        },
+        "required" : [ "evaluationId", "collectionId", "generating", "taskTemplateId", "taskName", "taskStatus", "hidden", "submissionCount", "submissions" ]
       },
       "ApiEvaluationOverview" : {
         "type" : "object",
