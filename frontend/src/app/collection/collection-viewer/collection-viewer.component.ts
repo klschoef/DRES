@@ -25,6 +25,10 @@ import {
   CollectionReportDialogComponent,
   CollectionReportDialogData,
 } from '../collection-maintenance/collection-report-dialog.component';
+import {
+  CollectionMapDialogComponent,
+  CollectionMapDialogData,
+} from '../collection-maintenance/collection-map-dialog.component';
 
 @Component({
     selector: 'app-collection-viewer',
@@ -161,6 +165,18 @@ export class CollectionViewerComponent implements AfterViewInit, OnDestroy {
       })
       .afterClosed()
       .subscribe(() => this.refreshSubject.next());
+  }
+
+  /** Opens the dialog for the video map of the collection: generate it, follow the generation, look at the map. */
+  videoMap() {
+    const c = this.currentCollection?.collection;
+    if (!c) return;
+    this.dialog.open(CollectionMapDialogComponent, {
+      data: { collectionId: c.id, collectionName: c.name } as CollectionMapDialogData,
+      width: '94vw',
+      maxWidth: '1700px',
+      height: '92vh',
+    });
   }
 
   check() {

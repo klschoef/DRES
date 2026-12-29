@@ -1,0 +1,90 @@
+<h1 mat-dialog-title>Video map of "{{ data.collectionName }}"</h1>
+<div mat-dialog-content class="maintenance-dialog map-dialog">
+  <p class="hint">
+    The video map shows every video of the collection as one thumbnail (a random frame), in the order of the names: the
+    first video at the bottom left, the last one at the top right. In the viewer, administrators can show it instead of
+    the scores (layouts "Ranked View" and "Ranked View, fixed team bar", button <mat-icon inline>map</mat-icon>); new
+    submissions are then pointed out on the map. Generating the map reads one frame from every video, which takes a
+    while for a large collection. It runs on the server and continues when this dialog is closed; it uses up to half of
+    the processors of the server, so it is better not started while an evaluation is running.
+  </p>
+
+  <div class="status" *ngIf="status">
+    <div class="status-line" *ngIf="status.map as map">
+      <b>Map of {{ map.items | number: '1.0-0' }} videos</b>
+      <span class="muted">{{ map.columns }} × {{ map.rows }} thumbnails, {{ map.width | number: '1.0-0' }} × {{ map.height | number: '1.0-0' }} pixels, generated {{ map.created | date: 'yyyy-MM-dd HH:mm' }}</span>
+      <span *ngIf="map.missing > 0" class="warn">{{ map.missing | number: '1.0-0' }} without thumbnail</span>
+    </div>
+    <div class="status-line" *ngIf="!status.map && !running">
+      <b>No map has been generated yet.</b>
+      <span class="muted">The collection has {{ status.items | number: '1.0-0' }} videos and images.</span>
+    </div>
+    <p *ngIf="outdated && !running" class="warn outdated">
+      The collection now has {{ status.items | number: '1.0-0' }} videos and images. Update the map to bring it up to date.
+    </p>
+
+    <ng-container *ngIf="status.job as job">
+      <ng-container *ngIf="running">
+        <div class="status-line">
+          <b>{{ phase }}</b>
+          <span class="muted">{{ remaining }}</span>
+        </div>
+        <mat-progress-bar [mode]="job.total ? 'determinate' : 'indeterminate'" [value]="progress"></mat-progress-bar>
+        <div class="counts">
+          <span>{{ job.done | number: '1.0-0' }} / {{ job.total | number: '1.0-0' }} {{ job.phase === 'TILES' ? 'images' : 'videos' }}</span>
+          <span *ngIf="job.failed > 0" class="warn">{{ job.failed | number: '1.0-0' }} without thumbnail</span>
+        </div>
+      </ng-container>
+      <p *ngIf="!running && job.state === 'DONE'" class="muted last-run">
+        Last generation: finished {{ job.finished | date: 'yyyy-MM-dd HH:mm:ss' }}, took {{ duration }}.
+      </p>
+      <p *ngIf="!running && job.state !== 'DONE' && job.message" class="last-run" [class.warn]="job.state === 'FAILED'">{{ job.message }}</p>
+      <details *ngIf="job.issues?.length" class="map-issues">
+        <summary>No thumbnail could be made for {{ job.failed | number: '1.0-0' }} {{ job.failed === 1 ? 'video' : 'videos' }}; their places on the map are empty frames</summary>
+        <app-collection-issue-list [issues]="job.issues" [total]="job.failed"></app-collection-issue-list>
+      </details>
+    </ng-container>
+
+    <p *ngIf="status.busy && !running" class="muted">
+      The map of the collection "{{ status.busy }}" is being generated at the moment; only one map is generated at a time.
+    </p>
+  </div>
+  <p *ngIf="!status && !error" class="muted">Loading…</p>
+  <p *ngIf="error" class="warn">{{ error }}</p>
+
+  <div class="map-host" #map [style.display]="status?.map ? '' : 'none'"></div>
+  <p class="hint map-help" *ngIf="status?.map">
+    Mouse wheel: closer and further away · drag: move · double click: close-up and back. The name of the video under the pointer is shown.
+  </p>
+</div>
+<div mat-dialog-actions class="map-actions">
+  <button mat-button color="warn" class="delete-map" *ngIf="status?.map && !running" [disabled]="working" (click)="delete()">
+    <mat-icon>delete</mat-icon> Delete map
+  </button>
+  <span class="map-actions-spacer"></span>
+  <button mat-button class="close-map" (click)="close()">{{ running ? 'Close (generation continues)' : 'Close' }}</button>
+  <button mat-stroked-button color="warn" class="cancel-map" *ngIf="running" [disabled]="working" (click)="cancel()">
+    <mat-icon>cancel</mat-icon> Cancel generation
+  </button>
+  <button
+    mat-stroked-button
+    class="regenerate-map"
+    *ngIf="status?.map && !running"
+    [disabled]="working || !!status?.busy"
+    matTooltip="Makes all thumbnails anew, with other random frames of the videos"
+    (click)="generate(true)"
+  >
+    <mat-icon>shuffle</mat-icon> Generate from scratch
+  </button>
+  <button
+    mat-flat-button
+    color="primary"
+    class="generate-map"
+    *ngIf="!running"
+    [disabled]="working || !status || !!status?.busy"
+    [matTooltip]="status?.map ? 'Keeps the thumbnails that exist and adds those of new videos' : ''"
+    (click)="generate(false)"
+  >
+    <mat-icon>map</mat-icon> {{ status?.map ? 'Update map' : 'Generate map' }}
+  </button>
+</div>

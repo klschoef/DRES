@@ -1,0 +1,171 @@
+import { AfterViewInit, Component, ElementRef, Input, NgZone, OnDestroy, ViewChild } from '@angular/core';
+import { MatCardModule } from '@angular/material/card';
+import { Observable, of, Subscription } from 'rxjs';
+import { catchError, exhaustMap, filter, map, startWith, withLatestFrom } from 'rxjs/operators';
+import { ApiEvaluationInfo, ApiEvaluationMap, ApiEvaluationState, EvaluationAdministratorService } from '../../../../openapi';
+import { AppConfig } from '../../app.config';
+import { videoMapSources } from './video-map-sources';
+import { VideoMapView } from './video-map-view';
+
+/**
+ * The map of the media collection of the current task, tilted back like a floor, with the submissions of the task on
+ * it: every submitted video is marked in the colour of its verdict, and every new submission is pointed out by
+ * flying to its place on the map (see VideoMapView). For administrators.
+ *
+ * The component fills the window from its position downwards.
+ */
+@Component({
+  selector: 'app-video-map',
+  template: `
+    <mat-card appearance="outlined" class="vm-card">
+      <div #host class="vm-host" [style.height.px]="height"></div>
+    </mat-card>
+  `,
+  imports: [MatCardModule],
+})
+export class VideoMapComponent implements AfterViewInit, OnDestroy {
+  @Input() info: Observable<ApiEvaluationInfo>;
+  @Input() state: Observable<ApiEvaluationState>;
+
+  @ViewChild('host') host: ElementRef<HTMLElement>;
+
+  /** The height of the map in pixels. */
+  height = 320;
+
+  private view: VideoMapView | null = null;
+  private subscription: Subscription | null = null;
+
+  /** The map and the task the submissions on the map belong to. */
+  private shown: string | null = null;
+
+  /** True while the results of the running task are hidden, so that the map shows no submissions. */
+  private hidden = false;
+
+  private readonly onResize = () => this.fit();
+
+  constructor(private admin: EvaluationAdministratorService, private config: AppConfig, private zone: NgZone) {}
+
+  ngAfterViewInit(): void {
+    /* The map draws itself many times per second while it moves; none of that concerns Angular. */
+    this.zone.runOutsideAngular(() => {
+      this.view = new VideoMapView(this.host.nativeElement, videoMapSources(this.config), { tilted: true, interactive: false });
+      window.addEventListener('resize', this.onResize);
+    });
+    setTimeout(() => this.fit());
+
+    const teams = this.info.pipe(startWith(null as ApiEvaluationInfo));
+    this.subscription = this.state
+      .pipe(
+        filter((state) => !!state && !!state.evaluationId),
+        /* One request at a time: a state that arrives while the last request is still running is skipped. */
+        exhaustMap((state) =>
+          this.admin.getApiV2EvaluationAdminByEvaluationIdMap(state.evaluationId).pipe(
+            map((result) => ({ state, result, error: null as any })),
+            catchError((error) => of({ state, result: null as ApiEvaluationMap, error }))
+          )
+        ),
+        withLatestFrom(teams)
+      )
+      .subscribe(([{ state, result, error }, info]) => {
+        this.fit();
+        this.zone.runOutsideAngular(() => this.show(state, result, error, info));
+      });
+  }
+
+  ngOnDestroy(): void {
+    window.removeEventListener('resize', this.onResize);
+    this.subscription?.unsubscribe();
+    this.subscription = null;
+    this.view?.destroy();
+    this.view = null;
+  }
+
+  /** Brings the map up to date with what the server says. */
+  private show(state: ApiEvaluationState, result: ApiEvaluationMap | null, error: any, info: ApiEvaluationInfo | null): void {
+    const view = this.view;
+    if (view == null) {
+      return;
+    }
+    if (result == null) {
+      view.setMap(null);
+      view.setCaption('');
+      view.setBanner(null);
+      view.setMessage(error?.error?.description ?? 'The map could not be loaded.');
+      this.shown = null;
+      return;
+    }
+    const collection = result.collectionName ?? result.collectionId;
+    if (result.map == null) {
+      view.setMap(null);
+      view.setCaption('');
+      view.setMessage(
+        result.generating
+          ? `The map of the media collection "${collection}" is being generated.`
+          : `There is no map of the media collection "${collection}" yet. An administrator can generate it in the management of the media collection (button "Video map").`
+      );
+      this.shown = null;
+      return;
+    }
+    view.setMessage(null);
+    view.setMap(result.map);
+    view.setCaption(`${collection} · ${result.map.items.toLocaleString('en-US')} videos`);
+
+    /* The submissions on the map are those of one task; with another task (or another map), the map starts anew. */
+    const key = `${result.map.collectionId}|${result.map.version}|${result.taskTemplateId}|${result.taskId ?? ''}`;
+    const first = key !== this.shown;
+    if (first) {
+      view.clearSubmissions();
+      this.shown = key;
+      this.hidden = false;
+    }
+    if (result.hidden) {
+      /* The type of the task hides its results while it is running: the room must not see where the submissions are. */
+      const count = result.submissionCount ?? 0;
+      view.setSubmissions([], false);
+      view.setBanner(
+        `The results of this task are hidden while it is running (${count} ${count === 1 ? 'submission' : 'submissions'} so far). ` +
+          'They appear on the map when the task has ended.'
+      );
+      this.hidden = true;
+      return;
+    }
+    view.setBanner(null);
+    const revealed = this.hidden;
+    this.hidden = false;
+    /*
+     * New submissions are pointed out. What is there when the map is opened is only marked - unless the task has
+     * just begun, in which case these are the first submissions and nobody has seen them yet. The submissions that
+     * appear at the end of a task with hidden results are marked all at once, without pointing each of them out.
+     */
+    const justBegun = state.taskStatus === 'RUNNING' && state.taskId === result.taskId && (state.timeElapsed ?? Infinity) <= 5;
+    const colors = new Map<string, string>();
+    (info?.teams ?? []).forEach((team) => colors.set(team.id, team.color));
+    view.setSubmissions(
+      (result.submissions ?? []).map((submission) => ({
+        id: submission.id,
+        index: submission.index ?? null,
+        status: submission.status,
+        who: submission.memberName,
+        item: submission.itemName,
+        color: colors.get(submission.teamId) ?? null,
+      })),
+      (!first || justBegun) && !revealed
+    );
+  }
+
+  /** Makes the map as high as the window allows from its position downwards. */
+  private fit(): void {
+    const element = this.host?.nativeElement;
+    if (element == null) {
+      return;
+    }
+    const top = element.getBoundingClientRect().top + window.scrollY;
+    const height = Math.max(260, Math.floor(window.innerHeight - top - 14));
+    if (height !== this.height) {
+      /* Set directly as well: the binding only follows with the next change detection. */
+      this.height = height;
+      element.style.height = `${height}px`;
+      this.view?.resized();
+    }
+  }
+}

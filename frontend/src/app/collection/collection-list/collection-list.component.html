@@ -34,6 +34,9 @@
         <button mat-icon-button aria-label="Edit collection." matTooltip="Edit collection." (click)="edit(row.id)">
           <mat-icon>edit</mat-icon>
         </button>
+        <button mat-icon-button class="video-map-button" aria-label="Video map." matTooltip="Video map: one thumbnail per video, for the viewer. Generate it and look at it." (click)="videoMap(row)">
+          <mat-icon>map</mat-icon>
+        </button>
         <button mat-icon-button aria-label="Delete collection." matTooltip="Delete collection." (click)="delete(row.id)">
           <mat-icon>delete</mat-icon>
         </button>

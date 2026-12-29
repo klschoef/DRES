@@ -13,6 +13,14 @@
 <!-- Shown in full-screen mode instead of the header; hardly visible until the mouse pointer is on it. -->
 <div class="viewer-fullscreen-buttons" *ngIf="fullScreen">
   <button mat-icon-button
+          *ngIf="mapAvailable"
+          class="map-view-button"
+          (click)="toggleMapView()"
+          [attr.aria-label]="mapMode ? 'Showing the video map. Switch to the scores.' : 'Showing the scores. Switch to the video map.'"
+          [matTooltip]="mapMode ? 'Showing the video map. Click to show the scores.' : 'Show the map of all videos with the submissions on it, instead of the scores'">
+    <mat-icon>{{ mapMode ? 'leaderboard' : 'map' }}</mat-icon>
+  </button>
+  <button mat-icon-button
           (click)="toggleTeamScores()"
           [attr.aria-label]="teamScores ? 'Showing team scores. Switch to user scores.' : 'Showing user scores. Switch to team scores.'"
           [matTooltip]="teamScores ? 'Showing team scores. Click to show user scores.' : 'Showing user scores. Click to show team scores.'">
@@ -22,7 +30,7 @@
     <mat-icon>fullscreen_exit</mat-icon>
   </button>
 </div>
-<div class="grid">
+<div class="grid" [class.vm-mode]="mapMode">
   <div *ngIf="!(noUi | async) && !fullScreen" class="header">
     <mat-card appearance="outlined">
       <mat-card-header>
@@ -34,6 +42,16 @@
         <div class="spacer-flex"></div>
         <app-task-controls *ngIf="(info | async)?.type === 'ASYNCHRONOUS'" [asynchronous]="(info | async)?.type === 'ASYNCHRONOUS'" [runState]="state"></app-task-controls>
         <div class="spacer-flex"></div>
+
+        <button mat-icon-button
+                *ngIf="mapAvailable"
+                class="map-view-button"
+                [color]="mapMode ? 'accent' : undefined"
+                (click)="toggleMapView()"
+                [attr.aria-label]="mapMode ? 'Showing the video map. Switch to the scores.' : 'Showing the scores. Switch to the video map.'"
+                [matTooltip]="mapMode ? 'Showing the video map. Click to show the scores.' : 'Show the map of all videos with the submissions on it, instead of the scores'">
+          <mat-icon>map</mat-icon>
+        </button>
 
         <button mat-icon-button
                 [color]="teamScores ? 'accent' : undefined"
@@ -138,7 +156,7 @@
   <div class="body">
     <div
       class="left"
-      *ngIf="leftWidget | async"
+      *ngIf="(leftWidget | async) && !mapMode"
       [ngSwitch]="(leftWidget | async)?.name"
       [style.width]="leftWidgetWidth() | async"
     >
@@ -206,7 +224,7 @@
       class="main"
       *ngIf="(centerWidget | async) !== null"
       [ngSwitch]="(centerWidget | async)?.name"
-      [style.width]="centerWidgetWidth() | async"
+      [style.width]="mapMode ? '100%' : (centerWidgetWidth() | async)"
     >
       <app-task-viewer
         *ngSwitchCase="'player'"
@@ -270,7 +288,7 @@
 
     <div
       class="right"
-      *ngIf="(rightWidget | async) !== null"
+      *ngIf="(rightWidget | async) !== null && !mapMode"
       [ngSwitch]="(rightWidget | async)?.name"
       [style.width]="rightWidgetWidth() | async"
     >
@@ -335,7 +353,12 @@
     </div>
   </div>
 
-  <div class="footer" *ngIf="bottomWidget | async" [ngSwitch]="(bottomWidget | async)?.name">
+  <!-- The map of the media collection takes the place of the scores and of the team bar (see mapMode). -->
+  <div class="footer" *ngIf="mapMode">
+    <app-video-map [info]="info" [state]="state"></app-video-map>
+  </div>
+
+  <div class="footer" *ngIf="(bottomWidget | async) && !mapMode" [ngSwitch]="(bottomWidget | async)?.name">
     <app-teams-viewer
       *ngSwitchCase="'team_score'"
       [runId]="evaluationId"

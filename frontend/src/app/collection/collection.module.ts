@@ -26,6 +26,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { CollectionScanDialogComponent } from './collection-maintenance/collection-scan-dialog.component';
 import { CollectionReportDialogComponent } from './collection-maintenance/collection-report-dialog.component';
 import { CollectionIssueListComponent } from './collection-maintenance/collection-issue-list.component';
+import { CollectionMapDialogComponent } from './collection-maintenance/collection-map-dialog.component';
 
 @NgModule({
   imports: [
@@ -60,6 +61,7 @@ import { CollectionIssueListComponent } from './collection-maintenance/collectio
     CollectionScanDialogComponent,
     CollectionReportDialogComponent,
     CollectionIssueListComponent,
+    CollectionMapDialogComponent,
   ],
   providers: [],
 })

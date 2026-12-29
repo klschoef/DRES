@@ -23,6 +23,9 @@
     <button mat-icon-button aria-label="Check files." matTooltip="Check that all files exist and are readable" [disabled]="busy" (click)="check()">
       <mat-icon>fact_check</mat-icon>
     </button>
+    <button mat-icon-button class="video-map-button" aria-label="Video map." matTooltip="Video map: one thumbnail per video, for the viewer. Generate it and look at it." (click)="videoMap()">
+      <mat-icon>map</mat-icon>
+    </button>
     <app-download-button
       [inline]="true"
       [icon]="'file_download'"

@@ -1,0 +1,356 @@
+/*
+ * Styles of the map of a media collection (see VideoMapView). The map builds its elements itself, outside of any
+ * Angular component, hence these styles are global. All classes are prefixed with "vm-".
+ */
+
+.vm-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #0c0d10;
+  color: #ffffff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.vm-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.vm-interactive .vm-canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+.vm-interactive.vm-dragging .vm-canvas {
+  cursor: grabbing;
+}
+
+.vm-empty .vm-canvas {
+  visibility: hidden;
+}
+
+.vm-empty .vm-legend,
+.vm-empty .vm-mini {
+  display: none;
+}
+
+.vm-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ── What is pointed out ─────────────────────────────────────────────────────────────────────────────────────── */
+
+.vm-correct {
+  --vm-color: #43d65a;
+}
+
+.vm-wrong {
+  --vm-color: #ff4d4d;
+}
+
+.vm-pending {
+  --vm-color: #ffc933;
+}
+
+.vm-undecided {
+  --vm-color: #b0b6bd;
+}
+
+.vm-point,
+.vm-ripple,
+.vm-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* Rings that spread from the cell of a submission, lying on the map. */
+.vm-ripple i {
+  position: absolute;
+  inset: 0;
+  border: 4px solid var(--vm-color, #ffffff);
+  border-radius: 50%;
+  box-shadow: 0 0 14px 2px var(--vm-color, #ffffff), inset 0 0 10px var(--vm-color, #ffffff);
+  opacity: 0;
+  animation: vm-ripple 1.5s ease-out 2;
+}
+
+.vm-ripple i + i {
+  animation-delay: 0.45s;
+}
+
+@keyframes vm-ripple {
+  0% {
+    transform: scale(0.15);
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+/* Who has submitted which video. */
+.vm-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 46vw;
+  padding: 4px 9px 4px 6px;
+  border: 2px solid var(--vm-color, #ffffff);
+  border-radius: 8px;
+  background: rgba(12, 13, 16, 0.9);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  font-size: clamp(13px, 1.05vw, 20px);
+  line-height: 1.25;
+  white-space: nowrap;
+  animation: vm-label-in 0.18s ease-out;
+}
+
+@keyframes vm-label-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.vm-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+
+/* The colour of the team. */
+.vm-who i {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  border-radius: 3px;
+  background: #888888;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+.vm-more {
+  opacity: 0.8;
+}
+
+.vm-item {
+  padding-left: 7px;
+  border-left: 1px solid rgba(255, 255, 255, 0.35);
+  opacity: 0.9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Around the map ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+.vm-caption,
+.vm-note,
+.vm-legend {
+  position: absolute;
+  top: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(12, 13, 16, 0.72);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.vm-caption {
+  left: 8px;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vm-note {
+  right: 8px;
+}
+
+.vm-legend {
+  top: auto;
+  right: 8px;
+  bottom: 6px;
+  display: flex;
+  gap: 12px;
+  opacity: 0.85;
+}
+
+.vm-legend-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vm-legend-entry i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--vm-color, #ffffff);
+}
+
+/* A notice at the top of the map. */
+.vm-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  max-width: 70%;
+  padding: 6px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  background: rgba(12, 13, 16, 0.88);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  font-size: clamp(14px, 1.1vw, 20px);
+  line-height: 1.4;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.vm-empty .vm-banner {
+  display: none !important;
+}
+
+/* The small map that shows where the view is. */
+.vm-mini {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  width: clamp(120px, 15%, 300px);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #000000;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.vm-mini.vm-shown {
+  opacity: 0.95;
+}
+
+.vm-mini-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.75;
+}
+
+.vm-mini-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.vm-mini-view {
+  fill: rgba(255, 255, 255, 0.22);
+  stroke: #ffffff;
+  stroke-width: 1.5px;
+}
+
+.vm-mini-svg circle {
+  fill: var(--vm-color, #ffffff);
+  stroke: #000000;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The name of the video under the mouse pointer. */
+.vm-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(20, 20, 24, 0.95);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.vm-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 12%;
+  background: #0c0d10;
+  font-size: clamp(15px, 1.3vw, 22px);
+  line-height: 1.5;
+  text-align: center;
+  opacity: 0.92;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vm-ripple i {
+    animation: none;
+    opacity: 0.8;
+    transform: scale(0.8);
+  }
+}
+
+/* ── The viewer while it shows the map ───────────────────────────────────────────────────────────────────────── */
+
+/* The task uses the whole width, and only as much height as it needs, so that the map gets the rest. */
+.vm-mode app-task-viewer .task-preview {
+  min-height: 0;
+  padding: 10px 25px 12px 25px;
+}
+
+.vm-mode app-task-viewer .task-preview h2 {
+  margin: 0 0 6px 0;
+}
+
+.vm-mode app-task-viewer .rk-fit-area {
+  height: clamp(110px, 22vh, 460px);
+}
+
+/* A video or an image as large as its share of the height allows. */
+.vm-mode app-task-viewer video,
+.vm-mode app-task-viewer img.image {
+  display: block;
+  width: auto !important;
+  height: 34vh;
+  max-width: 100% !important;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.vm-mode app-task-viewer p.countdown {
+  margin: 0;
+  line-height: 1.6em;
+}
+
+/* The card of the map in the viewer. */
+.vm-card {
+  padding: 6px;
+}
+
+.vm-host {
+  width: 100%;
+  min-height: 260px;
+}

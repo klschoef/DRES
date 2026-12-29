@@ -1,6 +1,6 @@
 import {AfterViewInit, Component, Inject, OnDestroy, OnInit, ViewContainerRef, DOCUMENT} from '@angular/core';
 import { ActivatedRoute, ActivationEnd, Params, Router } from "@angular/router";
-import {BehaviorSubject, interval, merge, mergeMap, Observable, of, zip} from 'rxjs';
+import {BehaviorSubject, combineLatest, interval, merge, mergeMap, Observable, of, Subscription, zip} from 'rxjs';
 import {
   catchError,
   filter,
@@ -15,7 +15,8 @@ import { Position } from './model/run-viewer-position';
 import { Widget } from './model/run-viewer-widgets';
 
 import {Title} from '@angular/platform-browser';
-import {ApiEvaluationInfo, ApiEvaluationState, EvaluationService} from '../../../openapi';
+import {ApiEvaluationInfo, ApiEvaluationState, ApiRole, EvaluationService} from '../../../openapi';
+import { AuthenticationService } from '../services/session/authentication.sevice';
 import {Overlay} from "@angular/cdk/overlay";
 import { ViewerPreset } from './model/run-viewer-preset';
 import { ViewerDefaultLayout } from './model/viewer-default-layout';
@@ -114,7 +115,8 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
     private titleService: Title,
     private overlay: Overlay,
     @Inject(DOCUMENT) private document: Document,
-    private _viewContainerRef: ViewContainerRef
+    private _viewContainerRef: ViewContainerRef,
+    private authenticationService: AuthenticationService
   ) {
 
     /** Observable for the current run ID. */
@@ -240,6 +242,54 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
     this.info.subscribe((info: ApiEvaluationInfo) => {
         this.titleService.setTitle(info.name + ' - DRES');
     })
+
+    /* The map of the media collection can take the place of the scores: for administrators, in the ranked layouts. */
+    this.mapSubscription = combineLatest([
+      this.authenticationService.user.pipe(catchError(() => of(null))),
+      this.info,
+      this.bottomWidget
+    ]).subscribe(([user, info, bottom]) => {
+      this.mapAvailable = user?.role === ApiRole.ADMIN
+        && info?.type === 'SYNCHRONOUS'
+        && RunViewerComponent.MAP_LAYOUTS.includes(bottom?.name);
+    });
+    try {
+      this.mapView = this.document.defaultView.sessionStorage.getItem(RunViewerComponent.MAP_VIEW_KEY) === 'true';
+    } catch (e) {
+      /* No storage in this browser; the map is off until it is switched on. */
+    }
+  }
+
+  /** The widgets at the bottom of the layouts in which the map can be shown ("Ranked View" and "Ranked View, fixed team bar"). */
+  private static readonly MAP_LAYOUTS = ['ranked_team_score', 'follow_team_score'];
+
+  /** Where the browser remembers that the map is switched on, so that it is still on after the page has been reloaded. */
+  private static readonly MAP_VIEW_KEY = 'dres.viewer.map';
+
+  /** True, if the user has switched from the scores to the map of the media collection (see mapMode). */
+  mapView = false;
+
+  /** True, if the map can be shown: to an administrator, in one of the ranked layouts of a synchronous evaluation. */
+  mapAvailable = false;
+
+  private mapSubscription: Subscription;
+
+  /**
+   * True while the viewer shows the map of the media collection with the submissions on it: the scores and the
+   * team bar are hidden, the task is at the top in the whole width, and the map is below it.
+   */
+  get mapMode(): boolean {
+    return this.mapView && this.mapAvailable;
+  }
+
+  /** Switches between the scores and the map of the media collection. */
+  toggleMapView(): void {
+    this.mapView = !this.mapView;
+    try {
+      this.document.defaultView.sessionStorage.setItem(RunViewerComponent.MAP_VIEW_KEY, String(this.mapView));
+    } catch (e) {
+      /* Not remembered, then. */
+    }
   }
 
   /** True while the viewer is in full-screen mode: without the DRES menu and without the header of the viewer. */
@@ -317,6 +367,7 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     ViewerIdentity.active = false;
     ScoreScope.team = false;
+    this.mapSubscription?.unsubscribe();
     if (this.fullScreen) {
       this.toggleFullScreen();
     }

@@ -1,0 +1,58 @@
+/* The dialog fills the height it is given: the texts take what they need, the map takes the rest. */
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.map-dialog {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  max-height: none;
+}
+
+.map-dialog > * {
+  flex: 0 0 auto;
+}
+
+.map-dialog .map-host {
+  flex: 1 1 200px;
+  min-height: 200px;
+  margin-top: 0.5rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.status-line {
+  flex-wrap: wrap;
+}
+
+.outdated,
+.last-run {
+  margin: 0.25rem 0;
+}
+
+.map-help {
+  margin: 0.35rem 0 0 0;
+  font-size: 0.85em;
+}
+
+.map-issues {
+  margin: 0.25rem 0;
+}
+
+.map-issues summary {
+  cursor: pointer;
+}
+
+.map-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.map-actions-spacer {
+  flex: 1 1 auto;
+}

@@ -5,6 +5,10 @@ import { MatDialog, MatDialogConfig } from '@angular/material/dialog';
 import { CollectionBuilderDialogComponent } from '../collection-builder/collection-builder-dialog/collection-builder-dialog.component';
 import { filter, mergeMap } from 'rxjs/operators';
 import {ApiMediaCollection, CollectionService} from '../../../../openapi';
+import {
+  CollectionMapDialogComponent,
+  CollectionMapDialogData,
+} from '../collection-maintenance/collection-map-dialog.component';
 
 /**
  * @deprecated
@@ -77,6 +81,16 @@ export class CollectionListComponent implements AfterViewInit {
 
   edit(id: string) {
     this.create(id);
+  }
+
+  /** Opens the dialog for the video map of a collection: generate it, follow the generation, look at the map. */
+  videoMap(collection: ApiMediaCollection) {
+    this.dialog.open(CollectionMapDialogComponent, {
+      data: { collectionId: collection.id, collectionName: collection.name } as CollectionMapDialogData,
+      width: '94vw',
+      maxWidth: '1700px',
+      height: '92vh',
+    });
   }
 
   delete(id: string) {
