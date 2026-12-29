@@ -210,7 +210,7 @@ export function outcomeLabel(tile: OverviewTile): string {
     case 'wrong':
       return 'Wrong';
     case 'unclear':
-      return 'Unclear';
+      return 'Undecided';
     case 'ignored':
       return 'Ignored';
     default:

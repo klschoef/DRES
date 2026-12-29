@@ -106,7 +106,7 @@ describe('JudgementReplay', () => {
     expect(outcomeNote({ ...base, verdict: 'CORRECT', how: 'VERDICT', by: 'judge1' })).toBe('judge1');
     expect(outcomeLabel({ ...base, verdict: 'WRONG', how: 'AUTOMATIC' })).toBe('Wrong');
     expect(outcomeNote({ ...base, verdict: 'WRONG', how: 'AUTOMATIC' })).toBe('automatic');
-    expect(outcomeLabel({ ...base, verdict: 'UNDECIDABLE', how: 'VERDICT' })).toBe('Unclear');
+    expect(outcomeLabel({ ...base, verdict: 'UNDECIDABLE', how: 'VERDICT' })).toBe('Undecided');
     expect(outcomeLabel({ ...base, verdict: 'UNDECIDABLE', how: 'IGNORED' })).toBe('Ignored');
     expect(outcomeNote({ ...base, verdict: 'WRONG', how: 'REVISED', by: 'judge2' })).toBe('changed by judge2');
     expect(describeSubmission(base)).toBe('v_1 0:12 – 0:21.5');

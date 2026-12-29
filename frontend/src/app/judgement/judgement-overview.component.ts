@@ -4,14 +4,17 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { of, Subscription, timer } from 'rxjs';
-import { catchError, exhaustMap } from 'rxjs/operators';
-import { ApiJudgementHistoryTask, ApiJudgementOverviewEntry, EvaluationAdministratorService } from '../../../openapi';
+import { of, Subject, Subscription, timer } from 'rxjs';
+import { catchError, exhaustMap, startWith, switchMap } from 'rxjs/operators';
+import { ApiJudgementHistoryTask, ApiJudgementOverviewEntry, ApiVerdictStatus, EvaluationAdministratorService } from '../../../openapi';
+import { ConfirmationDialogComponent, ConfirmationDialogComponentData } from '../shared/confirmation-dialog/confirmation-dialog.component';
 import { describeSubmission, JudgementReplay, outcomeClass, outcomeLabel, outcomeNote, OverviewTile, ReplayEvent, span } from './judgement-replay';
 
 /**
@@ -21,6 +24,9 @@ import { describeSubmission, JudgementReplay, outcomeClass, outcomeLabel, outcom
  *
  * The overview is either live (for a running evaluation) or a replay of the recorded history of the judgement of
  * a task, which also exists for evaluations that have ended.
+ *
+ * In the live overview, the administrator can select submissions that wait for their verdict (with or without a
+ * judge looking at them) and rate them.
  */
 @Component({
   selector: 'app-judgement-overview',
@@ -87,7 +93,18 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
   speed = 1;
   skipPauses = true;
 
+  /** Live: the submissions the administrator has selected, by the ID of their answer set. */
+  selected = new Set<string>();
+  /** The number of submissions that can be selected: those that wait for their verdict. */
+  selectable = 0;
+  /** True, while a verdict of the administrator is on its way to the server. */
+  rating = false;
+  /** The submission that was selected or deselected last; with the shift key, the next click reaches from there. */
+  private anchor: string | null = null;
+
   private liveSub: Subscription | null = null;
+  /** Asks the server for the live overview right away, without waiting for the next turn. */
+  private readonly refresh = new Subject<void>();
   /** Live: the tiles as the server has listed them last, and when that was (a time of the clock of the page). */
   private liveTiles: OverviewTile[] = [];
   private liveAt = 0;
@@ -95,7 +112,12 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
   /** The time of the last step of the replay (a time of the clock of the page). */
   private lastStep = 0;
 
-  constructor(private route: ActivatedRoute, private service: EvaluationAdministratorService) {}
+  constructor(
+    private route: ActivatedRoute,
+    private service: EvaluationAdministratorService,
+    private dialog: MatDialog,
+    private snackBar: MatSnackBar
+  ) {}
 
   ngOnInit(): void {
     this.runId = this.route.snapshot.paramMap.get('runId') ?? '';
@@ -150,8 +172,11 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
     this.mode = 'live';
     this.message = null;
     this.show([], 0, 0);
-    this.liveSub = timer(0, JudgementOverviewComponent.LIVE_INTERVAL)
+    this.liveSub = this.refresh
       .pipe(
+        startWith(undefined),
+        /* A refresh starts the turns anew, so that the server is not asked twice in a row. */
+        switchMap(() => timer(0, JudgementOverviewComponent.LIVE_INTERVAL)),
         exhaustMap(() =>
           this.service.getApiV2EvaluationAdminByEvaluationIdJudgeOverview(this.runId).pipe(
             catchError((err) => {
@@ -217,6 +242,106 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
       by: entry.by,
       resolvedFor: entry.resolvedFor,
     };
+  }
+
+  // ------------------------------------------------------------------------------------------------ rating
+
+  /** True, if the tile can be selected: in the live overview, as long as the submission waits for its verdict. */
+  canSelect(tile: OverviewTile): boolean {
+    return this.mode === 'live' && !tile.verdict;
+  }
+
+  /**
+   * Selects or deselects a submission. With the shift key, all submissions from the one that was clicked before
+   * to this one follow it.
+   */
+  toggle(tile: OverviewTile, event?: MouseEvent | KeyboardEvent) {
+    if (!this.canSelect(tile) || this.rating) {
+      return;
+    }
+    event?.preventDefault();
+    const select = !this.selected.has(tile.id);
+    const from = event?.shiftKey && this.anchor !== null ? this.tiles.findIndex((t) => t.id === this.anchor) : -1;
+    const to = this.tiles.findIndex((t) => t.id === tile.id);
+    const range = from >= 0 && to >= 0 ? this.tiles.slice(Math.min(from, to), Math.max(from, to) + 1) : [tile];
+    for (const other of range) {
+      if (!this.canSelect(other)) {
+        continue;
+      }
+      if (select) {
+        this.selected.add(other.id);
+      } else {
+        this.selected.delete(other.id);
+      }
+    }
+    this.anchor = tile.id;
+  }
+
+  /** Selects all submissions that wait for their verdict. */
+  selectAll() {
+    this.tiles.filter((tile) => this.canSelect(tile)).forEach((tile) => this.selected.add(tile.id));
+  }
+
+  deselectAll() {
+    this.selected.clear();
+    this.anchor = null;
+  }
+
+  /**
+   * Rates the selected submissions. More than one submission at a time needs a confirmation.
+   *
+   * @param verdict The verdict: CORRECT, WRONG or UNDECIDABLE.
+   */
+  rate(verdict: ApiVerdictStatus) {
+    const ids = Array.from(this.selected);
+    if (ids.length === 0 || this.rating || this.mode !== 'live') {
+      return;
+    }
+    if (ids.length === 1) {
+      this.send(ids, verdict);
+      return;
+    }
+    const word = JudgementOverviewComponent.verdictWord(verdict);
+    this.dialog
+      .open(ConfirmationDialogComponent, {
+        data: {
+          text:
+            `Rate the ${ids.length} selected submissions as ${word}? ` +
+            `Other submissions of the same segments receive the verdict as well, and submissions a judge is looking at are taken from that judge.`,
+          color: 'warn',
+        } as ConfirmationDialogComponentData,
+      })
+      .afterClosed()
+      .subscribe((confirmed) => {
+        if (confirmed) {
+          /* What has received its verdict in the meantime is not selected anymore. */
+          this.send(ids.filter((id) => this.selected.has(id)), verdict);
+        }
+      });
+  }
+
+  private send(ids: string[], verdict: ApiVerdictStatus) {
+    if (ids.length === 0 || this.rating) {
+      return;
+    }
+    this.rating = true;
+    this.service.postApiV2EvaluationAdminByEvaluationIdJudgeVerdict(this.runId, { answerSets: ids, verdict }).subscribe({
+      next: (status) => {
+        this.rating = false;
+        ids.forEach((id) => this.selected.delete(id));
+        this.snackBar.open(status?.description ?? 'Done.', null, { duration: 5000 });
+        this.refresh.next();
+      },
+      error: (err) => {
+        this.rating = false;
+        this.snackBar.open(`The verdict could not be placed (${err?.error?.description ?? err?.status ?? 'no answer'}).`, null, { duration: 8000 });
+        this.refresh.next();
+      },
+    });
+  }
+
+  private static verdictWord(verdict: ApiVerdictStatus): string {
+    return verdict === 'CORRECT' ? 'correct' : verdict === 'WRONG' ? 'wrong' : 'undecided';
   }
 
   // ------------------------------------------------------------------------------------------------ replay
@@ -356,6 +481,18 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
     this.waiting = tiles.filter((t) => !t.verdict && !t.judge).length;
     this.withJudge = tiles.filter((t) => !t.verdict && !!t.judge).length;
     this.judges = Array.from(new Set(tiles.filter((t) => !t.verdict && !!t.judge).map((t) => t.judge))).sort();
+
+    /* Only submissions that still wait for their verdict stay selected. */
+    const pending = new Set(tiles.filter((t) => this.canSelect(t)).map((t) => t.id));
+    this.selectable = pending.size;
+    this.selected.forEach((id) => {
+      if (!pending.has(id)) {
+        this.selected.delete(id);
+      }
+    });
+    if (this.anchor !== null && !pending.has(this.anchor)) {
+      this.anchor = null;
+    }
   }
 
   private stop() {
@@ -402,6 +539,9 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
       lines.push(`${tile.judge} has been looking at it for ${span(tile.judgeFor)}; in judgement for ${span(tile.waiting)}`);
     } else {
       lines.push(`waiting for a judge for ${span(tile.waiting)}`);
+    }
+    if (this.canSelect(tile)) {
+      lines.push(this.selected.has(tile.id) ? 'selected (click to deselect)' : 'click to select');
     }
     return lines.join('\n');
   }

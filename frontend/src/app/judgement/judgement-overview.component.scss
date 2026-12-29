@@ -86,6 +86,62 @@
   opacity: 0.85;
 }
 
+/* Selecting submissions and rating them (live overview). */
+.rating-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.75rem;
+
+  .spacer {
+    flex: 1 1 auto;
+  }
+
+  /* The verdict buttons stay together with their label when the bar wraps. */
+  .rating-verdicts {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .rating-count,
+  .rating-hint,
+  .rating-label {
+    white-space: nowrap;
+  }
+
+  .rating-hint,
+  .rating-label {
+    opacity: 0.7;
+  }
+
+  .rating-count {
+    min-width: 6.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The colours of the verdicts, as on the tiles. */
+  .rate:not([disabled]) {
+    color: #fff;
+  }
+
+  .rate-correct:not([disabled]) {
+    background-color: #2e9e36;
+  }
+
+  .rate-wrong:not([disabled]) {
+    background-color: #d32f2f;
+  }
+
+  .rate-undecided:not([disabled]) {
+    background-color: #3f51b5;
+  }
+}
+
 .overview-empty {
   margin-top: 2rem;
   opacity: 0.7;
@@ -111,6 +167,44 @@
   /* The opacity of a tile with a verdict is set step by step while it fades; the transition makes that smooth. */
   transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, opacity 0.2s linear;
   animation: tile-in 0.3s ease-out;
+}
+
+/* A submission that waits for its verdict can be selected. */
+.tile.selectable {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+
+  &:hover {
+    border-color: rgba(64, 196, 255, 0.7);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #40c4ff;
+    outline-offset: 2px;
+  }
+}
+
+.tile.selected,
+.tile.selected.with-judge,
+.tile.selectable.selected:hover {
+  border-color: #40c4ff;
+  box-shadow: 0 0 0 2px #40c4ff;
+  background: rgba(64, 196, 255, 0.2);
+}
+
+.tile-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  color: #40c4ff;
+}
+
+.tile.selected .tile-user {
+  padding-right: 22px; /* Room for the check mark. */
 }
 
 .tile-user {

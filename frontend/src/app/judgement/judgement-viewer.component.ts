@@ -66,9 +66,22 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     /** How often the verdicts of the other judges are asked for (milliseconds). */
     private static readonly ACTIVITY_INTERVAL = 1000;
 
-    /** How long a verdict of another judge stays on display (milliseconds), and how long it takes to fade at the end. */
-    private static readonly ACTIVITY_DISPLAY_TIME = 12000;
-    private static readonly ACTIVITY_FADE_TIME = 600;
+    /**
+     * How long a verdict of another judge stays on display, counted from the moment it appears (milliseconds), and
+     * how long it takes to fade at the end of that time.
+     */
+    private static readonly ACTIVITY_DISPLAY_TIME = 2000;
+    private static readonly ACTIVITY_FADE_TIME = 400;
+
+    /** A verdict that is older than this when the view learns about it is not shown anymore (milliseconds). */
+    private static readonly ACTIVITY_MAX_AGE = 5000;
+
+    /**
+     * The server is asked whether the submission on display is still reserved for this judge when it was last asked
+     * (or told) this long ago (milliseconds). The view looks once per second, so this means every three seconds.
+     * The submission is not reserved anymore once an administrator has rated it, or once it has gone back to the queue.
+     */
+    private static readonly RESERVATION_CHECK_INTERVAL = 2500;
 
     /**
      * How many verdicts are kept at most. The display itself shows the latest few (see the style sheet); older ones
@@ -119,6 +132,8 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     private activity = false;
     /** The time at which the server was last told that the judge is there, or handed out a submission. */
     private lastKeepAlive = 0;
+    /** The time at which the server was last asked whether the submissions of this judge are still reserved. */
+    private lastReservationCheck = 0;
 
     /** Called for every input of the judge; runs outside of Angular, because mouse movements are frequent. */
     private readonly onActivity = () => {
@@ -328,10 +343,10 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                 }
                 this.lastActivityId = event.id;
                 /* Not the own verdicts, and nothing from before this view was opened (or from a longer pause). */
-                if (event.own || event.age >= JudgementViewerComponent.ACTIVITY_DISPLAY_TIME) {
+                if (event.own || event.age >= JudgementViewerComponent.ACTIVITY_MAX_AGE) {
                     continue;
                 }
-                const life = JudgementViewerComponent.ACTIVITY_DISPLAY_TIME - Math.max(0, event.age);
+                const life = JudgementViewerComponent.ACTIVITY_DISPLAY_TIME;
                 lines.push({
                     id: event.id,
                     text: JudgementViewerComponent.describe(event),
@@ -391,15 +406,23 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
             validator: request.validator,
             verdict: status,
         } as ApiJudgement;
+        /* The judge can go back to this submission and change the verdict, unless the server does not take the verdict. */
+        this.previousJudgementRequest = request;
         this.runId
             .pipe(take(1), switchMap((runId) => this.judgementService.postApiV2EvaluationByEvaluationIdJudge(runId, judgement)),
                 catchError((err) => {
                     const httperr = err as HttpErrorResponse;
-                    if (httperr) {
-                        if (httperr.status === 408) {
-                            this.snackBar.open(`The verdict was not accepted by the server: the submission had already gone back to the queue.`, null, {duration: 5000, verticalPosition: 'top'});
-                            return of(null);
+                    if (httperr && (httperr.status === 408 || httperr.status === 409)) {
+                        this.snackBar.open(
+                            httperr.status === 409
+                                ? `The verdict was not needed anymore: an administrator has rated this submission in the meantime.`
+                                : `The verdict was not accepted by the server: the submission had already gone back to the queue.`,
+                            null, {duration: 5000, verticalPosition: 'top'});
+                        /* There is no verdict of this judge that could be changed. */
+                        if (this.previousJudgementRequest === request) {
+                            this.previousJudgementRequest = null;
                         }
+                        return of(null);
                     }
                     console.log('[Judgem.View] Error in judge: ');
                     console.log(err);
@@ -411,8 +434,6 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                     this.snackBar.open(res.description, null, {duration: 3000, verticalPosition: 'top'});
                 }
             });
-        /* The judge can go back to this submission and change the verdict. */
-        this.previousJudgementRequest = request;
         this.continueAfterRevision();
     }
 
@@ -536,8 +557,11 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     }
 
     /**
-     * Tells the server that the judge is still working on the submissions that are reserved for this judge, if
-     * there was input since the last time and the last time is long enough ago.
+     * Keeps in touch with the server about the submissions that are reserved for this judge.
+     *
+     * If there was input of the judge since the last time and the last time is long enough ago, the server is told
+     * that the judge is still working on them, which extends the reservation. In between, the server is only asked
+     * whether they are still reserved: an administrator may have rated a submission in the meantime.
      */
     private keepAlive() {
         const held: ApiJudgementRequest[] = [];
@@ -547,31 +571,54 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         if (this.interruptedRequest) {
             held.push(this.interruptedRequest);
         }
-        if (held.length === 0 || !this.activity || Date.now() - this.lastKeepAlive < JudgementViewerComponent.KEEP_ALIVE_INTERVAL) {
+        if (held.length === 0) {
             return;
         }
-        this.activity = false;
-        this.lastKeepAlive = Date.now();
+        const now = Date.now();
+        const extend = this.activity && now - this.lastKeepAlive >= JudgementViewerComponent.KEEP_ALIVE_INTERVAL;
+        if (!extend) {
+            /* Only asking: not too often, and not when judging is about to be paused anyway. */
+            if (now - Math.max(this.lastReservationCheck, this.lastKeepAlive) < JudgementViewerComponent.RESERVATION_CHECK_INTERVAL
+                || this.deadMansSwitchTime >= this.timeout - 5) {
+                return;
+            }
+        } else {
+            this.activity = false;
+            this.lastKeepAlive = now;
+        }
+        this.lastReservationCheck = now;
         held.forEach((request) => {
             this.runId
-                .pipe(take(1), switchMap((runId) => this.judgementService.postApiV2EvaluationByEvaluationIdJudgeAlive(runId, { token: request.token, validator: request.validator })))
+                .pipe(take(1), switchMap((runId) => this.judgementService.postApiV2EvaluationByEvaluationIdJudgeAlive(runId, { token: request.token, validator: request.validator, extend })))
                 .subscribe({
                     next: () => {},
                     error: (err) => {
-                        if ((err as HttpErrorResponse)?.status === 408) {
+                        const status = (err as HttpErrorResponse)?.status;
+                        if (status === 408) {
                             this.released(request);
+                        } else if (status === 409) {
+                            this.released(request, true);
                         }
                     }
                 });
         });
     }
 
-    /** The server no longer reserves the given submission for this judge: it has gone back to the queue. */
-    private released(request: ApiJudgementRequest) {
+    /**
+     * The server no longer reserves the given submission for this judge.
+     *
+     * @param request The submission.
+     * @param rated True, if an administrator has rated it; otherwise, it has gone back to the queue.
+     */
+    private released(request: ApiJudgementRequest, rated = false) {
         if (this.interruptedRequest === request) {
             this.interruptedRequest = null;
         } else if (this.judgementRequest === request && !this.revising) {
-            this.snackBar.open(`This submission has gone back to the queue. You will see it again, unless another judge takes it.`, null, {duration: 5000, verticalPosition: 'top'});
+            this.snackBar.open(
+                rated
+                    ? `An administrator has rated this submission in the meantime.`
+                    : `This submission has gone back to the queue. You will see it again, unless another judge takes it.`,
+                null, {duration: 5000, verticalPosition: 'top'});
             this.clear();
         }
     }

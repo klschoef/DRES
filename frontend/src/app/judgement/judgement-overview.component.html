@@ -64,6 +64,55 @@
       <span *ngIf="mode === 'replay'"><strong>{{ submissions }}</strong> submissions and <strong>{{ verdicts }}</strong> verdicts by judges so far</span>
     </ng-container>
   </div>
+
+  <!-- Live: the administrator selects submissions that wait for their verdict and rates them -->
+  <div class="rating-bar" *ngIf="loaded && mode === 'live' && active">
+    <button
+      mat-stroked-button
+      class="select-all"
+      (click)="selectAll()"
+      [disabled]="rating || selectable === 0 || selected.size === selectable"
+      matTooltip="Selects all submissions that wait for their verdict"
+    >
+      <mat-icon>select_all</mat-icon> Select all
+    </button>
+    <button mat-stroked-button class="deselect-all" (click)="deselectAll()" [disabled]="rating || selected.size === 0">
+      <mat-icon>deselect</mat-icon> Deselect all
+    </button>
+    <span class="rating-count" *ngIf="selected.size > 0"><strong>{{ selected.size }}</strong> selected</span>
+    <span class="rating-hint" *ngIf="selected.size === 0">Click submissions to select them (with the shift key: a range).</span>
+    <span class="spacer"></span>
+    <div class="rating-verdicts">
+      <span class="rating-label">Rate selected as</span>
+      <button
+        mat-flat-button
+        class="rate rate-correct"
+        (click)="rate('CORRECT')"
+        [disabled]="rating || selected.size === 0"
+        matTooltip="The selected submissions, and all others of the same segments, are rated as correct"
+      >
+        <mat-icon>thumb_up</mat-icon> Correct
+      </button>
+      <button
+        mat-flat-button
+        class="rate rate-wrong"
+        (click)="rate('WRONG')"
+        [disabled]="rating || selected.size === 0"
+        matTooltip="The selected submissions, and all others of the same segments, are rated as wrong"
+      >
+        <mat-icon>thumb_down</mat-icon> Wrong
+      </button>
+      <button
+        mat-flat-button
+        class="rate rate-undecided"
+        (click)="rate('UNDECIDABLE')"
+        [disabled]="rating || selected.size === 0"
+        matTooltip="The selected submissions, and all others of the same segments, are rated as undecided (what judges call 'unclear')"
+      >
+        <mat-icon>live_help</mat-icon> Undecided
+      </button>
+    </div>
+  </div>
 </div>
 
 <p class="overview-empty" *ngIf="loaded && !message && mode === 'live' && tiles.length === 0">No submission is in judgement right now.</p>
@@ -80,9 +129,18 @@
     [class.wrong]="outcome(tile) === 'wrong'"
     [class.unclear]="outcome(tile) === 'unclear'"
     [class.ignored]="outcome(tile) === 'ignored'"
+    [class.selectable]="canSelect(tile)"
+    [class.selected]="selected.has(tile.id)"
     [style.opacity]="opacity(tile)"
     [title]="details(tile)"
+    [attr.role]="canSelect(tile) ? 'checkbox' : null"
+    [attr.aria-checked]="canSelect(tile) ? selected.has(tile.id) : null"
+    [attr.tabindex]="canSelect(tile) ? 0 : null"
+    (click)="toggle(tile, $event)"
+    (keydown.space)="toggle(tile, $event)"
+    (keydown.enter)="toggle(tile, $event)"
   >
+    <mat-icon class="tile-check" *ngIf="selected.has(tile.id)" aria-hidden="true">check_circle</mat-icon>
     <div class="tile-user">{{ tile.user }}</div>
     <div class="tile-what">{{ tile.task }} &middot; {{ what(tile) }}</div>
     <div class="tile-state" *ngIf="!tile.verdict">

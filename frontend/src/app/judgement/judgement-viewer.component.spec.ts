@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { JudgementViewerComponent } from './judgement-viewer.component';
 import { JudgementService } from '../../../openapi';
 import { ApiJudgementRequest } from '../../../openapi';
@@ -242,6 +242,108 @@ describe('JudgementViewerComponent', () => {
     });
   });
 
+  // --- submissions that are reserved for the judge ---
+
+  describe('reservation of the submission on display', () => {
+    const snackBar = () => TestBed.inject(MatSnackBar) as jasmine.SpyObj<MatSnackBar>;
+    const calls = () => mockJudgementService.postApiV2EvaluationByEvaluationIdJudgeAlive.calls;
+
+    beforeEach(() => {
+      jasmine.clock().install();
+      jasmine.clock().mockDate(new Date(2027, 0, 1, 12, 0, 0));
+      component['runId'] = of('run1');
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudgeAlive.and.returnValue(of({ description: 'ok' } as any));
+    });
+
+    afterEach(() => jasmine.clock().uninstall());
+
+    it('asks the server every few seconds whether the submission is still reserved, without extending the reservation', () => {
+      display(makeRequest('tok1'));
+      component['lastKeepAlive'] = Date.now(); /* Handed out just now. */
+      component['keepAlive']();
+      expect(calls().count()).toBe(0);
+      jasmine.clock().tick(3000);
+      component['keepAlive']();
+      expect(calls().mostRecent().args).toEqual(['run1', { token: 'tok1', validator: 'v1', extend: false }]);
+      jasmine.clock().tick(1000);
+      component['keepAlive']();
+      expect(calls().count()).toBe(1);
+      jasmine.clock().tick(2000);
+      component['keepAlive']();
+      expect(calls().count()).toBe(2);
+    });
+
+    it('extends the reservation when the judge has been active', () => {
+      display(makeRequest('tok1'));
+      component['lastKeepAlive'] = Date.now();
+      jasmine.clock().tick(10000);
+      component['onActivity']();
+      component['keepAlive']();
+      expect(calls().mostRecent().args).toEqual(['run1', { token: 'tok1', validator: 'v1', extend: true }]);
+      jasmine.clock().tick(1000);
+      component['keepAlive'](); /* Told just now: nothing to ask. */
+      expect(calls().count()).toBe(1);
+    });
+
+    it('does not ask when there is no submission on display, or when judging is about to be paused', () => {
+      component['keepAlive']();
+      display(makeRequest('tok1'));
+      component['deadMansSwitchTime'] = component.timeout - 5;
+      component['keepAlive']();
+      expect(calls().count()).toBe(0);
+    });
+
+    it('moves on when an administrator has rated the submission on display', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudgeAlive.and.returnValue(throwError(() => ({ status: 409 })));
+      display(makeRequest('tok1'));
+      component['keepAlive']();
+      expect(component.isJudgmentAvailable).toBeFalse();
+      expect(component.judgementRequest).toBeNull();
+      expect(snackBar().open.calls.mostRecent().args[0]).toBe('An administrator has rated this submission in the meantime.');
+    });
+
+    it('moves on when the submission on display has gone back to the queue', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudgeAlive.and.returnValue(throwError(() => ({ status: 408 })));
+      display(makeRequest('tok1'));
+      component['keepAlive']();
+      expect(component.isJudgmentAvailable).toBeFalse();
+      expect(snackBar().open.calls.mostRecent().args[0]).toContain('has gone back to the queue');
+    });
+
+    it('stays with the submission on display when the server cannot be reached', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudgeAlive.and.returnValue(throwError(() => ({ status: 0 })));
+      const req = makeRequest('tok1');
+      display(req);
+      component['keepAlive']();
+      expect(component.judgementRequest).toBe(req);
+      expect(snackBar().open).not.toHaveBeenCalled();
+    });
+
+    it('forgets a submission that waits behind a revision when an administrator has rated it', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudgeAlive.and.callFake((runId: string, body: any) =>
+        body.token === 'tok-current' ? throwError(() => ({ status: 409 })) : of({ description: 'ok' } as any)
+      );
+      const previous = makeRequest('tok-previous');
+      component.previousJudgementRequest = previous;
+      display(makeRequest('tok-current'));
+      component.goBack();
+      component['keepAlive']();
+      expect(calls().count()).toBe(1); /* Only for the one that is still to be judged. */
+      expect(component['interruptedRequest']).toBeNull();
+      expect(component.judgementRequest).toBe(previous); /* The revision goes on. */
+      expect(snackBar().open).not.toHaveBeenCalled();
+    });
+
+    it('says so when a verdict comes after that of an administrator, and offers no way back to it', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(throwError(() => ({ status: 409 })));
+      display(makeRequest('tok1'));
+      component.judge('CORRECT');
+      expect(snackBar().open.calls.mostRecent().args[0]).toContain('an administrator has rated this submission');
+      expect(component.previousJudgementRequest).toBeNull();
+      expect(component.isJudgmentAvailable).toBeFalse();
+    });
+  });
+
   // --- activity of the other judges ---
 
   describe('activity of the other judges', () => {
@@ -281,21 +383,46 @@ describe('JudgementViewerComponent', () => {
       expect(component.activityLines.map((l) => l.id)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
     });
 
-    it('takes a line off the display when its time is over, also if the server does not answer', () => {
+    it('takes a line off the display two seconds after it has appeared, also if the server does not answer', () => {
       jasmine.clock().install();
       try {
         jasmine.clock().mockDate(new Date(2027, 0, 1, 12, 0, 0));
-        component['showActivity']([activity(1, { age: 5000 })]);
-        expect(component.activityLines[0].fadeAfter).toBe(6400); /* 12 s on display, 5 s of which are over; the fade takes 0.6 s. */
-        jasmine.clock().tick(6000);
+        /* The verdict is 1.5 s old when the view learns about it: the two seconds count from now. */
+        component['showActivity']([activity(1, { age: 1500 })]);
+        expect(component.activityLines[0].fadeAfter).toBe(1600); /* 2 s on display, the last 0.4 s of which it fades. */
+        jasmine.clock().tick(1900);
         component['showActivity'](null);
         expect(component.activityLines.length).toBe(1);
-        jasmine.clock().tick(2000);
+        jasmine.clock().tick(200);
         component['showActivity'](null);
         expect(component.activityLines.length).toBe(0);
       } finally {
         jasmine.clock().uninstall();
       }
+    });
+
+    it('lets the older line leave first when another one arrives', () => {
+      jasmine.clock().install();
+      try {
+        jasmine.clock().mockDate(new Date(2027, 0, 1, 12, 0, 0));
+        component['showActivity']([activity(1)]);
+        jasmine.clock().tick(1000);
+        component['showActivity']([activity(1), activity(2)]);
+        expect(component.activityLines.map((l) => l.id)).toEqual([1, 2]);
+        jasmine.clock().tick(1000);
+        component['showActivity']([activity(1), activity(2)]);
+        expect(component.activityLines.map((l) => l.id)).toEqual([2]);
+        jasmine.clock().tick(1000);
+        component['showActivity']([activity(1), activity(2)]);
+        expect(component.activityLines.length).toBe(0);
+      } finally {
+        jasmine.clock().uninstall();
+      }
+    });
+
+    it('does not show a verdict that is more than a few seconds old', () => {
+      component['showActivity']([activity(1, { age: 5000 }), activity(2, { age: 4900 })]);
+      expect(component.activityLines.map((l) => l.id)).toEqual([2]);
     });
 
     it('starts anew when the numbers of the verdicts start anew', () => {
