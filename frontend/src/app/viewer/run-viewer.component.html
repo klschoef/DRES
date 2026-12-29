@@ -14,11 +14,19 @@
 <div class="viewer-fullscreen-buttons" *ngIf="fullScreen">
   <button mat-icon-button
           *ngIf="mapAvailable"
-          class="map-view-button"
-          (click)="toggleMapView()"
-          [attr.aria-label]="mapMode ? 'Showing the video map. Switch to the scores.' : 'Showing the scores. Switch to the video map.'"
-          [matTooltip]="mapMode ? 'Showing the video map. Click to show the scores.' : 'Show the map of all videos with the submissions on it, instead of the scores'">
-    <mat-icon>{{ mapMode ? 'leaderboard' : 'map' }}</mat-icon>
+          class="map-view-button map-by-name"
+          (click)="toggleMapView('NAME')"
+          [attr.aria-label]="mapMode && mapView === 'NAME' ? 'Showing the video map. Switch to the scores.' : 'Switch to the video map, with the videos in the order of their names.'"
+          [matTooltip]="mapMode && mapView === 'NAME' ? 'Showing the video map. Click to show the scores.' : 'Show the map of all videos, in the order of their names, with the submissions on it'">
+    <mat-icon>{{ mapMode && mapView === 'NAME' ? 'leaderboard' : 'map' }}</mat-icon>
+  </button>
+  <button mat-icon-button
+          *ngIf="mapAvailable"
+          class="map-view-button map-by-color"
+          (click)="toggleMapView('COLOR')"
+          [attr.aria-label]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Switch to the scores.' : 'Switch to the video map, with the videos arranged by colour.'"
+          [matTooltip]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Click to show the scores.' : 'Show the map of all videos, arranged by colour, with the submissions on it'">
+    <mat-icon>{{ mapMode && mapView === 'COLOR' ? 'leaderboard' : 'palette' }}</mat-icon>
   </button>
   <button mat-icon-button
           (click)="toggleTeamScores()"
@@ -45,12 +53,21 @@
 
         <button mat-icon-button
                 *ngIf="mapAvailable"
-                class="map-view-button"
-                [color]="mapMode ? 'accent' : undefined"
-                (click)="toggleMapView()"
-                [attr.aria-label]="mapMode ? 'Showing the video map. Switch to the scores.' : 'Showing the scores. Switch to the video map.'"
-                [matTooltip]="mapMode ? 'Showing the video map. Click to show the scores.' : 'Show the map of all videos with the submissions on it, instead of the scores'">
+                class="map-view-button map-by-name"
+                [color]="mapMode && mapView === 'NAME' ? 'accent' : undefined"
+                (click)="toggleMapView('NAME')"
+                [attr.aria-label]="mapMode && mapView === 'NAME' ? 'Showing the video map. Switch to the scores.' : 'Switch to the video map, with the videos in the order of their names.'"
+                [matTooltip]="mapMode && mapView === 'NAME' ? 'Showing the video map. Click to show the scores.' : 'Show the map of all videos, in the order of their names, with the submissions on it, instead of the scores'">
           <mat-icon>map</mat-icon>
+        </button>
+        <button mat-icon-button
+                *ngIf="mapAvailable"
+                class="map-view-button map-by-color"
+                [color]="mapMode && mapView === 'COLOR' ? 'accent' : undefined"
+                (click)="toggleMapView('COLOR')"
+                [attr.aria-label]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Switch to the scores.' : 'Switch to the video map, with the videos arranged by colour.'"
+                [matTooltip]="mapMode && mapView === 'COLOR' ? 'Showing the video map arranged by colour. Click to show the scores.' : 'Show the map of all videos, arranged by colour, with the submissions on it, instead of the scores'">
+          <mat-icon>palette</mat-icon>
         </button>
 
         <button mat-icon-button
@@ -355,7 +372,7 @@
 
   <!-- The map of the media collection takes the place of the scores and of the team bar (see mapMode). -->
   <div class="footer" *ngIf="mapMode">
-    <app-video-map [info]="info" [state]="state"></app-video-map>
+    <app-video-map [info]="info" [state]="state" [arrangement]="mapView"></app-video-map>
   </div>
 
   <div class="footer" *ngIf="(bottomWidget | async) && !mapMode" [ngSwitch]="(bottomWidget | async)?.name">

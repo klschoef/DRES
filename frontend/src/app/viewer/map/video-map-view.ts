@@ -1,4 +1,4 @@
-import { cellAt, cellRect, MapCamera, MapProjection, MapTile, planFlight, tilesFor, VideoMapInfo } from './video-map-geometry';
+import { cellAt, cellRect, MapCamera, MapProjection, MapTile, planFlight, regionPixels, regionView, tilesFor, VideoMapInfo } from './video-map-geometry';
 import { MapDirector, MapHighlight, VideoMapStatus } from './video-map-director';
 
 /** A submitted media item, as the map shows it. */
@@ -34,11 +34,17 @@ export interface VideoMapSources {
   crossOrigin?: string | null;
 }
 
-/** How a map is shown. */
+/**
+ * How a map is shown.
+ *
+ * Whatever the options, a click into a map that is large enough goes closer to the region that was clicked, and
+ * the next click returns to the overview (see regionView). On a small map, whose thumbnails are large enough as
+ * they are, a click does nothing.
+ */
 export interface VideoMapOptions {
   /** True to tilt the map back like a floor, so that many more rows are visible; false for a flat map. */
   tilted: boolean;
-  /** True to let the user move the view with the mouse (wheel, drag, double click) and to name the item under the pointer. */
+  /** True to let the user move the view with the mouse as well (wheel, drag) and to name the item under the pointer. */
   interactive: boolean;
 }
 
@@ -144,7 +150,8 @@ interface CellLabel {
  * WebGL, from an overview image and, where the view is close, from the tiles of an image pyramid.
  *
  * Every submitted item is marked in the colour of its verdict. New submissions are pointed out: the view flies to
- * their place, shows who has submitted what, and returns (see MapDirector).
+ * their place, shows who has submitted what, and returns (see MapDirector). While the user has gone closer to a
+ * region with a click, the view stays there, and new submissions are pointed out from there.
  */
 export class VideoMapView {
   private readonly options: VideoMapOptions;
@@ -194,8 +201,15 @@ export class VideoMapView {
   private timer: any = null;
   private observer: ResizeObserver | null = null;
   private destroyed = false;
-  private drag: { x: number; y: number; moved: boolean } | null = null;
+  private drag: { x: number; y: number; startX: number; startY: number; moved: boolean } | null = null;
   private manualFlight: { started: number; duration: number; at: (t: number) => MapCamera } | null = null;
+
+  /** The text of the line at the top left, without what the view adds to it. */
+  private captionText = '';
+  /** What a click into the map does at the moment: nothing, go closer, or return to the overview. */
+  private clickDoes: 'nothing' | 'closer' | 'back' = 'nothing';
+  /** When the last click was acted on; the second click of a double click is not a click of its own. */
+  private lastClick = -Infinity;
 
   private positions = new Float32Array(1024);
   private colors = new Uint8Array(2048);
@@ -254,7 +268,8 @@ export class VideoMapView {
       this.canvas.addEventListener('pointerup', this.onPointerUp);
       this.canvas.addEventListener('pointercancel', this.onPointerUp);
       this.canvas.addEventListener('pointerleave', this.onPointerLeave);
-      this.canvas.addEventListener('dblclick', this.onDoubleClick);
+    } else {
+      this.canvas.addEventListener('click', this.onClick);
     }
     if (typeof ResizeObserver !== 'undefined') {
       this.observer = new ResizeObserver(() => this.resized());
@@ -293,6 +308,19 @@ export class VideoMapView {
     return this.director?.busy ?? false;
   }
 
+  /** True if a click into the map goes closer to the region that is clicked: the map is large enough for that to show more. */
+  get zoomable(): boolean {
+    return this.info != null && this.projection != null && regionView(this.info, this.projection, this.info.width / 2, this.info.height / 2, regionPixels(this.projection.width)) != null;
+  }
+
+  /** True while the view is where a click of the user has put it, closer than the overview. */
+  get zoomedIn(): boolean {
+    if (this.director != null) {
+      return this.director.holding;
+    }
+    return this.projection != null && this.camera.k > this.projection.k0 * 1.15;
+  }
+
   /** Where the cell of the item with the given index is drawn at the moment: its centre and its width in pixels of the host; null if there is no such cell. */
   locate(index: number): { x: number; y: number; width: number } | null {
     if (this.info == null || this.projection == null || index < 0 || index >= this.info.items) {
@@ -304,11 +332,17 @@ export class VideoMapView {
   }
 
   /**
-   * Sets the map to show, or null for none. A map that is already shown (same collection and version) is kept as
-   * it is, with its view and its submissions.
+   * Sets the map to show, or null for none. A map that is already shown (same collection, version and arrangement)
+   * is kept as it is, with its view and its submissions.
    */
   setMap(info: VideoMapInfo | null): void {
-    if (info != null && this.info != null && info.collectionId === this.info.collectionId && info.version === this.info.version) {
+    if (
+      info != null &&
+      this.info != null &&
+      info.collectionId === this.info.collectionId &&
+      info.version === this.info.version &&
+      (info.arrangement ?? 'NAME') === (this.info.arrangement ?? 'NAME')
+    ) {
       return;
     }
     this.releaseImages();
@@ -349,10 +383,33 @@ export class VideoMapView {
     this.message.style.display = shown ? '' : 'none';
   }
 
-  /** Sets the line of text at the top left of the map. */
+  /** Sets the line of text at the top left of the map. Where a click into the map does something, the line says what. */
   setCaption(text: string): void {
-    this.caption.textContent = text;
-    this.caption.style.display = text ? '' : 'none';
+    this.captionText = text;
+    this.updateCaption();
+  }
+
+  private updateCaption(): void {
+    if (this.captionText === '') {
+      this.caption.textContent = '';
+      this.caption.style.display = 'none';
+      return;
+    }
+    /* A map that is moved with the mouse has its instructions next to it. */
+    const hint = this.options.interactive || this.clickDoes === 'nothing' ? '' : this.clickDoes === 'back' ? 'click to return to the overview' : 'click the map to go closer';
+    this.caption.textContent = hint === '' ? this.captionText : `${this.captionText} · ${hint}`;
+    this.caption.style.display = '';
+  }
+
+  /** Finds out what a click into the map does now, and shows it: by the pointer and in the line at the top left. */
+  private updateClick(): void {
+    const does = this.info == null || this.projection == null ? 'nothing' : this.zoomedIn ? 'back' : this.zoomable ? 'closer' : 'nothing';
+    if (does !== this.clickDoes) {
+      this.clickDoes = does;
+      this.root.classList.toggle('vm-click-closer', does === 'closer');
+      this.root.classList.toggle('vm-click-back', does === 'back');
+      this.updateCaption();
+    }
   }
 
   /** Shows a notice at the top of the map (e.g., that the results of the task are hidden for now), or removes it with null. */
@@ -754,6 +811,7 @@ export class VideoMapView {
       }
       this.updateLabels([], 0);
       this.mini.classList.remove('vm-shown');
+      this.updateClick();
       return;
     }
     const now = performance.now();
@@ -862,6 +920,7 @@ export class VideoMapView {
 
     this.updateLabels(Array.from(pointed.entries()), now);
     this.updateMiniMap(pointed);
+    this.updateClick();
 
     if (animating) {
       this.invalidate();
@@ -1110,7 +1169,7 @@ export class VideoMapView {
     this.note.style.display = '';
   }
 
-  /* ── The mouse (interactive maps) ──────────────────────────────────────────────────────────────────────── */
+  /* ── The mouse ─────────────────────────────────────────────────────────────────────────────────────────── */
 
   private pointer(event: MouseEvent): { x: number; y: number } {
     const bounds = this.canvas.getBoundingClientRect();
@@ -1154,7 +1213,8 @@ export class VideoMapView {
       return;
     }
     this.manualFlight = null;
-    this.drag = { ...this.pointer(event), moved: false };
+    const at = this.pointer(event);
+    this.drag = { ...at, startX: at.x, startY: at.y, moved: false };
     this.canvas.setPointerCapture?.(event.pointerId);
     this.root.classList.add('vm-dragging');
   };
@@ -1173,15 +1233,21 @@ export class VideoMapView {
     if (from != null && to != null) {
       this.camera = this.confine({ ...this.camera, x: this.camera.x + from.x - to.x, y: this.camera.y + from.y - to.y });
     }
-    this.drag = { ...at, moved: true };
+    /* A hand that only trembles has not dragged anything: letting go is then a click. */
+    const moved = this.drag.moved || Math.hypot(at.x - this.drag.startX, at.y - this.drag.startY) > 4;
+    this.drag = { ...this.drag, ...at, moved };
     this.hideTip();
     this.invalidate();
   };
 
   private readonly onPointerUp = (event: PointerEvent) => {
+    const drag = this.drag;
     this.drag = null;
     this.canvas.releasePointerCapture?.(event.pointerId);
     this.root.classList.remove('vm-dragging');
+    if (drag != null && !drag.moved && event.type === 'pointerup') {
+      this.onClick(event);
+    }
   };
 
   private readonly onPointerLeave = () => {
@@ -1190,21 +1256,42 @@ export class VideoMapView {
     }
   };
 
-  /** A double click goes close to the place, or back to the overview from there. */
-  private readonly onDoubleClick = (event: MouseEvent) => {
+  /**
+   * A click into the map goes closer to the region that was clicked, if the map is large enough for that to show
+   * more; a click while the view is closer returns to the overview.
+   */
+  private readonly onClick = (event: MouseEvent) => {
     if (this.projection == null || this.info == null) {
       return;
     }
+    const now = performance.now();
+    if (now - this.lastClick < 350) {
+      return; /* The second click of a double click. */
+    }
     const at = this.pointer(event);
     const point = this.projection.unproject(this.camera, at.x, at.y);
-    const k0 = this.projection.k0;
-    /* Four times closer than the overview, at least at half of the full resolution - if the map allows that. */
-    const closer = Math.min(Math.max(2, k0), Math.max(k0 * 4, 0.5));
-    const back = this.camera.k > k0 * 1.15 || closer <= k0 * 1.15 || point == null;
-    const target = back ? this.projection.rest() : this.confine({ ...this.camera, x: point.x, y: point.y, k: closer });
-    const plan = planFlight(this.camera, target, this.projection.width);
-    this.manualFlight = { started: performance.now(), duration: Math.max(1, plan.duration), at: (t) => plan.at(t) };
-    this.hideTip();
+    const target =
+      this.zoomedIn || point == null || point.x < 0 || point.y < 0 || point.x > this.info.width || point.y > this.info.height
+        ? null
+        : regionView(this.info, this.projection, point.x, point.y, regionPixels(this.projection.width));
+    if (this.director != null) {
+      /* The director keeps the view there, whatever is submitted, until the next click. */
+      if (this.director.holding) {
+        this.director.letGo(now);
+      } else if (target != null) {
+        this.director.hold(target, now);
+      } else {
+        return;
+      }
+    } else {
+      if (!this.zoomedIn && target == null) {
+        return;
+      }
+      const plan = planFlight(this.camera, target ?? this.projection.rest(), this.projection.width);
+      this.manualFlight = { started: now, duration: Math.max(1, plan.duration), at: (t) => plan.at(t) };
+      this.hideTip();
+    }
+    this.lastClick = now;
     this.invalidate();
   };
 

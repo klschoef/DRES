@@ -19,6 +19,26 @@ const info: VideoMapInfo = {
   ],
 };
 
+/** A map of 100 x 100 cells: large enough for a click to go closer. */
+const large: VideoMapInfo = {
+  collectionId: 'large',
+  version: 'v1',
+  items: 10000,
+  columns: 100,
+  rows: 100,
+  cellWidth: 256,
+  cellHeight: 144,
+  width: 25600,
+  height: 14400,
+  tileSize: 512,
+  levels: [
+    { level: 0, width: 25600, height: 14400, tilesX: 50, tilesY: 29 },
+    { level: 1, width: 12800, height: 7200, tilesX: 25, tilesY: 15 },
+    { level: 2, width: 6400, height: 3600, tilesX: 13, tilesY: 8 },
+    { level: 3, width: 3200, height: 1800, tilesX: 7, tilesY: 4 },
+  ],
+};
+
 /** A small picture in one colour, in place of the images of the server. */
 function picture(color: string): string {
   const canvas = document.createElement('canvas');
@@ -46,7 +66,11 @@ describe('VideoMapView', () => {
     item: index == null ? 'elsewhere' : `v_${index + 1}`,
     color: '#ff0000',
   });
-  const text = (selector: string) => Array.from(host.querySelectorAll<HTMLElement>(selector)).filter((e) => e.style.display !== 'none').map((e) => e.innerText.replace(/\s+/g, ' ').trim());
+  /** The texts of the elements that are shown (neither hidden themselves nor within something that is). */
+  const text = (selector: string) =>
+    Array.from(host.querySelectorAll<HTMLElement>(selector))
+      .filter((e) => e.style.display !== 'none' && e.offsetParent !== null)
+      .map((e) => e.innerText.replace(/\s+/g, ' ').trim());
 
   beforeEach(() => {
     host = document.createElement('div');
@@ -54,12 +78,12 @@ describe('VideoMapView', () => {
     document.body.appendChild(host);
     requested = [];
     sources = {
-      overview: () => {
-        requested.push('overview');
+      overview: (map) => {
+        requested.push('overview' + (map.arrangement === 'COLOR' ? '@COLOR' : ''));
         return picture('#336699');
       },
-      tile: (_, level, x, y) => {
-        requested.push(`${level}/${x}/${y}`);
+      tile: (map, level, x, y) => {
+        requested.push(`${level}/${x}/${y}` + (map.arrangement === 'COLOR' ? '@COLOR' : ''));
         return picture('#993366');
       },
     };
@@ -232,6 +256,168 @@ describe('VideoMapView', () => {
     view.setMap(info);
     view.setWithheld(2);
     expect(text('.vm-note')).toEqual([]);
+  });
+
+  it('goes closer to the region that is clicked on a large map, and back to the overview with the next click', async () => {
+    host.style.width = '1900px';
+    host.style.height = '700px';
+    view = new VideoMapView(host, sources);
+    if (!view.supported) {
+      return; /* Nothing is drawn without WebGL. */
+    }
+    view.setMap(large);
+    view.setCaption('large · 10,000 videos');
+    await sleep(80);
+    const root = host.querySelector('.vm-root');
+    const canvas = host.querySelector('canvas');
+    const bounds = canvas.getBoundingClientRect();
+    const click = (x: number, y: number) => canvas.dispatchEvent(new MouseEvent('click', { clientX: bounds.left + x, clientY: bounds.top + y, bubbles: true }));
+    expect(view.zoomable).toBeTrue();
+    expect(view.zoomedIn).toBeFalse();
+    expect(root.classList.contains('vm-click-closer')).toBeTrue();
+    expect(text('.vm-caption')).toEqual(['large · 10,000 videos · click the map to go closer']);
+
+    /* A click on a cell in the middle of the map. */
+    const cell = 45 * 100 + 30;
+    const before = view.locate(cell);
+    click(before.x, before.y);
+    expect(view.zoomedIn).toBeTrue();
+    await sleep(1000);
+    expect(view.zoom).toBeGreaterThan(4);
+    const closer = view.locate(cell);
+    expect(Math.abs(closer.x - 950)).toBeLessThan(before.width); /* The cell that was clicked is at the focus ... */
+    expect(closer.width).toBeCloseTo(95, 0); /* ... a twentieth of the stage wide */
+    expect(root.classList.contains('vm-click-back')).toBeTrue();
+    expect(root.classList.contains('vm-click-closer')).toBeFalse();
+    expect(text('.vm-caption')).toEqual(['large · 10,000 videos · click to return to the overview']);
+    expect(host.querySelector('.vm-mini').classList.contains('vm-shown')).toBeTrue();
+    expect(requested.some((r) => /^[01]\//.test(r))).toBeTrue(); /* sharper images for the region */
+
+    /* What is submitted meanwhile is pointed out where it is, but the view stays. */
+    const zoom = view.zoom;
+    view.setSubmissions([], false);
+    view.setSubmissions([submission('a', cell + 1, 'beta1'), submission('b', 9000, 'gamma1')], true);
+    await sleep(700);
+    expect(view.zoom).toBeCloseTo(zoom, 9);
+    expect(text('.vm-label')).toEqual(['beta1 v_4532']);
+    expect(text('.vm-note')).toEqual(['2 submissions on 2 videos']);
+
+    /* The next click returns to the overview; the second click of a double click is not a click of its own. */
+    click(300, 300);
+    click(300, 300);
+    expect(view.zoomedIn).toBeFalse();
+    await sleep(1000);
+    expect(view.zoom).toBeCloseTo(1, 6);
+    expect(root.classList.contains('vm-click-closer')).toBeTrue();
+    expect(host.querySelector('.vm-mini').classList.contains('vm-shown')).toBeFalse();
+
+    /* Beside the map there is nothing to go closer to. */
+    click(8, 20);
+    await sleep(300);
+    expect(view.zoomedIn).toBeFalse();
+    expect(view.zoom).toBeCloseTo(1, 6);
+
+    /* Submissions are flown to again. */
+    view.setSubmissions([submission('a', cell + 1, 'beta1'), submission('b', 9000, 'gamma1'), submission('c', 2020, 'alpha2')], true);
+    await sleep(900);
+    expect(view.zoom).toBeGreaterThan(4);
+    expect(view.zoomedIn).toBeFalse(); /* a close-up of the view itself, not one the user asked for */
+  }, 12000);
+
+  it('does not go closer on a map that is small enough to show its thumbnails as they are', async () => {
+    host.style.width = '1900px';
+    host.style.height = '700px';
+    view = new VideoMapView(host, sources);
+    view.setMap(info);
+    view.setCaption('small · 400 videos');
+    await sleep(80);
+    const root = host.querySelector('.vm-root');
+    const canvas = host.querySelector('canvas');
+    const bounds = canvas.getBoundingClientRect();
+    expect(view.zoomable).toBeFalse();
+    canvas.dispatchEvent(new MouseEvent('click', { clientX: bounds.left + 950, clientY: bounds.top + 400, bubbles: true }));
+    await sleep(400);
+    expect(view.zoomedIn).toBeFalse();
+    expect(view.zoom).toBeCloseTo(1, 9);
+    expect(root.classList.contains('vm-click-closer')).toBeFalse();
+    expect(root.classList.contains('vm-click-back')).toBeFalse();
+    expect(text('.vm-caption')).toEqual(['small · 400 videos']);
+  });
+
+  it('goes closer with a click on a flat map, too, and tells a click from a drag', async () => {
+    host.style.width = '1400px';
+    host.style.height = '600px';
+    view = new VideoMapView(host, sources, { tilted: false, interactive: true });
+    if (!view.supported) {
+      return; /* Nothing is drawn without WebGL. */
+    }
+    view.setMap(large);
+    view.setCaption('large');
+    await sleep(80);
+    const canvas = host.querySelector('canvas');
+    const bounds = canvas.getBoundingClientRect();
+    const press = (x: number, y: number, moveX = 0, moveY = 0) => {
+      const at = { clientX: Math.round(bounds.left + x), clientY: Math.round(bounds.top + y), bubbles: true, cancelable: true, button: 0, pointerId: 1 };
+      canvas.dispatchEvent(new PointerEvent('pointerdown', at));
+      if (moveX !== 0 || moveY !== 0) {
+        canvas.dispatchEvent(new PointerEvent('pointermove', { ...at, clientX: at.clientX + moveX, clientY: at.clientY + moveY }));
+      }
+      canvas.dispatchEvent(new PointerEvent('pointerup', { ...at, clientX: at.clientX + moveX, clientY: at.clientY + moveY }));
+    };
+    expect(view.zoomable).toBeTrue();
+    expect(text('.vm-caption')).toEqual(['large']); /* The instructions for the mouse are next to such a map, not on it. */
+
+    const cell = 70 * 100 + 20;
+    const before = view.locate(cell);
+    press(before.x, before.y);
+    expect(view.zoomedIn).toBeFalse(); /* on its way */
+    await sleep(1000);
+    expect(view.zoomedIn).toBeTrue();
+    const closer = view.locate(cell);
+    expect(closer.width).toBeCloseTo(70, 0); /* a twentieth of the stage */
+    expect(Math.abs(closer.x - 700)).toBeLessThan(before.width + 1);
+    expect(Math.abs(closer.y - 300)).toBeLessThan(before.width + 1);
+
+    /* Dragging moves the map and is no click. */
+    press(700, 300, 60, -20);
+    await sleep(100);
+    expect(view.zoomedIn).toBeTrue();
+    expect(view.locate(cell).x).toBeCloseTo(closer.x + 60, 0);
+    expect(view.locate(cell).width).toBeCloseTo(70, 0);
+
+    /* A hand that trembles has not dragged: this is a click, back to the overview. */
+    await sleep(400);
+    press(500, 200, 2, 1);
+    await sleep(1000);
+    expect(view.zoomedIn).toBeFalse();
+    expect(view.zoom).toBeCloseTo(1, 6);
+
+    /* From a view the wheel has gone to, a click returns as well. */
+    canvas.dispatchEvent(new WheelEvent('wheel', { clientX: bounds.left + 700, clientY: bounds.top + 300, deltaY: -600, bubbles: true, cancelable: true }));
+    expect(view.zoomedIn).toBeTrue();
+    await sleep(400);
+    press(700, 300);
+    await sleep(1000);
+    expect(view.zoom).toBeCloseTo(1, 6);
+  }, 12000);
+
+  it('shows the same map in another arrangement as another map', async () => {
+    view = new VideoMapView(host, sources);
+    view.setMap({ ...info, arrangement: 'NAME' });
+    view.setSubmissions([submission('a', 5)], false);
+    expect(text('.vm-note')).toEqual(['1 submission on 1 video']);
+    view.setMap({ ...info }); /* No arrangement is the order of the names. */
+    expect(text('.vm-note')).toEqual(['1 submission on 1 video']);
+    const before = requested.length;
+    view.setMap({ ...info, arrangement: 'COLOR' });
+    expect(text('.vm-note')).toEqual([]); /* The submissions have other places there; they are set again. */
+    /* The images of the other arrangement are asked for (the overview for the map and for the small map in the corner). */
+    expect(new Set(requested.slice(before))).toEqual(new Set(['overview@COLOR']));
+    expect(new Set(requested.slice(0, before))).toEqual(new Set(['overview']));
+    expect((host.querySelector('.vm-mini-image') as HTMLImageElement).src).toContain('data:image/png');
+    view.setSubmissions([submission('a', 17)], false);
+    view.setMap({ ...info, arrangement: 'COLOR' });
+    expect(text('.vm-note')).toEqual(['1 submission on 1 video']);
   });
 
   it('keeps a map that is set again, and starts anew with another one', async () => {

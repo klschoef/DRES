@@ -32,6 +32,15 @@
   cursor: grabbing;
 }
 
+/* What a click into a map does that is not moved with the mouse: go closer to the region, or return to the overview. */
+.vm-root:not(.vm-interactive).vm-click-closer .vm-canvas {
+  cursor: zoom-in;
+}
+
+.vm-root:not(.vm-interactive).vm-click-back .vm-canvas {
+  cursor: zoom-out;
+}
+
 .vm-empty .vm-canvas {
   visibility: hidden;
 }

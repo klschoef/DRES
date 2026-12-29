@@ -89,6 +89,9 @@ export interface DirectorStep {
  * waiting. Submissions that arrive together and are close to each other are shown in one close-up. When there are
  * more submissions than the view can go to, it stays at the overview and points them out from there.
  *
+ * The user can ask for a view of their own (a click into the map). The director then stays there until it is let
+ * go again, and points out what is submitted in the meantime from where it is.
+ *
  * The director knows nothing of the page: it is given the time and says where the view is and what is pointed out.
  */
 export class MapDirector {
@@ -103,7 +106,10 @@ export class MapDirector {
 
   private waiting: Array<MapPing & { arrived: number }> = [];
   private arrivals: number[] = [];
-  private flight: { plan: MapFlight; started: number; to: 'place' | 'rest'; target: MapCamera } | null = null;
+  private flight: { plan: MapFlight; started: number; to: 'place' | 'rest' | 'held'; target: MapCamera } | null = null;
+
+  /** The view the user has asked for, while the director is to stay there. */
+  private held: MapCamera | null = null;
 
   /** The place the view is at, or on its way to. */
   private place: { bounds: MapRect; ids: Set<string>; arrived: number | null; until: number } | null = null;
@@ -127,10 +133,35 @@ export class MapDirector {
     return this.flight != null ? this.flight.target : null;
   }
 
+  /** True while the view stays where the user has put it (see hold()). */
+  get holding(): boolean {
+    return this.held != null;
+  }
+
+  /**
+   * Goes to the given view and stays there until letGo() is called. What is submitted in the meantime is pointed
+   * out from there, without going to its place.
+   */
+  hold(target: MapCamera, now: number): void {
+    this.release(now, 0);
+    this.place = null;
+    this.held = { ...target };
+    this.flight = { plan: planFlight(this.camera, target, this.projection.width), started: now, to: 'held', target: { ...target } };
+  }
+
+  /** Ends hold(): the view returns to the overview and goes to the places of new submissions again. */
+  letGo(now: number): void {
+    if (this.held != null) {
+      this.held = null;
+      this.goToRest(now);
+    }
+  }
+
   /** To be called when the size of the stage has changed: the view returns to the overview at once. */
   relayout(now: number): void {
     this.release(now, 0);
     this.place = null;
+    this.held = null;
     this.flight = null;
     this.camera = this.projection.rest();
   }
@@ -141,8 +172,9 @@ export class MapDirector {
     this.arrivals = [];
     this.highlights = [];
     this.busy = false;
-    if (this.place != null || this.flight != null) {
+    if (this.place != null || this.flight != null || this.held != null) {
       this.place = null;
+      this.held = null;
       this.goToRest(now);
     }
   }
@@ -176,8 +208,8 @@ export class MapDirector {
       this.busy = false;
     }
 
-    if (this.busy) {
-      /* Everything is pointed out from the overview. */
+    if (this.busy || this.held != null) {
+      /* Everything is pointed out from where the view is: the overview, or the view the user has asked for. */
       this.waiting.forEach((ping) => this.flash(ping, now));
       this.waiting = [];
       if (this.place != null) {
@@ -230,7 +262,7 @@ export class MapDirector {
           this.place = null;
         }
       }
-    } else if (this.waiting.length > 0 && !this.busy) {
+    } else if (this.waiting.length > 0 && !this.busy && this.held == null) {
       /* At the overview, or on the way back to it. */
       this.goToNextPlace(now);
     }

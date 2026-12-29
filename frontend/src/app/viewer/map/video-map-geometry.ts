@@ -17,10 +17,15 @@ export interface VideoMapLevel {
   tilesY: number;
 }
 
-/** A map as the server describes it (ApiMediaMapInfo). */
+/** The ways the items of a map are arranged: in the order of their names, or by the colours of their thumbnails. */
+export type VideoMapArrangement = 'NAME' | 'COLOR';
+
+/** A map as the server describes it (ApiMediaMapInfo), in one of its arrangements. */
 export interface VideoMapInfo {
   collectionId: string;
   version: string;
+  /** The arrangement that is shown; the order of the names if it is not said. The geometry is the same for both. */
+  arrangement?: VideoMapArrangement;
   items: number;
   columns: number;
   rows: number;
@@ -240,6 +245,46 @@ export class MapProjection {
     k = Math.min(k, (0.6 * this.width * shrink) / Math.max(rect.width, 1), (0.5 * this.planeDepth) / Math.max(rect.height, 1));
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, k: Math.max(k, this.k0), f };
   }
+}
+
+/** How wide a cell is on the screen after a click into the map: a twentieth of the stage, so that a region and not a single video is shown. */
+export function regionPixels(stageWidth: number): number {
+  return Math.min(120, Math.max(64, stageWidth * 0.05));
+}
+
+/** A click into the map only goes closer if that shows the cells at least this much larger than the overview does. */
+export const REGION_GAIN = 2;
+
+/**
+ * The view that shows the region around the given point of the map large, for a click into the map: so close that
+ * a cell is about cellPixels wide, with the point at the focus. Near the edges of the map the view is moved, so
+ * that it shows the map and not what is beside it; the point is then off the focus, but still in view.
+ *
+ * @return The view, or null if the map is so small that it would hardly be closer than the overview.
+ */
+export function regionView(info: VideoMapInfo, projection: MapProjection, x: number, y: number, cellPixels: number): MapCamera | null {
+  const target = projection.closeUp({ x, y, width: 0, height: 0 }, info.cellWidth, cellPixels);
+  if (target.k < projection.k0 * REGION_GAIN) {
+    return null;
+  }
+  const within = (value: number, low: number, high: number, middle: number) => (low > high ? middle : Math.min(high, Math.max(low, value)));
+  const k = target.k;
+  const f = target.f;
+  /* What the stage shows of the map in front of the focus (towards the bottom of the stage) and behind it. A tilted map may end in the upper half of the stage. */
+  const front = projection.tilted ? f / k : projection.height / 2 / k;
+  const behind = projection.tilted ? (0.45 * (projection.planeDepth - f)) / k : projection.height / 2 / k;
+  const centreY = within(y, behind, info.height - front, info.height / 2);
+  /* ... and to the left and right of the focus. */
+  const half = ((projection.width / 2) * projection.shrink(f)) / k;
+  let centreX = within(x, half, info.width - half, info.width / 2);
+  /*
+   * The point itself has to stay in view, with half a cell around it. A tilted map shows less to the left and
+   * right at the front than at the focus, so in its front corners this moves the view off the map a little.
+   */
+  const depth = Math.max(0, f + (centreY - y) * k);
+  const reach = Math.max(0, ((projection.width / 2) * projection.shrink(depth)) / k - info.cellWidth / 2);
+  centreX = Math.min(x + reach, Math.max(x - reach, centreX));
+  return { x: centreX, y: centreY, k, f };
 }
 
 /** A movement of the view from one place to another. */

@@ -23,6 +23,7 @@ import { ClipboardModule } from '@angular/cdk/clipboard';
 import { MatSortModule } from '@angular/material/sort';
 import { MatSelectModule } from '@angular/material/select';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { CollectionScanDialogComponent } from './collection-maintenance/collection-scan-dialog.component';
 import { CollectionReportDialogComponent } from './collection-maintenance/collection-report-dialog.component';
 import { CollectionIssueListComponent } from './collection-maintenance/collection-issue-list.component';
@@ -50,6 +51,7 @@ import { CollectionMapDialogComponent } from './collection-maintenance/collectio
     MatListModule,
     MatProgressSpinnerModule,
     MatProgressBarModule,
+    MatButtonToggleModule,
     MatMenuModule,
   ],
   exports: [CollectionViewerComponent, CollectionListComponent],

@@ -1,9 +1,10 @@
-import { AfterViewInit, Component, ElementRef, Input, NgZone, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, Input, NgZone, OnChanges, OnDestroy, SimpleChanges, ViewChild } from '@angular/core';
 import { MatCardModule } from '@angular/material/card';
 import { Observable, of, Subscription } from 'rxjs';
 import { catchError, exhaustMap, filter, map, startWith, withLatestFrom } from 'rxjs/operators';
 import { ApiEvaluationInfo, ApiEvaluationMap, ApiEvaluationState, EvaluationAdministratorService } from '../../../../openapi';
 import { AppConfig } from '../../app.config';
+import { VideoMapArrangement } from './video-map-geometry';
 import { videoMapSources } from './video-map-sources';
 import { VideoMapSubmission, VideoMapView } from './video-map-view';
 
@@ -17,6 +18,9 @@ import { VideoMapSubmission, VideoMapView } from './video-map-view';
  * away (see ApiEvaluationMap.withheld), and the labels name the users, not the videos. When the task has ended, what
  * was held back appears, the view flies to the correct submissions among it, and the labels name the videos, too.
  *
+ * The map exists in up to two arrangements: in the order of the names of the videos, and arranged by the colours of
+ * their thumbnails. Which one is shown is an input; a submitted video has a place in each of them.
+ *
  * The component fills the window from its position downwards.
  */
 @Component({
@@ -28,9 +32,12 @@ import { VideoMapSubmission, VideoMapView } from './video-map-view';
   `,
   imports: [MatCardModule],
 })
-export class VideoMapComponent implements AfterViewInit, OnDestroy {
+export class VideoMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() info: Observable<ApiEvaluationInfo>;
   @Input() state: Observable<ApiEvaluationState>;
+
+  /** The arrangement of the map to show. */
+  @Input() arrangement: VideoMapArrangement = 'NAME';
 
   @ViewChild('host') host: ElementRef<HTMLElement>;
 
@@ -45,6 +52,9 @@ export class VideoMapComponent implements AfterViewInit, OnDestroy {
 
   /** True while submissions of the running task are held back, so that the map does not show them. */
   private held = false;
+
+  /** What the server has said last, to show it again in the other arrangement at once. */
+  private last: { state: ApiEvaluationState; result: ApiEvaluationMap | null; error: any; info: ApiEvaluationInfo | null } | null = null;
 
   private readonly onResize = () => this.fit();
 
@@ -73,8 +83,16 @@ export class VideoMapComponent implements AfterViewInit, OnDestroy {
       )
       .subscribe(([{ state, result, error }, info]) => {
         this.fit();
+        this.last = { state, result, error, info };
         this.zone.runOutsideAngular(() => this.show(state, result, error, info));
       });
+  }
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes.arrangement != null && !changes.arrangement.firstChange && this.last != null) {
+      const { state, result, error, info } = this.last;
+      this.zone.runOutsideAngular(() => this.show(state, result, error, info));
+    }
   }
 
   ngOnDestroy(): void {
@@ -111,12 +129,25 @@ export class VideoMapComponent implements AfterViewInit, OnDestroy {
       this.shown = null;
       return;
     }
+    const byColor = this.arrangement === 'COLOR';
+    if (byColor && !result.map.color) {
+      /* A map that was generated before there was a second arrangement, or whose colours could not be sorted. */
+      view.setMap(null);
+      view.setCaption('');
+      view.setBanner(null);
+      view.setMessage(
+        `The map of the media collection "${collection}" is not arranged by colour yet. ` +
+          'An administrator can add that arrangement in the management of the media collection (button "Video map", then "Update map").'
+      );
+      this.shown = null;
+      return;
+    }
     view.setMessage(null);
-    view.setMap(result.map);
-    view.setCaption(`${collection} · ${result.map.items.toLocaleString('en-US')} videos`);
+    view.setMap({ ...result.map, arrangement: this.arrangement });
+    view.setCaption(`${collection} · ${result.map.items.toLocaleString('en-US')} videos${byColor ? ' · arranged by colour' : ''}`);
 
     /* The submissions on the map are those of one task; with another task (or another map), the map starts anew. */
-    const key = `${result.map.collectionId}|${result.map.version}|${result.taskTemplateId}|${result.taskId ?? ''}`;
+    const key = `${result.map.collectionId}|${result.map.version}|${this.arrangement}|${result.taskTemplateId}|${result.taskId ?? ''}`;
     const first = key !== this.shown;
     if (first) {
       view.clearSubmissions();
@@ -156,7 +187,7 @@ export class VideoMapComponent implements AfterViewInit, OnDestroy {
     view.setSubmissions(
       (result.submissions ?? []).map((submission) => ({
         id: submission.id,
-        index: submission.index ?? null,
+        index: (byColor ? submission.colorIndex : submission.index) ?? null,
         status: submission.status,
         who: submission.memberName,
         item: ended ? submission.itemName : null,

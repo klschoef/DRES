@@ -22,6 +22,7 @@ import { ViewerPreset } from './model/run-viewer-preset';
 import { ViewerDefaultLayout } from './model/viewer-default-layout';
 import { ViewerIdentity } from './viewer-identity.interceptor';
 import { ScoreScope } from './score-scope.interceptor';
+import { VideoMapArrangement } from './map/video-map-geometry';
 
 @Component({
     selector: 'app-run-viewer',
@@ -254,7 +255,9 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
         && RunViewerComponent.MAP_LAYOUTS.includes(bottom?.name);
     });
     try {
-      this.mapView = this.document.defaultView.sessionStorage.getItem(RunViewerComponent.MAP_VIEW_KEY) === 'true';
+      const remembered = this.document.defaultView.sessionStorage.getItem(RunViewerComponent.MAP_VIEW_KEY);
+      /* 'true' is what was remembered when there was only the map in the order of the names. */
+      this.mapView = remembered === 'COLOR' ? 'COLOR' : remembered === 'NAME' || remembered === 'true' ? 'NAME' : null;
     } catch (e) {
       /* No storage in this browser; the map is off until it is switched on. */
     }
@@ -263,11 +266,14 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
   /** The widgets at the bottom of the layouts in which the map can be shown ("Ranked View" and "Ranked View, fixed team bar"). */
   private static readonly MAP_LAYOUTS = ['ranked_team_score', 'follow_team_score'];
 
-  /** Where the browser remembers that the map is switched on, so that it is still on after the page has been reloaded. */
+  /** Where the browser remembers which map is switched on, so that it is still on after the page has been reloaded. */
   private static readonly MAP_VIEW_KEY = 'dres.viewer.map';
 
-  /** True, if the user has switched from the scores to the map of the media collection (see mapMode). */
-  mapView = false;
+  /**
+   * The map of the media collection the user has switched to from the scores (see mapMode): the videos in the
+   * order of their names, or arranged by the colours of their thumbnails. Null while the scores are shown.
+   */
+  mapView: VideoMapArrangement | null = null;
 
   /** True, if the map can be shown: to an administrator, in one of the ranked layouts of a synchronous evaluation. */
   mapAvailable = false;
@@ -279,14 +285,18 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
    * team bar are hidden, the task is at the top in the whole width, and the map is below it.
    */
   get mapMode(): boolean {
-    return this.mapView && this.mapAvailable;
+    return this.mapView != null && this.mapAvailable;
   }
 
-  /** Switches between the scores and the map of the media collection. */
-  toggleMapView(): void {
-    this.mapView = !this.mapView;
+  /** Shows the map of the media collection in the given arrangement, or the scores again if that map is what is shown. */
+  toggleMapView(arrangement: VideoMapArrangement): void {
+    this.mapView = this.mapMode && this.mapView === arrangement ? null : arrangement;
     try {
-      this.document.defaultView.sessionStorage.setItem(RunViewerComponent.MAP_VIEW_KEY, String(this.mapView));
+      if (this.mapView != null) {
+        this.document.defaultView.sessionStorage.setItem(RunViewerComponent.MAP_VIEW_KEY, this.mapView);
+      } else {
+        this.document.defaultView.sessionStorage.removeItem(RunViewerComponent.MAP_VIEW_KEY);
+      }
     } catch (e) {
       /* Not remembered, then. */
     }

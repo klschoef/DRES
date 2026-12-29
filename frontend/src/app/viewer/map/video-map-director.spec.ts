@@ -1,5 +1,5 @@
 import { MAP_TIMING, MapDirector, MapPing } from './video-map-director';
-import { cellRect, MapProjection, VideoMapInfo } from './video-map-geometry';
+import { cellRect, MapProjection, regionView, VideoMapInfo } from './video-map-geometry';
 
 /** A map of 100 x 100 cells. */
 const info: VideoMapInfo = {
@@ -238,6 +238,83 @@ describe('MapDirector', () => {
     expect(director.highlights.length).toBe(1); /* still pointed out, from the overview */
     run(MAP_TIMING.afterglow + 100);
     expect(director.highlights).toEqual([]);
+  });
+
+  it('stays where the user has put it until it is let go, and points out submissions from there', () => {
+    const cell = cellRect(info, at(30, 60));
+    const target = regionView(info, projection, cell.x + cell.width / 2, cell.y + cell.height / 2, 95);
+    expect(target).not.toBeNull();
+    expect(director.holding).toBeFalse();
+    director.hold(target, now);
+    expect(director.holding).toBeTrue();
+    expect(director.destination).toEqual(target);
+    let step = run(900);
+    expect(director.camera).toEqual(target);
+    expect(step.moving).toBeFalse();
+    expect(step.wake).toBeNull(); /* Nothing to wait for: the view stays for as long as the user wants. */
+    expect(director.away).toBeFalse();
+
+    /* A submission next to the place and one far away: both are pointed out, the view does not move. */
+    director.add([ping(at(31, 60), 'near'), ping(at(90, 5), 'far')], now);
+    step = run(100);
+    expect(director.camera).toEqual(target);
+    expect(step.moving).toBeFalse();
+    expect(director.highlights.map((h) => h.who)).toEqual(['near', 'far']);
+    expect(director.highlights.every((h) => h.labelled && isFinite(h.until))).toBeTrue();
+    expect(onStage(at(31, 60)).x).toBeGreaterThan(0);
+    expect(onStage(at(31, 60)).x).toBeLessThan(1900);
+    run(MAP_TIMING.flash + 100);
+    expect(director.highlights).toEqual([]);
+    expect(director.camera).toEqual(target);
+
+    /* Many at once change nothing about that. */
+    director.add(Array.from({ length: 12 }, (_, i) => ping(at(5 + i * 7, 20))), now);
+    run(200);
+    expect(director.camera).toEqual(target);
+    expect(director.highlights.length).toBe(12);
+    expect(director.highlights.filter((h) => h.labelled).length).toBe(MAP_TIMING.labels);
+    run(10000);
+    expect(director.camera).toEqual(target);
+    expect(director.holding).toBeTrue();
+
+    /* Let go, the view returns to the overview and goes to the next submission again. */
+    director.letGo(now);
+    expect(director.holding).toBeFalse();
+    run(1000);
+    expect(atRest()).toBeTrue();
+    director.add([ping(at(70, 70))], now);
+    run(850);
+    expect(director.away).toBeTrue();
+    expect(atRest()).toBeFalse();
+    director.letGo(now); /* Nothing is held: nothing happens. */
+    expect(director.away).toBeTrue();
+  });
+
+  it('takes the view over from a close-up, and gives it up when everything is forgotten or the stage changes', () => {
+    /* On its way to a submission, the user clicks elsewhere. */
+    director.add([ping(at(40, 40))], now);
+    run(400);
+    expect(director.away).toBeTrue();
+    const target = regionView(info, projection, 20000, 3000, 95);
+    director.hold(target, now);
+    expect(director.away).toBeFalse();
+    run(1000);
+    expect(director.camera).toEqual(target);
+    expect(director.highlights.length).toBe(1); /* The submission is still pointed out for a while ... */
+    run(MAP_TIMING.afterglow + 100);
+    expect(director.highlights).toEqual([]); /* ... and then no longer. */
+
+    director.clear(now);
+    expect(director.holding).toBeFalse();
+    run(1000);
+    expect(atRest()).toBeTrue();
+
+    director.hold(target, now);
+    run(1000);
+    projection.layout(1200, 500, 12);
+    director.relayout(now);
+    expect(director.holding).toBeFalse();
+    expect(director.camera).toEqual(projection.rest());
   });
 
   it('changes the verdict of a submission that is pointed out', () => {

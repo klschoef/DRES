@@ -8,6 +8,7 @@ import {
   ConfirmationDialogComponent,
   ConfirmationDialogComponentData,
 } from '../../shared/confirmation-dialog/confirmation-dialog.component';
+import { VideoMapArrangement } from '../../viewer/map/video-map-geometry';
 import { videoMapSources } from '../../viewer/map/video-map-sources';
 import { VideoMapView } from '../../viewer/map/video-map-view';
 
@@ -22,7 +23,8 @@ const POLL_INTERVAL = 1500;
 /**
  * Dialog for the video map of a media collection: a grid with one thumbnail per video, which the viewer can show
  * with the submissions on it. The dialog starts, follows and cancels the generation of the map, which runs on the
- * server (also when the dialog is closed), and shows the map that exists.
+ * server (also when the dialog is closed), and shows the map that exists, in either of its two arrangements: in the
+ * order of the names of the videos, or arranged by the colours of their thumbnails.
  */
 @Component({
   selector: 'app-collection-map-dialog',
@@ -46,8 +48,17 @@ export class CollectionMapDialogComponent implements AfterViewInit, OnDestroy {
   private polling: Subscription | null = null;
   private readonly destroyed = new Subject<void>();
 
+  /** The arrangement of the map the user wants to see. */
+  arrangement: VideoMapArrangement = 'NAME';
+
   /** The version of the map whose names have been loaded or are being loaded. */
   private namesOf: string | null = null;
+
+  /** The names of the videos of that version in the order of their names, and where they are in the arrangement by colour. */
+  private index: { version: string; names: string[]; colorOrder: number[] | null } | null = null;
+
+  /** The map that is shown (version and arrangement), to tell when its names have to be set again. */
+  private shown: string | null = null;
 
   /** The progress when this dialog first saw the current phase of the generation, to estimate the time that is left. */
   private since: { phase: string; started: number; time: number; done: number } | null = null;
@@ -102,7 +113,24 @@ export class CollectionMapDialogComponent implements AfterViewInit, OnDestroy {
 
   /** What the generation is doing. */
   get phase(): string {
-    return this.status?.job?.phase === 'TILES' ? 'Putting the map together…' : 'Reading a frame from every video…';
+    switch (this.status?.job?.phase) {
+      case 'TILES':
+        return 'Putting the map together, in both arrangements…';
+      case 'COLORS':
+        return 'Arranging the videos by colour…';
+      default:
+        return 'Reading a frame from every video…';
+    }
+  }
+
+  /** The arrangement that is shown: the one the user wants, if the map exists in it. */
+  get shownArrangement(): VideoMapArrangement {
+    return this.arrangement === 'COLOR' && this.status?.map?.color ? 'COLOR' : 'NAME';
+  }
+
+  setArrangement(arrangement: VideoMapArrangement) {
+    this.arrangement = arrangement === 'COLOR' ? 'COLOR' : 'NAME';
+    this.showMap();
   }
 
   /** True, if the collection has other videos than when the map was generated (by their number). */
@@ -221,9 +249,10 @@ export class CollectionMapDialogComponent implements AfterViewInit, OnDestroy {
 
     /* The map itself, and the names of its videos for the pointer. */
     const map = status.map ?? null;
-    this.zone.runOutsideAngular(() => this.view?.setMap(map));
+    this.showMap();
     if (map == null) {
       this.namesOf = null;
+      this.index = null;
     } else if (this.namesOf !== map.version) {
       this.namesOf = map.version;
       this.collectionService
@@ -232,11 +261,35 @@ export class CollectionMapDialogComponent implements AfterViewInit, OnDestroy {
         .subscribe({
           next: (index) => {
             if (index.version === this.namesOf) {
-              this.view?.setNames(index.names);
+              this.index = { version: index.version, names: index.names, colorOrder: index.colorOrder ?? null };
+              this.showNames();
             }
           },
           error: () => (this.namesOf = null) /* Tried again with the next state. */,
         });
     }
+  }
+
+  /** Shows the map in the arrangement that is wanted, if the map exists in it. */
+  private showMap() {
+    const map = this.status?.map ?? null;
+    const arrangement = this.shownArrangement;
+    const shown = map != null ? `${map.version}|${arrangement}` : null;
+    this.zone.runOutsideAngular(() => this.view?.setMap(map != null ? { ...map, arrangement } : null));
+    if (shown !== this.shown) {
+      this.shown = shown;
+      this.showNames(); /* A map that is new to the view has no names yet. */
+    }
+  }
+
+  /** Tells the view the names of the videos in the order of the cells of the arrangement that is shown. */
+  private showNames() {
+    const map = this.status?.map ?? null;
+    const index = this.index;
+    if (this.view == null || map == null || index == null || index.version !== map.version) {
+      return;
+    }
+    const byColor = this.shownArrangement === 'COLOR' && index.colorOrder != null && index.colorOrder.length === index.names.length;
+    this.view.setNames(byColor ? index.colorOrder.map((item) => index.names[item]) : index.names);
   }
 }

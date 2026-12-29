@@ -7,6 +7,9 @@ import {
   MapCamera,
   MapProjection,
   planFlight,
+  REGION_GAIN,
+  regionPixels,
+  regionView,
   tilesFor,
   VideoMapInfo,
 } from './video-map-geometry';
@@ -233,6 +236,97 @@ describe('the projection of the video map', () => {
       expect(isFinite(corner.x) && isFinite(corner.y)).toBeTrue();
     }
     expect(corners[0].y).toBeLessThan(0); /* far behind the back edge of the map */
+  });
+});
+
+describe('the view of a region of the video map, for a click', () => {
+  const stage = (info: VideoMapInfo, tilted: boolean, width = 1900, height = 700) => {
+    const projection = new MapProjection(info.width, info.height, tilted);
+    projection.layout(width, height, tilted ? 12 : 8);
+    return projection;
+  };
+
+  it('makes a cell a twentieth of the stage wide, within limits', () => {
+    expect(regionPixels(1900)).toBeCloseTo(95, 6);
+    expect(regionPixels(600)).toBe(64);
+    expect(regionPixels(4000)).toBe(120);
+  });
+
+  it('shows the region around the point, with the point at the focus', () => {
+    const info = mapOf(27000); /* 165 x 164 cells */
+    const projection = stage(info, true);
+    const point = { x: info.width * 0.4, y: info.height * 0.6 };
+    const view = regionView(info, projection, point.x, point.y, regionPixels(projection.width));
+    expect(view).not.toBeNull();
+    expect(view.x).toBeCloseTo(point.x, 6);
+    expect(view.y).toBeCloseTo(point.y, 6);
+    expect(view.k / projection.k0).toBeGreaterThan(8); /* much closer than the overview ... */
+    const shown = projection.project(view, point.x, point.y);
+    expect(shown.x).toBeCloseTo(950, 4);
+    expect(info.cellWidth * shown.scale).toBeCloseTo(95, 4); /* ... with cells of the wanted width */
+    /* A region, not a single video: about twenty columns at the focus, and several rows. */
+    const visible = projection.visible(view);
+    const rows = (visible[3].y - visible[0].y) / info.cellHeight;
+    expect(rows).toBeGreaterThan(8);
+    expect(rows).toBeLessThan(40);
+  });
+
+  it('stays on the map near its edges, and keeps the point in view', () => {
+    const info = mapOf(27000);
+    for (const tilted of [true, false]) {
+      const projection = stage(info, tilted);
+      const pixels = regionPixels(projection.width);
+      for (const [x, y] of [[0, 0], [info.width, 0], [0, info.height], [info.width, info.height], [info.width / 2, 0], [info.width / 2, info.height], [5, info.height / 2]]) {
+        const view = regionView(info, projection, x, y, pixels);
+        const shown = projection.project(view, x, y);
+        expect(shown.scale).toBeGreaterThan(0);
+        expect(shown.x).toBeGreaterThan(-1);
+        expect(shown.x).toBeLessThan(projection.width + 1);
+        expect(shown.y).toBeGreaterThan(-1);
+        expect(shown.y).toBeLessThan(projection.height + 1);
+        /* The front of the stage shows the map, not what is in front of it. */
+        expect(view.x).toBeGreaterThan(0);
+        expect(view.x).toBeLessThan(info.width);
+        const front = tilted ? view.y + view.f / view.k : view.y + projection.height / 2 / view.k;
+        expect(front).toBeLessThan(info.height + 1e-6);
+      }
+      /* At the middle of the left edge, the stage shows the map from its edge on - nothing of what is beside it. */
+      const edge = regionView(info, projection, info.cellWidth, info.height / 2, pixels);
+      const half = ((projection.width / 2) * projection.shrink(edge.f)) / edge.k;
+      expect(edge.x - half).toBeCloseTo(0, 6);
+      expect(edge.y).toBeCloseTo(info.height / 2, 6);
+      /* In a corner at the front of a tilted map, less is in view to the left and right: the point comes first. */
+      const corner0 = regionView(info, projection, 0, info.height, pixels);
+      expect(projection.project(corner0, 0, info.height).x).toBeGreaterThan(20);
+      /* The same closeness everywhere. */
+      const middle = regionView(info, projection, info.width / 2, info.height / 2, pixels);
+      const corner = regionView(info, projection, 0, 0, pixels);
+      expect(corner.k).toBeCloseTo(middle.k, 9);
+    }
+  });
+
+  it('is not worth it on a map that shows its cells large enough already', () => {
+    for (const tilted of [true, false]) {
+      /*
+       * 400 items: cells of about 90 pixels at the overview of a tilted map; 1,000 items: about 57 pixels - a click
+       * would not even double that. (A flat map on a low stage is smaller, so there it would.)
+       */
+      for (const items of tilted ? [1, 12, 400, 1000] : [1, 12, 400]) {
+        const info = mapOf(items);
+        const projection = stage(info, tilted);
+        expect(regionView(info, projection, info.width / 2, info.height / 2, regionPixels(projection.width))).toBeNull();
+      }
+      for (const items of [2500, 10000, 27000, 200000]) {
+        const info = mapOf(items);
+        const projection = stage(info, tilted);
+        const view = regionView(info, projection, info.width / 2, info.height / 2, regionPixels(projection.width));
+        expect(view).not.toBeNull();
+        expect(view.k).toBeGreaterThanOrEqual(projection.k0 * REGION_GAIN);
+      }
+    }
+    /* On a small stage the cells are small sooner. */
+    const small = mapOf(1000);
+    expect(regionView(small, stage(small, true, 700, 400), small.width / 2, small.height / 2, regionPixels(700))).not.toBeNull();
   });
 });
 
