@@ -147,19 +147,33 @@ Obviously, for an image collection one would replace `-vt mp4` with `-it png` or
 #### Video map
 
 In the web frontend, the list of media collections and the page of a collection have a button _Video map_. A video map is a
-grid with one thumbnail per video of the collection (a random frame), in the order of the names: the first video at the
-bottom left, the last one at the top right. Generating it reads one frame from every video with FFmpeg, which takes a
-while for a large collection (about 20 minutes for 27,000 videos on a single core; half of the server's processors are
-used, eight at most). It runs in the background, can be cancelled and continued, and an update after new videos have been
-added only reads the new ones. The map is stored in the folder `mapsLocation` (by default `maps` next to `data` and
-`cache`) as thumbnails plus an image pyramid of tiles, about 25 MB per 1,000 videos; keep that folder when you update DRES.
+grid with one thumbnail per video of the collection (a random frame). It is made in two arrangements:
+
+- in the order of the names: the first video at the bottom left, the last one at the top right;
+- arranged by colour, so that thumbnails that look alike are next to each other. The thumbnails are described by their
+  colours and roughly where these are in the picture, and sorted on the grid with Fast Linear Assignment Sorting (K. U.
+  Barthel, N. Hezel, K. Jung, K. Schall: _Improved Evaluation and Generation of Grid Layouts using Distance Preservation
+  Quality and Linear Assignment Sorting_, Computer Graphics Forum 42(1), 2023).
+
+Generating the map reads one frame from every video with FFmpeg, which takes a while for a large collection (about 20
+minutes for 27,000 videos on a single core; half of the server's processors are used, eight at most); arranging the
+videos by colour and drawing both arrangements adds about two minutes to that. It runs in the background, can be
+cancelled and continued, and an update after new videos have been added only reads the new ones. The map is stored in the
+folder `mapsLocation` (by default `maps` next to `data` and `cache`) as thumbnails plus an image pyramid of tiles per
+arrangement, about 40 MB per 1,000 videos; keep that folder when you update DRES. A map that was generated before there
+was an arrangement by colour gets it with _Update map_; its thumbnails are kept.
 
 Administrators can show the map in the viewer instead of the scores: in the layouts _Ranked View_ and _Ranked View, fixed
-team bar_ of a synchronous evaluation, the button with the map symbol at the top right puts the task at the top and the
-map of the collection of the current task below it, tilted back like a floor. Every submitted video is marked in the
-colour of its verdict, and every new submission is pointed out: the view flies to its place, names the user, and
-returns. When more submissions arrive than the view could fly to, it stays at the overview and points them out from
-there.
+team bar_ of a synchronous evaluation, two buttons at the top right (a map for the order of the names, a palette for the
+arrangement by colour) put the task at the top and the map of the collection of the current task below it, tilted back
+like a floor. Every submitted video is marked in the colour of its verdict, and every new submission is pointed out: the
+view flies to its place, names the user, and returns. When more submissions arrive than the view could fly to, it stays
+at the overview and points them out from there.
+
+A click into a large map goes closer to the region that was clicked; the next click returns to the overview. While the
+view is closer in this way, it stays where it is, and new submissions are pointed out from there. A click only goes closer
+if that shows the thumbnails at least twice as large as the overview does: on a screen in full HD, that is the case for
+maps of more than about 1,000 videos. On a smaller map a click does nothing.
 
 The map is made for the screen that the participants see, so while a task is running it shows nothing that tells them
 where the target is:

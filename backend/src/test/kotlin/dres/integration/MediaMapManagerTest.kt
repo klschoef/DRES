@@ -7,6 +7,7 @@ import dev.dres.api.rest.types.collection.ApiMediaMapStatus
 import dev.dres.api.rest.types.collection.ApiMediaType
 import dev.dres.data.model.media.DbMediaCollection
 import dev.dres.mgmt.MediaCollectionManager
+import dev.dres.mgmt.map.MediaMapArrangement
 import dev.dres.mgmt.map.MediaMapItem
 import dev.dres.mgmt.map.MediaMapLayout
 import dev.dres.mgmt.map.MediaMapManager
@@ -173,11 +174,29 @@ class MediaMapManagerTest : AbstractDresIntegrationTest() {
         assertEquals(4, map.indexOf(ids.getValue("v10")))
         assertNull(map.indexOf(ids.getValue("notes")), "Texts are not on the map")
         assertNull(map.indexOf("something-else"))
-        assertTrue(Files.isRegularFile(map.overview()))
-        assertTrue(Files.isRegularFile(map.tile(0, 0, 0)!!))
-        assertNull(map.tile(0, 5, 0))
-        assertNull(map.tile(1, 0, 0))
-        assertNull(map.tile(-1, 0, 0))
+        assertTrue(Files.isRegularFile(map.overview()!!))
+        assertTrue(Files.isRegularFile(map.tile(MediaMapArrangement.NAME, 0, 0, 0)!!))
+        assertNull(map.tile(MediaMapArrangement.NAME, 0, 5, 0))
+        assertNull(map.tile(MediaMapArrangement.NAME, 1, 0, 0))
+        assertNull(map.tile(MediaMapArrangement.NAME, -1, 0, 0))
+
+        /* The map also exists arranged by colour: every item has a cell there, and the images are files of their own. */
+        assertTrue(info.color)
+        assertTrue(map.hasColor)
+        val colourCells = listOf("v1", "v2", "v3", "v9", "v10").map { map.colorIndexOf(ids.getValue(it))!! }
+        assertEquals(setOf(0, 1, 2, 3, 4), colourCells.toSet())
+        assertEquals(colourCells, (0 until 5).map { item -> map.stored.colorOrder!!.indexOf(item) }, "The cell of an item is where the arrangement puts it")
+        assertNull(map.colorIndexOf(ids.getValue("notes")))
+        assertNull(map.colorIndexOf("something-else"))
+        assertTrue(Files.isRegularFile(map.overview(MediaMapArrangement.COLOR)!!))
+        assertNotEquals(map.overview(), map.overview(MediaMapArrangement.COLOR))
+        assertTrue(Files.isRegularFile(map.tile(MediaMapArrangement.COLOR, 0, 0, 0)!!))
+        assertNull(map.tile(MediaMapArrangement.COLOR, 0, 5, 0))
+        assertEquals(MediaMapArrangement.NAME, MediaMapArrangement.parse(null))
+        assertEquals(MediaMapArrangement.NAME, MediaMapArrangement.parse("name"))
+        assertEquals(MediaMapArrangement.COLOR, MediaMapArrangement.parse("Color"))
+        assertEquals(MediaMapArrangement.COLOR, MediaMapArrangement.parse("colour"))
+        assertNull(MediaMapArrangement.parse("size"))
 
         /* An update after a video has been added: only that one needs a thumbnail, and the map is a new version. */
         MediaCollectionManager.addMediaItem(ApiMediaItem("", "v4", ApiMediaType.VIDEO, id, "v4.mp4", 60_000L, 25f))
@@ -189,7 +208,7 @@ class MediaMapManagerTest : AbstractDresIntegrationTest() {
         assertEquals(6, updated.map!!.items)
         assertNotEquals(info.version, updated.map!!.version)
         assertEquals(listOf("v1", "v2", "v3", "v4", "v9", "v10"), MediaMapManager.map(id)!!.stored.names)
-        assertFalse(Files.exists(map.overview()), "The images of the map before are removed")
+        assertFalse(Files.exists(map.overview()!!), "The images of the map before are removed")
 
         /* From scratch: all thumbnails are made again. */
         MediaMapManager.generate(id, true)

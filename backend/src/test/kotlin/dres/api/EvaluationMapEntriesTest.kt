@@ -28,6 +28,11 @@ class EvaluationMapEntriesTest {
         MediaMap(it, MediaMapLayout(5), Paths.get("/nowhere"))
     }
 
+    /** The same map with a second arrangement, by colour: its cells show the items e, c, a, d, b. */
+    private val coloured = StoredMap(
+        version = "v1", collectionId = "col", ids = listOf("i1", "i2", "i3", "i4", "i5"), names = listOf("a", "b", "c", "d", "e"), colorOrder = listOf(4, 2, 0, 3, 1)
+    ).let { MediaMap(it, MediaMapLayout(5), Paths.get("/nowhere")) }
+
     private fun item(id: String, name: String) = ApiMediaItem(id, name, ApiMediaType.VIDEO, "col", "$name.mp4", 60_000L, 25f)
 
     private fun submission(id: String, user: String, timestamp: Long, status: ApiVerdictStatus, vararg answers: ApiAnswer) = ApiSubmission(
@@ -45,6 +50,11 @@ class EvaluationMapEntriesTest {
         val entries = EvaluationMapHandler.entries(submissions, this.map)
         assertEquals(listOf("set-s1", "set-s2", "set-s3"), entries.map { it.id })
         assertEquals(listOf(0, 3, null), entries.map { it.index }, "An item that is not on the map has no position")
+        assertEquals(listOf(null, null, null), entries.map { it.colorIndex }, "This map is not arranged by colour")
+        val onBoth = EvaluationMapHandler.entries(submissions, this.coloured)
+        assertEquals(listOf(0, 3, null), onBoth.map { it.index })
+        assertEquals(listOf(2, 3, null), onBoth.map { it.colorIndex }, "Where the items are in the arrangement by colour")
+        assertEquals(entries.map { it.id }, onBoth.map { it.id })
         assertEquals(listOf("a", "d", "z"), entries.map { it.itemName })
         assertEquals(listOf("amy", "bob", "amy"), entries.map { it.memberName })
         assertEquals(listOf("team-amy", "team-bob", "team-amy"), entries.map { it.teamId })
@@ -72,6 +82,7 @@ class EvaluationMapEntriesTest {
         val entries = EvaluationMapHandler.entries(listOf(submission("s1", "amy", 1000, ApiVerdictStatus.CORRECT, ApiAnswer(ApiAnswerType.ITEM, item("i1", "a"), null))), null)
         assertEquals(1, entries.size)
         assertNull(entries.single().index)
+        assertNull(entries.single().colorIndex)
         assertTrue(EvaluationMapHandler.entries(emptyList(), this.map).isEmpty())
     }
 

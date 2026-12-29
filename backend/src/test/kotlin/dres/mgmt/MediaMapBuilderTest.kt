@@ -1,5 +1,6 @@
 package dres.mgmt
 
+import dev.dres.mgmt.map.MediaMapArranger
 import dev.dres.mgmt.map.MediaMapBuilder
 import dev.dres.mgmt.map.MediaMapItem
 import dev.dres.mgmt.map.MediaMapLayout
@@ -49,6 +50,7 @@ class MediaMapBuilderTest {
     private class Recorder : MediaMapBuilder.Listener {
         val phases = Collections.synchronizedList(ArrayList<Pair<MediaMapBuilder.Phase, Int>>())
         val failed: MutableList<String> = Collections.synchronizedList(ArrayList())
+        val notes: MutableList<String> = Collections.synchronizedList(ArrayList())
         val last = AtomicInteger(0)
         override fun phase(phase: MediaMapBuilder.Phase, steps: Int) {
             this.phases.add(phase to steps)
@@ -56,6 +58,28 @@ class MediaMapBuilderTest {
         }
         override fun progress(done: Int) { this.last.updateAndGet { maxOf(it, done) } }
         override fun failed(item: MediaMapItem, problem: String) { this.failed.add("${item.name}: $problem") }
+        override fun note(message: String) { this.notes.add(message) }
+    }
+
+    /** Stands in for FFmpeg with pictures of two kinds: red ones for items with an odd number in their name, blue ones for the others. */
+    private val redAndBlue: (MediaMapItem, Path) -> Unit = { item, target ->
+        val number = item.name.filter { it.isDigit() }.toInt()
+        val image = BufferedImage(MediaMapLayout.CELL_WIDTH, MediaMapLayout.CELL_HEIGHT, BufferedImage.TYPE_INT_RGB)
+        val graphics = image.createGraphics()
+        graphics.color = if (number % 2 == 1) Color(200 + number, 40, 30) else Color(30, 50, 200 + number)
+        graphics.fillRect(0, 0, image.width, image.height)
+        graphics.dispose()
+        ImageIO.write(image, "jpg", target.toFile())
+    }
+
+    /** The number of neighbouring cells of a grid of four columns whose items are of different kinds (odd and even positions in the order of the names). */
+    private fun mixedNeighbours(order: List<Int>): Int {
+        var mixed = 0
+        for (cell in order.indices) {
+            if (cell % 4 + 1 < 4 && cell + 1 < order.size && order[cell] % 2 != order[cell + 1] % 2) mixed++
+            if (cell + 4 < order.size && order[cell] % 2 != order[cell + 4] % 2) mixed++
+        }
+        return mixed
     }
 
     private fun items(vararg names: String) = names.map { MediaMapItem("id-$it", it, true, Path.of("/videos/$it.mp4"), 60_000L) }
@@ -82,11 +106,15 @@ class MediaMapBuilderTest {
         assertEquals(5, thumbnails.made.size)
         assertEquals(setOf("id-v1.jpg", "id-v2.jpg", "id-v4.jpg", "id-v10.jpg", "id-v33.jpg"), cells(folder))
 
-        /* What the listener has seen: both phases with their steps, all of them done. */
+        /* What the listener has seen: the phases with their steps, all of them done. The map is drawn twice, the second time arranged by colour. */
         val layout = stored.layout()!!
-        assertEquals(listOf(MediaMapBuilder.Phase.THUMBNAILS to 5, MediaMapBuilder.Phase.TILES to layout.tiles + 1), recorder.phases.toList())
-        assertEquals(layout.tiles + 1, recorder.last.get())
+        assertEquals(
+            listOf(MediaMapBuilder.Phase.THUMBNAILS to 5, MediaMapBuilder.Phase.COLORS to 10, MediaMapBuilder.Phase.TILES to 2 * (layout.tiles + 1)),
+            recorder.phases.toList()
+        )
+        assertEquals(2 * (layout.tiles + 1), recorder.last.get())
         assertTrue(recorder.failed.isEmpty())
+        assertTrue(recorder.notes.isEmpty())
 
         /* What is on disk is what a later start of the server reads. */
         assertEquals(stored, MediaMapBuilder.read(folder))
@@ -188,15 +216,26 @@ class MediaMapBuilderTest {
         assertTrue(kept in 11..12, "The thumbnails made so far are kept: $kept")
         assertFalse(cells(folder).any { it.startsWith(".tmp") }, "No temporary file is left")
 
-        /* Cancelled while the pyramid is rendered: nothing of the new version is left. */
-        val recorder = Recorder()
-        assertThrows(MediaMapBuilder.CancelledException::class.java) {
-            MediaMapBuilder(folder, Thumbnails(), threads = 2).build("col", items("a", "b", *names), fresh = false, listener = recorder,
-                cancelled = { recorder.phases.size == 2 && recorder.last.get() >= 1 })
+        /* Cancelled while the items are arranged by colour, and while the pyramid is rendered: nothing of the new version is left. */
+        for (phase in listOf(2, 3)) {
+            val recorder = Recorder()
+            assertThrows(MediaMapBuilder.CancelledException::class.java) {
+                MediaMapBuilder(folder, Thumbnails(), threads = 2).build("col", items("a", "b", *names), fresh = false, listener = recorder,
+                    cancelled = { recorder.phases.size == phase && recorder.last.get() >= 1 })
+            }
+            assertEquals(phase, recorder.phases.size)
+            assertEquals(before, MediaMapBuilder.read(folder))
+            assertEquals(setOf(before.version), versions(folder))
+            assertEquals(42, cells(folder).size)
         }
+        /* ... also when the sorting itself is what notices. */
+        val sorting = Recorder()
+        assertThrows(MediaMapBuilder.CancelledException::class.java) {
+            MediaMapBuilder(folder, Thumbnails(), threads = 2).build("col", items("a", "b", *names), fresh = false, listener = sorting,
+                cancelled = { sorting.phases.size == 2 && sorting.last.get() > 42 })
+        }
+        assertTrue(sorting.notes.isEmpty(), "A cancelled build is not a build without colours")
         assertEquals(before, MediaMapBuilder.read(folder))
-        assertEquals(setOf(before.version), versions(folder))
-        assertEquals(42, cells(folder).size)
 
         /* The next build has nothing to do but the pyramid. */
         val thumbnails = Thumbnails()
@@ -255,6 +294,135 @@ class MediaMapBuilderTest {
 
         assertNull(StoredMap().layout())
         assertNull(stored.copy(names = listOf("a")).layout(), "As many names as IDs")
+    }
+
+    @Test
+    fun `the map is also drawn with its items arranged by colour`(@TempDir folder: Path) {
+        /* Sixteen items, alternately red and blue in the order of their names: on a grid of four columns, red and blue columns. */
+        val names = (1..16).map { "v%02d".format(it) }.toTypedArray()
+        val stored = MediaMapBuilder(folder, redAndBlue, threads = 2).build("col", items(*names), fresh = false)
+        assertEquals(names.toList(), stored.names)
+        assertEquals(12, mixedNeighbours((0 until 16).toList()), "In the order of the names, every neighbour to the left and right is of the other kind")
+
+        val order = stored.colorOrder!!
+        assertTrue(stored.hasColorOrder())
+        assertEquals((0 until 16).toSet(), order.toSet(), "Every item has exactly one cell")
+        assertTrue(mixedNeighbours(order) <= 6, "Arranged by colour, red is with red and blue with blue: $order")
+
+        /* The images of the arrangement are next to those of the map in the order of the names, and show what the arrangement says. */
+        val layout = stored.layout()!!
+        val colours = folder.resolve(stored.version).resolve(MediaMapBuilder.COLOR_FOLDER)
+        assertTrue(Files.isRegularFile(colours.resolve(MediaMapRenderer.tilePath(0, 0, 0))))
+        val byName = ImageIO.read(folder.resolve(stored.version).resolve(MediaMapRenderer.OVERVIEW_FILE).toFile())
+        val byColour = ImageIO.read(colours.resolve(MediaMapRenderer.OVERVIEW_FILE).toFile())
+        assertEquals(byName.width, byColour.width)
+        assertEquals(byName.height, byColour.height)
+        val scale = byName.width.toDouble() / layout.width
+        fun kind(image: BufferedImage, cell: Int): Int {
+            val rgb = image.getRGB(((layout.xOf(cell) + layout.cellWidth / 2) * scale).toInt(), ((layout.yOf(cell) + layout.cellHeight / 2) * scale).toInt())
+            return if ((rgb shr 16 and 0xff) > (rgb and 0xff)) 1 else 0 /* 1 for red, as the odd numbers; the first item is number 1. */
+        }
+        for (cell in 0 until 16) {
+            assertEquals((cell + 1) % 2, kind(byName, cell), "cell $cell by name")
+            assertEquals((order[cell] + 1) % 2, kind(byColour, cell), "cell $cell by colour")
+        }
+        assertEquals(stored, MediaMapBuilder.read(folder))
+
+        /* The same thumbnails are arranged in the same way again; an added item changes the arrangement. */
+        val again = MediaMapBuilder(folder, redAndBlue, threads = 1).build("col", items(*names), fresh = false)
+        assertEquals(order, again.colorOrder)
+        val more = MediaMapBuilder(folder, redAndBlue, threads = 2).build("col", items(*names, "v17"), fresh = false)
+        assertEquals((0 until 17).toSet(), more.colorOrder!!.toSet())
+    }
+
+    @Test
+    fun `items without thumbnail have a place in the arrangement by colour, too`(@TempDir folder: Path) {
+        val names = (1..12).map { "v%02d".format(it) }.toTypedArray()
+        val broken: (MediaMapItem, Path) -> Unit = { item, target ->
+            if (item.name in setOf("v03", "v08")) throw IOException("No picture.") else redAndBlue(item, target)
+        }
+        val stored = MediaMapBuilder(folder, broken, threads = 2).build("col", items(*names), fresh = false)
+        assertEquals(2, stored.missing)
+        assertEquals((0 until 12).toSet(), stored.colorOrder!!.toSet())
+    }
+
+    @Test
+    fun `without the arrangement by colour the map is still a map`(@TempDir folder: Path) {
+        /* A builder that is not asked for it. */
+        val recorder = Recorder()
+        val plain = MediaMapBuilder(folder, Thumbnails(), threads = 2, arranger = null).build("col", items("a", "b", "c"), fresh = false, listener = recorder)
+        assertNull(plain.colorOrder)
+        assertFalse(plain.hasColorOrder())
+        assertEquals(listOf(MediaMapBuilder.Phase.THUMBNAILS, MediaMapBuilder.Phase.TILES), recorder.phases.map { it.first })
+        assertFalse(Files.exists(folder.resolve(plain.version).resolve(MediaMapBuilder.COLOR_FOLDER)))
+        assertEquals(plain, MediaMapBuilder.read(folder))
+
+        /* An arrangement that fails: the build says so and carries on. */
+        val failing = Recorder()
+        val failed = MediaMapBuilder(folder, Thumbnails(), threads = 2, arranger = MediaMapArranger { _, _, _, _, _, _ -> throw IllegalStateException("out of luck") })
+            .build("col", items("a", "b", "c"), fresh = false, listener = failing)
+        assertNull(failed.colorOrder)
+        assertEquals(1, failing.notes.size)
+        assertTrue(failing.notes.single().contains("out of luck") && failing.notes.single().contains("colour"), failing.notes.single())
+        assertEquals(listOf(MediaMapBuilder.Phase.THUMBNAILS, MediaMapBuilder.Phase.COLORS, MediaMapBuilder.Phase.TILES), failing.phases.map { it.first })
+        assertEquals(failed, MediaMapBuilder.read(folder))
+        assertTrue(Files.isRegularFile(folder.resolve(failed.version).resolve(MediaMapRenderer.OVERVIEW_FILE)))
+
+        /* An arrangement that leaves an item out or names one twice is not used. */
+        for (nonsense in listOf(intArrayOf(0, 1), intArrayOf(0, 1, 1), intArrayOf(0, 1, 3))) {
+            val noted = Recorder()
+            val built = MediaMapBuilder(folder, Thumbnails(), threads = 1, arranger = MediaMapArranger { _, _, _, _, _, _ -> nonsense })
+                .build("col", items("a", "b", "c"), fresh = false, listener = noted)
+            assertNull(built.colorOrder, nonsense.toList().toString())
+            assertEquals(1, noted.notes.size)
+        }
+        assertTrue(MediaMapBuilder.isRearrangement(listOf(2, 0, 1), 3))
+        assertFalse(MediaMapBuilder.isRearrangement(listOf(2, 0, 1), 4))
+        assertFalse(MediaMapBuilder.isRearrangement(listOf(2, 0, -1), 3))
+        assertTrue(MediaMapBuilder.isRearrangement(emptyList(), 0))
+
+        /* What the arranger is given: the grid, a vector per item, and a seed that depends on the collection only. */
+        val seen = ArrayList<String>()
+        val watching = MediaMapArranger { layout, vectors, dimensions, seed, progress, _ ->
+            seen.add("${layout.columns}x${layout.rows} ${layout.count} ${vectors.size} $dimensions $seed")
+            progress(1, 2)
+            progress(2, 2)
+            IntArray(layout.count) { layout.count - 1 - it }
+        }
+        val progress = Recorder()
+        val reversed = MediaMapBuilder(folder, Thumbnails(), threads = 2, arranger = watching).build("col", items("a", "b", "c"), fresh = false, listener = progress)
+        MediaMapBuilder(folder, Thumbnails(), threads = 2, arranger = watching).build("other", items("a", "b", "c"), fresh = false)
+        assertEquals(listOf(2, 1, 0), reversed.colorOrder)
+        assertEquals("2x2 3 ${3 * 39} 39 ${"col".hashCode()}", seen[0])
+        assertEquals("2x2 3 ${3 * 39} 39 ${"other".hashCode()}", seen[1])
+    }
+
+    @Test
+    fun `an index with a broken arrangement by colour is a map without it`(@TempDir folder: Path) {
+        val stored = MediaMapBuilder(folder, Thumbnails(), threads = 1).build("col", items("a", "b", "c"), fresh = false)
+        val order = stored.colorOrder!!
+        val index = folder.resolve(MediaMapBuilder.INDEX_FILE)
+        val text = Files.readString(index)
+        val written = "\"colorOrder\":[${order.joinToString(",")}]"
+        assertTrue(text.contains(written), text)
+
+        Files.writeString(index, text.replace(written, "\"colorOrder\":[0,0,1]"))
+        val twice = MediaMapBuilder.read(folder)!!
+        assertNull(twice.colorOrder)
+        assertEquals(stored.copy(colorOrder = null), twice)
+        Files.writeString(index, text.replace(written, "\"colorOrder\":[0,1]"))
+        assertNull(MediaMapBuilder.read(folder)!!.colorOrder)
+
+        /* An index of a version of DRES that knew no such arrangement. */
+        Files.writeString(index, text.replace(",$written", "").replace("$written,", ""))
+        assertFalse(Files.readString(index).contains("colorOrder"))
+        assertEquals(stored.copy(colorOrder = null), MediaMapBuilder.read(folder))
+
+        /* The images of the arrangement are gone. */
+        Files.writeString(index, text)
+        assertEquals(stored, MediaMapBuilder.read(folder))
+        MediaMapBuilder.deleteRecursively(folder.resolve(stored.version).resolve(MediaMapBuilder.COLOR_FOLDER))
+        assertEquals(stored.copy(colorOrder = null), MediaMapBuilder.read(folder))
     }
 
     @Test

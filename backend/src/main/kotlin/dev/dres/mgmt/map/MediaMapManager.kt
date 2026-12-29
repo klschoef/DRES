@@ -23,6 +23,22 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.reflect.KProperty1
 
 /**
+ * The ways the items of a map are arranged: in the order of their names, or by the colours of their thumbnails.
+ */
+enum class MediaMapArrangement {
+    NAME, COLOR;
+
+    companion object {
+        /** The arrangement with the given name (as in the address of an image); the order of the names if there is none; null for a name that is not known. */
+        fun parse(name: String?): MediaMapArrangement? = when (name?.trim()?.lowercase()) {
+            null, "", "name" -> NAME
+            "color", "colour" -> COLOR
+            else -> null
+        }
+    }
+}
+
+/**
  * A map of a media collection that can be shown: its index and where its images are.
  */
 class MediaMap(val stored: StoredMap, val layout: MediaMapLayout, private val folder: Path) {
@@ -32,20 +48,40 @@ class MediaMap(val stored: StoredMap, val layout: MediaMapLayout, private val fo
         stored.ids.forEachIndexed { index, id -> put(id, index) }
     }
 
+    /** The cell of every item in the arrangement by colour, by its cell in the order of the names; null if the map has no such arrangement. */
+    private val colorCells: IntArray? = stored.colorOrder?.takeIf { stored.hasColorOrder() }?.let { order ->
+        IntArray(order.size).also { cells -> order.forEachIndexed { cell, item -> cells[item] = cell } }
+    }
+
     val collectionId: CollectionId get() = this.stored.collectionId
     val version: String get() = this.stored.version
+
+    /** True if the map also exists arranged by colour. */
+    val hasColor: Boolean get() = this.colorCells != null
 
     /** The index of the cell of the media item with the given ID, or null if the item is not on the map. */
     fun indexOf(mediaItemId: String): Int? = this.positions[mediaItemId]
 
-    /** The file of the overview image. */
-    fun overview(): Path = this.folder.resolve(this.stored.version).resolve(MediaMapRenderer.OVERVIEW_FILE)
+    /** The index of the cell of the media item with the given ID in the arrangement by colour; null if the item is not on the map or the map has no such arrangement. */
+    fun colorIndexOf(mediaItemId: String): Int? {
+        val cells = this.colorCells ?: return null
+        return this.positions[mediaItemId]?.let { cells[it] }
+    }
+
+    /** The folder with the images of the given arrangement; null if the map does not exist in that arrangement. */
+    private fun images(arrangement: MediaMapArrangement): Path? = when (arrangement) {
+        MediaMapArrangement.NAME -> this.folder.resolve(this.stored.version)
+        MediaMapArrangement.COLOR -> if (this.hasColor) this.folder.resolve(this.stored.version).resolve(MediaMapBuilder.COLOR_FOLDER) else null
+    }
+
+    /** The file of the overview image; null if the map does not exist in the given arrangement. */
+    fun overview(arrangement: MediaMapArrangement = MediaMapArrangement.NAME): Path? = images(arrangement)?.resolve(MediaMapRenderer.OVERVIEW_FILE)
 
     /** The file of a tile, or null if the map has no such tile. */
-    fun tile(level: Int, x: Int, y: Int): Path? {
+    fun tile(arrangement: MediaMapArrangement, level: Int, x: Int, y: Int): Path? {
         val entry = this.layout.levels.getOrNull(level) ?: return null
         if (!entry.contains(x, y)) return null
-        return this.folder.resolve(this.stored.version).resolve(MediaMapRenderer.tilePath(level, x, y))
+        return images(arrangement)?.resolve(MediaMapRenderer.tilePath(level, x, y))
     }
 
     fun toApi() = ApiMediaMapInfo(
@@ -61,7 +97,8 @@ class MediaMap(val stored: StoredMap, val layout: MediaMapLayout, private val fo
         width = this.layout.width,
         height = this.layout.height,
         tileSize = this.layout.tileSize,
-        levels = this.layout.levels.map { ApiMediaMapLevel(it.level, it.width, it.height, it.tilesX, it.tilesY) }
+        levels = this.layout.levels.map { ApiMediaMapLevel(it.level, it.width, it.height, it.tilesX, it.tilesY) },
+        color = this.hasColor
     )
 }
 
@@ -122,6 +159,7 @@ object MediaMapManager {
         @Volatile var done = 0
         @Volatile var total = 0
         @Volatile var message: String? = null
+        @Volatile var note: String? = null
         @Volatile var cancelled = false
         @Volatile var finished: Long? = null
         val started = System.currentTimeMillis()
@@ -133,8 +171,13 @@ object MediaMapManager {
             this.total = steps
             this.phase = when (phase) {
                 MediaMapBuilder.Phase.THUMBNAILS -> ApiMediaMapJobPhase.THUMBNAILS
+                MediaMapBuilder.Phase.COLORS -> ApiMediaMapJobPhase.COLORS
                 MediaMapBuilder.Phase.TILES -> ApiMediaMapJobPhase.TILES
             }
+        }
+
+        override fun note(message: String) {
+            this.note = message
         }
 
         override fun progress(done: Int) {
@@ -250,6 +293,10 @@ object MediaMapManager {
             try {
                 extractor = this.thumbnails { job.cancelled }
                 MediaMapBuilder(folder, extractor::extract).build(collectionId, items, fresh, job) { job.cancelled }
+                job.note?.let {
+                    logger.warn("Map of collection $collectionId: $it")
+                    job.message = it
+                }
                 result = ApiMediaMapJobState.DONE
             } catch (e: MediaMapBuilder.CancelledException) {
                 job.message = "The generation has been cancelled. The thumbnails that have been made are kept."

@@ -10,6 +10,7 @@ import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
 import dev.dres.api.rest.types.status.SuccessStatus
 import dev.dres.mgmt.map.MediaMap
+import dev.dres.mgmt.map.MediaMapArrangement
 import dev.dres.mgmt.map.MediaMapManager
 import dev.dres.utilities.extensions.errorResponse
 import dev.dres.utilities.extensions.sendFile
@@ -134,7 +135,7 @@ class CollectionMapIndexHandler : AbstractCollectionHandler(), GetRestHandler<Ap
     override val route: String = "collection/{collectionId}/map/index"
 
     @OpenApi(
-        summary = "Returns the names of the items on the map of a media collection, in the order of their cells (row by row, starting at the bottom left).",
+        summary = "Returns the names of the items on the map of a media collection, in the order of their cells (row by row, starting at the bottom left), and where each of them is in the arrangement by colour, if the map has one.",
         path = "/api/v2/collection/{collectionId}/map/index",
         pathParams = [OpenApiParam("collectionId", String::class, "Collection ID", required = true)],
         tags = ["Collection"],
@@ -148,7 +149,7 @@ class CollectionMapIndexHandler : AbstractCollectionHandler(), GetRestHandler<Ap
     )
     override fun doGet(ctx: Context): ApiMediaMapIndex {
         val map = MediaMapManager.map(collectionId(ctx)) ?: throw ErrorStatusException(404, "The collection has no map.", ctx)
-        return ApiMediaMapIndex(map.collectionId, map.version, map.stored.names)
+        return ApiMediaMapIndex(map.collectionId, map.version, map.stored.names, if (map.hasColor) map.stored.colorOrder else null)
     }
 }
 
@@ -158,15 +159,19 @@ class CollectionMapIndexHandler : AbstractCollectionHandler(), GetRestHandler<Ap
  * The address of an image should carry the version of the map as query parameter "v". An image that is asked for
  * with the version that is in use never changes and may be kept by the browser; without it, the browser has to ask
  * again every time.
+ *
+ * The query parameter "arrangement" chooses between the map in the order of the names ("name", the default) and the
+ * map arranged by colour ("color").
  */
 abstract class AbstractCollectionMapImageHandler : AbstractCollectionHandler(), GetRestHandler<Any> {
 
     /** Resolves the file to send. */
-    protected abstract fun file(map: MediaMap, ctx: Context): Path?
+    protected abstract fun file(map: MediaMap, arrangement: MediaMapArrangement, ctx: Context): Path?
 
     override fun get(ctx: Context) {
         val map = MediaMapManager.map(collectionId(ctx))
-        val file = map?.let { file(it, ctx) }
+        val arrangement = MediaMapArrangement.parse(ctx.queryParam("arrangement"))
+        val file = if (map != null && arrangement != null) file(map, arrangement, ctx) else null
         if (map == null || file == null || !Files.isRegularFile(file)) {
             ctx.header("Cache-Control", "no-store")
             ctx.errorResponse(404, "The collection has no such map image.")
@@ -191,7 +196,10 @@ class CollectionMapOverviewHandler : AbstractCollectionMapImageHandler() {
         summary = "Returns the map of a media collection as one image (the last level of its image pyramid).",
         path = "/api/v2/collection/{collectionId}/map/overview",
         pathParams = [OpenApiParam("collectionId", String::class, "Collection ID", required = true)],
-        queryParams = [OpenApiParam("v", String::class, "The version of the map; an image that is asked for with the version in use may be cached.", required = false)],
+        queryParams = [
+            OpenApiParam("v", String::class, "The version of the map; an image that is asked for with the version in use may be cached.", required = false),
+            OpenApiParam("arrangement", String::class, "The arrangement of the map: 'name' (the default) or 'color'.", required = false)
+        ],
         tags = ["Collection"],
         operationId = OpenApiOperation.AUTO_GENERATE,
         methods = [HttpMethod.GET],
@@ -203,7 +211,7 @@ class CollectionMapOverviewHandler : AbstractCollectionMapImageHandler() {
     )
     override fun get(ctx: Context) = super.get(ctx)
 
-    override fun file(map: MediaMap, ctx: Context): Path = map.overview()
+    override fun file(map: MediaMap, arrangement: MediaMapArrangement, ctx: Context): Path? = map.overview(arrangement)
 }
 
 /** Sends a tile of the map of a media collection. */
@@ -219,7 +227,10 @@ class CollectionMapTileHandler : AbstractCollectionMapImageHandler() {
             OpenApiParam("x", Int::class, "Column of the tile, from the left.", required = true),
             OpenApiParam("y", Int::class, "Row of the tile, from the top.", required = true)
         ],
-        queryParams = [OpenApiParam("v", String::class, "The version of the map; an image that is asked for with the version in use may be cached.", required = false)],
+        queryParams = [
+            OpenApiParam("v", String::class, "The version of the map; an image that is asked for with the version in use may be cached.", required = false),
+            OpenApiParam("arrangement", String::class, "The arrangement of the map: 'name' (the default) or 'color'.", required = false)
+        ],
         tags = ["Collection"],
         operationId = OpenApiOperation.AUTO_GENERATE,
         methods = [HttpMethod.GET],
@@ -231,11 +242,11 @@ class CollectionMapTileHandler : AbstractCollectionMapImageHandler() {
     )
     override fun get(ctx: Context) = super.get(ctx)
 
-    override fun file(map: MediaMap, ctx: Context): Path? {
+    override fun file(map: MediaMap, arrangement: MediaMapArrangement, ctx: Context): Path? {
         val parameters = ctx.pathParamMap()
         val level = parameters["level"]?.toIntOrNull() ?: return null
         val x = parameters["x"]?.toIntOrNull() ?: return null
         val y = parameters["y"]?.toIntOrNull() ?: return null
-        return map.tile(level, x, y)
+        return map.tile(arrangement, level, x, y)
     }
 }

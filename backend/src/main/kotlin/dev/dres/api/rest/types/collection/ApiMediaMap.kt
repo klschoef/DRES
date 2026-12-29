@@ -20,6 +20,9 @@ data class ApiMediaMapLevel(
  * The map of a media collection: a grid with one thumbnail per video or image. The items are placed in the order of
  * their names, row by row, starting at the bottom left; the item with index i is in column i mod [columns] (from the
  * left) and in row i div [columns] (from the bottom).
+ *
+ * A map can exist in a second arrangement with the same geometry, in which the items are arranged by the colours of
+ * their thumbnails instead ([color]). Its images are asked for with the parameter "arrangement=color".
  */
 @Serializable
 data class ApiMediaMapInfo(
@@ -45,14 +48,16 @@ data class ApiMediaMapInfo(
     /** Width and height of a tile in pixels; the tiles at the right and at the bottom edge of a level are smaller. */
     val tileSize: Int,
     /** The levels of the image pyramid. The last one is the overview, which is also available as one image. */
-    val levels: List<ApiMediaMapLevel>
+    val levels: List<ApiMediaMapLevel>,
+    /** True if the map also exists arranged by colour. */
+    val color: Boolean
 )
 
 /** State of the generation of a map. */
 enum class ApiMediaMapJobState { RUNNING, DONE, FAILED, CANCELLED }
 
-/** The phases of the generation of a map: first one thumbnail per item, then the image pyramid. */
-enum class ApiMediaMapJobPhase { THUMBNAILS, TILES }
+/** The phases of the generation of a map: first one thumbnail per item, then the arrangement of the items by colour, then the image pyramids. */
+enum class ApiMediaMapJobPhase { THUMBNAILS, COLORS, TILES }
 
 /** Progress and result of the generation of a map. */
 @Serializable
@@ -68,6 +73,7 @@ data class ApiMediaMapJob(
     val failed: Int,
     /** The first of these items (at most 100 are listed). */
     val issues: List<ApiCollectionIssue>,
+    /** Why the generation has failed or was cancelled; for a generation that is done, what the map is lacking, if anything. */
     val message: String?,
     val started: Long,
     val finished: Long?
@@ -94,6 +100,12 @@ data class ApiMediaMapRequest(
     val fresh: Boolean = false
 )
 
-/** The names of the items on a map, in the order of their cells. */
+/**
+ * The names of the items on a map.
+ *
+ * @param names The names in the order of the cells of the map (the order of the names themselves).
+ * @param colorOrder The arrangement by colour: for every cell, the position in [names] of the item that is shown
+ * there; null if the map does not exist in that arrangement.
+ */
 @Serializable
-data class ApiMediaMapIndex(val collectionId: String, val version: String, val names: List<String>)
+data class ApiMediaMapIndex(val collectionId: String, val version: String, val names: List<String>, val colorOrder: List<Int>?)

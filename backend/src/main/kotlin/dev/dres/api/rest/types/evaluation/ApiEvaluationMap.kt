@@ -14,6 +14,8 @@ import kotlinx.serialization.Serializable
  * @param memberName The name of the user who has submitted.
  * @param itemName The name of the submitted media item.
  * @param index The index of the cell of the item on the map; null if there is no map or the item is not on it.
+ * @param colorIndex The index of the cell of the item on the map arranged by colour; null if the map does not exist
+ * in that arrangement or the item is not on it.
  * @param start Start of the submitted segment in milliseconds, if any.
  * @param end End of the submitted segment in milliseconds, if any.
  * @param status The verdict.
@@ -27,6 +29,7 @@ data class ApiEvaluationMapSubmission(
     val memberName: String,
     val itemName: String,
     val index: Int?,
+    val colorIndex: Int?,
     val start: Long?,
     val end: Long?,
     val status: ApiVerdictStatus

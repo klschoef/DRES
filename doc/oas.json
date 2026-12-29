@@ -768,7 +768,7 @@
     "/api/v2/collection/{collectionId}/map/index" : {
       "get" : {
         "tags" : [ "Collection" ],
-        "summary" : "Returns the names of the items on the map of a media collection, in the order of their cells (row by row, starting at the bottom left).",
+        "summary" : "Returns the names of the items on the map of a media collection, in the order of their cells (row by row, starting at the bottom left), and where each of them is in the arrangement by colour, if the map has one.",
         "operationId" : "getApiV2CollectionByCollectionIdMapIndex",
         "parameters" : [ {
           "name" : "collectionId",
@@ -836,6 +836,16 @@
           "name" : "v",
           "in" : "query",
           "description" : "The version of the map; an image that is asked for with the version in use may be cached.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "arrangement",
+          "in" : "query",
+          "description" : "The arrangement of the map: 'name' (the default) or 'color'.",
           "required" : false,
           "deprecated" : false,
           "allowEmptyValue" : false,
@@ -913,6 +923,16 @@
           "name" : "v",
           "in" : "query",
           "description" : "The version of the map; an image that is asked for with the version in use may be cached.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "arrangement",
+          "in" : "query",
+          "description" : "The arrangement of the map: 'name' (the default) or 'color'.",
           "required" : false,
           "deprecated" : false,
           "allowEmptyValue" : false,
@@ -6964,9 +6984,12 @@
             "items" : {
               "$ref" : "#/components/schemas/ApiMediaMapLevel"
             }
+          },
+          "color" : {
+            "type" : "boolean"
           }
         },
-        "required" : [ "collectionId", "version", "created", "items", "missing", "columns", "rows", "cellWidth", "cellHeight", "width", "height", "tileSize", "levels" ]
+        "required" : [ "collectionId", "version", "created", "items", "missing", "columns", "rows", "cellWidth", "cellHeight", "width", "height", "tileSize", "levels", "color" ]
       },
       "ApiMediaMapJobState" : {
         "type" : "string",
@@ -6974,7 +6997,7 @@
       },
       "ApiMediaMapJobPhase" : {
         "type" : "string",
-        "enum" : [ "THUMBNAILS", "TILES" ]
+        "enum" : [ "THUMBNAILS", "COLORS", "TILES" ]
       },
       "ApiMediaMapJob" : {
         "type" : "object",
@@ -7068,6 +7091,13 @@
             "type" : "array",
             "items" : {
               "type" : "string"
+            }
+          },
+          "colorOrder" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
             }
           }
         },
@@ -7421,6 +7451,10 @@
             "type" : "string"
           },
           "index" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "colorIndex" : {
             "type" : "integer",
             "format" : "int32"
           },

@@ -61,6 +61,7 @@ class EvaluationMapHandler(private val store: TransientEntityStore) : AbstractEv
                                 memberName = submission.memberName,
                                 itemName = item.name,
                                 index = map?.indexOf(item.mediaItemId),
+                                colorIndex = map?.colorIndexOf(item.mediaItemId),
                                 start = answer.start,
                                 end = answer.end,
                                 status = set.status
