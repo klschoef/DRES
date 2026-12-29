@@ -241,6 +241,21 @@
   background: #8d6e00;
 }
 
+/* Ignored by a rule, or left undecided by a judge: not counted. */
+.rk-undecided {
+  background: #5b6470;
+}
+
+/* Four numbers in a tile: a little closer together, so that numbers with two digits have room. */
+.rk-tile .rk-counts {
+  column-gap: 3px;
+}
+
+.rk-tile .rk-counts > span {
+  min-width: 1.5em;
+  padding: 0 0.2em;
+}
+
 /* ── States shared by rows and tiles ─────────────────────────────────────────────────────────────────────────── */
 
 /* Without points yet. */

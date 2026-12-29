@@ -22,10 +22,15 @@ export interface RankedEntry {
   color?: string | null;
   /** URL of the logo of the entry, or null. */
   logoUrl?: string | null;
-  /** Number of correct, wrong and not yet judged submissions; only displayed by the RankedTilesView. */
+  /**
+   * Number of correct, wrong and not yet judged submissions, and of those that do not count: ignored by a rule (the
+   * limit of submissions per user, or a correct submission of the user for the same video) or left undecided by a
+   * judge. Only displayed by the strips of tiles.
+   */
   correct?: number;
   wrong?: number;
   pending?: number;
+  undecided?: number;
   /**
    * What the score consists of (e.g., the score per task group). A RankedListView divides the bar of the entry
    * accordingly, and the parts are listed when the mouse pointer is on the entry.
@@ -238,10 +243,11 @@ abstract class RankedView {
       line.appendChild(element('span', 'rk-tip-value', String(Math.round(part.value))));
       tip.appendChild(line);
     });
-    if (entry.correct != null || entry.wrong != null || entry.pending != null) {
+    if (entry.correct != null || entry.wrong != null || entry.pending != null || entry.undecided != null) {
       tip.appendChild(
         element('div', 'rk-tip-line', `${entry.correct ?? 0} correct · ${entry.wrong ?? 0} wrong · ${entry.pending ?? 0} not yet judged`)
       );
+      tip.appendChild(element('div', 'rk-tip-line', `${entry.undecided ?? 0} ignored or undecided (not counted)`));
     }
 
     /* Below the entry, or above it, if there is no room below; never outside the window. */
@@ -317,7 +323,7 @@ abstract class RankedView {
         this.divideBar(item, entry);
       }
       if (item.counts != null) {
-        const counts = [entry.correct ?? 0, entry.wrong ?? 0, entry.pending ?? 0];
+        const counts = [entry.correct ?? 0, entry.wrong ?? 0, entry.pending ?? 0, entry.undecided ?? 0];
         Array.from(item.counts.children).forEach((child, i) => {
           child.textContent = String(counts[i]);
         });
@@ -481,7 +487,7 @@ export class RankedListView extends RankedView {
 
 /**
  * Base of the two strips of tiles: a horizontally scrollable strip with one tile per entry. Every tile has its rank,
- * logo, name, score and the numbers of correct, wrong and not yet judged submissions.
+ * logo, name, score and the numbers of correct, wrong, not yet judged and ignored or undecided submissions.
  */
 abstract class TilesView extends RankedView {
   protected readonly scroller: HTMLElement;
@@ -549,6 +555,7 @@ abstract class TilesView extends RankedView {
     counts.appendChild(element('span', 'rk-correct', '0'));
     counts.appendChild(element('span', 'rk-wrong', '0'));
     counts.appendChild(element('span', 'rk-pending', '0'));
+    counts.appendChild(element('span', 'rk-undecided', '0'));
     [rank, delta, logo, name, score, counts].forEach((e) => root.appendChild(e));
     return { root, rank, logo, name, score, delta, bar: null, counts, ...newItemState() };
   }
@@ -813,6 +820,9 @@ export class FollowTilesView extends TilesView {
  * Displays a text in a box of a given size as large as it fits. If the text does not fit even with the smallest
  * font size that is comfortable to read, it is displayed with that size and scrolls slowly: it stays at the top for
  * a moment, moves up at reading speed, stays at the end for a moment and starts again.
+ *
+ * The reader can ask for a larger or smaller text ({@link setScale}): the size that was chosen for the box is then
+ * multiplied by that factor, and a text that has become too large for the box scrolls as well.
  */
 export class FitTextView {
   private readonly box: HTMLElement;
@@ -822,6 +832,11 @@ export class FitTextView {
   private current = '';
   private width = 0;
   private height = 0;
+  private scale = 1;
+
+  /** The smallest and the largest font size the reader can get by asking for a smaller or larger text, in pixels. */
+  static readonly SCALED_MIN_PX = 9;
+  static readonly SCALED_MAX_PX = 220;
 
   /**
    * @param host The element the text is displayed in. It needs a height (e.g., by CSS) for the text to be fitted to.
@@ -863,6 +878,20 @@ export class FitTextView {
     this.fit();
   }
 
+  /**
+   * Makes the text larger or smaller than the size that is chosen for the box.
+   *
+   * @param scale The factor the font size is multiplied by; 1 for the size that is chosen for the box.
+   */
+  setScale(scale: number): void {
+    const next = isFinite(scale) && scale > 0 ? scale : 1;
+    if (next === this.scale) {
+      return;
+    }
+    this.scale = next;
+    this.fit();
+  }
+
   /** Chooses the font size, and whether the text scrolls. */
   private fit(): void {
     this.width = this.host.clientWidth;
@@ -883,28 +912,40 @@ export class FitTextView {
       return this.text.scrollHeight <= this.height;
     };
 
-    if (fits(largest)) {
-      return;
-    }
-    if (fits(smallest)) {
-      /* Largest size between smallest and largest that fits (to half a pixel). */
-      let low = smallest;
-      let high = largest;
-      while (high - low > 0.5) {
-        const middle = (low + high) / 2;
-        if (fits(middle)) {
-          low = middle;
-        } else {
-          high = middle;
+    /* The size for the box: the largest one that fits or, for a text that is too long, the smallest comfortable one. */
+    let size = largest;
+    let fitting = fits(largest);
+    if (!fitting) {
+      size = smallest;
+      fitting = fits(smallest);
+      if (fitting) {
+        /* Largest size between smallest and largest that fits (to half a pixel). */
+        let low = smallest;
+        let high = largest;
+        while (high - low > 0.5) {
+          const middle = (low + high) / 2;
+          if (fits(middle)) {
+            low = middle;
+          } else {
+            high = middle;
+          }
         }
+        size = low;
+        fits(low);
       }
-      fits(low);
+    }
+    if (this.scale !== 1) {
+      /* The reader wants it larger or smaller than that. */
+      size = Math.max(FitTextView.SCALED_MIN_PX, Math.min(FitTextView.SCALED_MAX_PX, size * this.scale));
+      fitting = fits(size);
+    }
+    if (fitting) {
       return;
     }
 
-    /* Too long: smallest comfortable size, scrolling at reading speed (about three lines of text in four seconds). */
+    /* Too long, or too large: scrolling at reading speed (about three lines of text in four seconds). */
     const overflow = this.text.scrollHeight - this.height;
-    const lineHeight = parseFloat(window.getComputedStyle(this.text).lineHeight) || smallest * 1.4;
+    const lineHeight = parseFloat(window.getComputedStyle(this.text).lineHeight) || size * 1.4;
     const seconds = Math.max(4, (overflow / lineHeight) * 1.35);
     const pause = 3.5;
     const total = seconds + 2 * pause + 0.6;

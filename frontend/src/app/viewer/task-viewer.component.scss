@@ -3,6 +3,8 @@
 }
 
 .task-preview {
+  /* The buttons for the size of the text sit in its top left corner (see TextObjectPreviewComponent). */
+  position: relative;
   padding: 25px;
   min-height: 30vh;
   background-color: black;

@@ -10,7 +10,8 @@ import { FollowTilesView, RankedEntry, RankedTilesView } from './ranked-views';
 
 /**
  * A horizontally scrollable strip of tiles, one per user, for evaluations with many teams. Every tile shows rank,
- * logo, name, score and the numbers of correct, wrong and not yet judged submissions for the current task.
+ * logo, name, score and the numbers of correct, wrong and not yet judged submissions for the current task, and of
+ * the submissions that do not count: ignored by a rule, or left undecided by a judge.
  *
  * Ranked (the default): the tiles are sorted by the score of the current task from the left (highest score) to the
  * right, and move to their new position when the ranking changes; when a tile moves far, the strip zooms out first,
@@ -94,6 +95,8 @@ export class RankedTeamsComponent implements AfterViewInit, OnDestroy {
           correct: answers.filter((a) => a.status === 'CORRECT').length,
           wrong: answers.filter((a) => a.status === 'WRONG').length,
           pending: answers.filter((a) => a.status === 'INDETERMINATE').length,
+          /* Both have the same verdict: what a rule ignores is stored as undecidable, as what a judge cannot decide. */
+          undecided: answers.filter((a) => a.status === 'UNDECIDABLE').length,
         };
       });
       this.view.update(entries);
