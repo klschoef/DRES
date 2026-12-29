@@ -27,7 +27,15 @@ data class ApiRunProperties (
      * The server always states the value. A request that leaves it out does not change it, so that a client that
      * does not know the setting (or has an outdated copy of the properties) cannot reset it by accident.
      */
-    val judgementOverlap: Int? = null
+    val judgementOverlap: Int? = null,
+    /**
+     * Whether the viewers show the winner animation when a task has ended: the best users (or teams) of the task and
+     * how their scores developed in the course of the task. This is the case unless it is switched off.
+     *
+     * The server always states the value. A request that leaves it out does not change it (see [judgementOverlap]);
+     * an evaluation that is created without it shows the animation.
+     */
+    val winnerAnimation: Boolean? = null
 ) {
     companion object {
         /** The smallest overlap (in percent) that can be set for automatic rating. */

@@ -79,7 +79,8 @@ class InteractiveSynchronousRunManager(
             this.evaluation.allowRepeatedTasks,
             this.evaluation.limitSubmissionPreviews,
             this.evaluation.participantCanSeeHints,
-            this.evaluation.judgementOverlap
+            this.evaluation.judgementOverlap,
+            this.evaluation.winnerAnimation
         )
 
     /** [EvaluationId] of this [InteractiveSynchronousRunManager]. */
@@ -216,6 +217,7 @@ class InteractiveSynchronousRunManager(
             this.evaluation.participantCanView = properties.participantCanView
             this.evaluation.participantCanSeeHints = properties.participantCanSeeHints
             properties.judgementOverlap?.let { this.evaluation.judgementOverlap = it } /* Left out: unchanged. */
+            properties.winnerAnimation?.let { this.evaluation.winnerAnimation = it } /* Left out: unchanged. */
         }
         /* With automatic rating by overlap: rate what is in the queues now; later submissions and verdicts are handled as they arrive. */
         this.judgementValidators.forEach { it.rateOverlapping() }

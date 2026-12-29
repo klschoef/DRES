@@ -73,7 +73,8 @@ class InteractiveAsynchronousRunManager(
             this.evaluation.allowRepeatedTasks,
             this.evaluation.limitSubmissionPreviews,
             this.evaluation.participantCanSeeHints,
-            this.evaluation.judgementOverlap
+            this.evaluation.judgementOverlap,
+            this.evaluation.winnerAnimation
         )
 
     private val teamIds = this.evaluation.template.teams.asSequence().map { it.teamId }.toList()

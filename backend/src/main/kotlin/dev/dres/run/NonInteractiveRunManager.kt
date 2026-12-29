@@ -27,7 +27,8 @@ class NonInteractiveRunManager(
             this.evaluation.allowRepeatedTasks,
             this.evaluation.limitSubmissionPreviews,
             this.evaluation.participantCanSeeHints,
-            this.evaluation.judgementOverlap
+            this.evaluation.judgementOverlap,
+            this.evaluation.winnerAnimation
         )
 
     /** A lock for state changes to this [InteractiveSynchronousRunManager]. */

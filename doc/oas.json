@@ -5301,6 +5301,109 @@
         "security" : [ ]
       }
     },
+    "/api/v2/score/evaluation/{evaluationId}/progress/{taskId}" : {
+      "get" : {
+        "tags" : [ "Evaluation Scores" ],
+        "summary" : "Returns how the scores of a task that has ended developed in the course of the task, for the best users or teams of the task. This is what the viewers show as the winner animation at the end of a task.",
+        "operationId" : "getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "taskId",
+          "in" : "path",
+          "description" : "The ID of the task (run); for the current task of the evaluation, the ID of its task template can be used instead.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "scope",
+          "in" : "query",
+          "description" : "The scores to return: 'user' (default) for the score of every team on its own, 'team' for the score of the group of teams a team belongs to (same name, apart from a trailing number).",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "limit",
+          "in" : "query",
+          "description" : "The number of users or teams to return at most, from 1 to 10 (5, unless stated).",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiScoreProgress"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/score/evaluation/{evaluationId}/series/{scoreboard}" : {
       "get" : {
         "tags" : [ "Evaluation Scores" ],
@@ -7813,6 +7916,99 @@
         },
         "required" : [ "name", "scores" ]
       },
+      "ApiScoreProgress" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "evaluationId" : {
+            "type" : "string"
+          },
+          "taskId" : {
+            "type" : "string"
+          },
+          "taskName" : {
+            "type" : "string"
+          },
+          "taskGroup" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "team" : {
+            "type" : "boolean"
+          },
+          "duration" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "pending" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "scored" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "series" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiScoreProgressSeries"
+            }
+          }
+        },
+        "required" : [ "evaluationId", "taskId", "taskName", "taskGroup", "enabled", "team", "duration", "pending", "scored", "series" ]
+      },
+      "ApiScoreProgressSeries" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "teamId" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "rank" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "score" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "steps" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiScoreProgressStep"
+            }
+          }
+        },
+        "required" : [ "teamId", "name", "rank", "score", "steps" ]
+      },
+      "ApiScoreProgressStep" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "time" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "score" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "correct" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "wrong" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "time", "score", "correct", "wrong" ]
+      },
       "ApiScoreSeries" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -8997,6 +9193,9 @@
           "judgementOverlap" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "winnerAnimation" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "participantCanView", "shuffleTasks", "allowRepeatedTasks", "limitSubmissionPreviews" ]

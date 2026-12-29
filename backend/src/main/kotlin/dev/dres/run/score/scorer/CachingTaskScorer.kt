@@ -78,6 +78,27 @@ class CachingTaskScorer(private val wrapped: TaskScorer, private val team: TaskS
         }
     }
 
+    /** True, if this [TaskScorer] has team scores of its own (see [teamScoreMap]); otherwise, they are the scores of the teams. */
+    val hasTeamScores: Boolean
+        get() = this.team != null
+
+    /**
+     * Calculates the scores this [TaskScorer] gives, if the given submissions are all there is, e.g., those that had
+     * arrived by a moment of the task (see [dev.dres.run.score.ScoreProgress]). Neither uses nor changes the cached scores.
+     *
+     * @param submissions The [Submission]s to obtain scores for.
+     * @param teamScores True for the team scores (see [teamScoreMap]), false for the score of every team on its own.
+     * @return A [Map] of [TeamId] to score value; null, if the scorer cannot score a given set of submissions.
+     */
+    fun scoresOf(submissions: List<Submission>, teamScores: Boolean): Map<TeamId, Double>? {
+        val scorer = if (teamScores && this.team != null) this.team else this.wrapped
+        return when (scorer) {
+            is AbstractTaskScorer -> scorer.calculateScores(submissions.asSequence())
+            is GroupedTaskScorer -> scorer.calculateScores(submissions.asSequence())
+            else -> null
+        }
+    }
+
     /**
      * Invalidates the content held by this [CachingTaskScorer].
      */

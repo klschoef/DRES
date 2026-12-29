@@ -79,6 +79,12 @@ class DbEvaluation(entity: Entity) : PersistentEntity(entity), Evaluation {
      */
     var judgementOverlap by xdNullableIntProp()
 
+    /**
+     * Flag indicating that the viewers do not show the winner animation at the end of a task (see ApiRunProperties).
+     * Stored this way round, so that evaluations without the flag (false) show it.
+     */
+    var hideWinnerAnimation by xdBooleanProp()
+
     /** Flag indicating that tasks should be shuffled. is only used for asynchronous runs */
     var shuffleTasks by xdBooleanProp()
 

@@ -90,6 +90,11 @@ abstract class AbstractEvaluation(protected val store: TransientEntityStore, eva
         get() = this.store.transactional (true) { (this.dbEvaluation.judgementOverlap ?: 100).coerceIn(ApiRunProperties.MIN_JUDGEMENT_OVERLAP, 100) }
         internal set(value) { this.dbEvaluation.judgementOverlap = value.coerceIn(ApiRunProperties.MIN_JUDGEMENT_OVERLAP, 100) }
 
+    /** Flag indicating that the viewers show the winner animation at the end of a task (see ApiRunProperties); true unless switched off. */
+    var winnerAnimation: Boolean
+        get() = this.store.transactional (true) { !this.dbEvaluation.hideWinnerAnimation }
+        internal set(value) { this.dbEvaluation.hideWinnerAnimation = !value }
+
 
     /** Flag indicating that tasks can be repeated.*/
     override var allowRepeatedTasks: Boolean

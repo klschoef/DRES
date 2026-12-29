@@ -184,6 +184,7 @@ object RestApi {
             ListEvaluationScoreHandler(),
             CurrentTaskScoreHandler(),
             HistoryTaskScoreHandler(),
+            TaskScoreProgressHandler(),
             ListScoreSeriesHandler(),
             ListScoreboardsHandler(),
             TeamGroupScoreHandler(),
