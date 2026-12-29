@@ -29,6 +29,13 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
   /** How often the server is asked again while the animation waits for the verdicts of a task, in milliseconds. */
   static readonly REFRESH_MS = 2000;
 
+  /**
+   * The viewer learns the state of the evaluation once per second, give or take some milliseconds, and asks the server
+   * when it does. A request counts as due this much earlier, in milliseconds: otherwise a state that arrives a moment
+   * early would put it off by another second.
+   */
+  static readonly TOLERANCE_MS = 250;
+
   /** After this many requests in a row that failed, the animation does not start by itself anymore. */
   static readonly MAX_FAILURES = 5;
 
@@ -113,9 +120,9 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
         this.auto = this.previous?.taskId === taskId && this.previous?.taskStatus === 'RUNNING';
         this.load(false);
       }
-    } else if (taskId != null && this.auto && this.request == null && Date.now() - this.lastRequest >= TaskWinnersComponent.REFRESH_MS) {
-      /* Waiting for the verdicts of the task: has the last one arrived? */
-      this.load(false);
+    } else if (taskId != null && this.auto && this.request == null && Date.now() - this.lastRequest >= TaskWinnersComponent.REFRESH_MS - TaskWinnersComponent.TOLERANCE_MS) {
+      /* Waiting for the verdicts of the task: has the last one arrived? For that, the short form of the answer will do. */
+      this.load(false, true);
     }
     this.previous = state;
   }
@@ -125,15 +132,20 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
    *
    * @param play True to play the animation with the answer in any case; otherwise, it is only played if it is to
    * start by itself and the result is final.
+   * @param brief True to ask for the short form of the answer: who is listed and how many verdicts are missing,
+   * without how the scores developed. If it says that the animation is due, the whole answer is asked for.
    */
-  private load(play: boolean): void {
+  private load(play: boolean, brief = false): void {
     const evaluationId = this.evaluationId;
     const taskId = this.taskId;
     this.request?.unsubscribe();
     this.request = null;
     this.lastRequest = Date.now();
-    const request = this.scoreService
-      .getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId(evaluationId, taskId, ScoreScope.team ? 'team' : undefined)
+    const scope = ScoreScope.team ? 'team' : undefined;
+    const answer = brief
+      ? this.scoreService.getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId(evaluationId, taskId, scope, undefined, true)
+      : this.scoreService.getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId(evaluationId, taskId, scope);
+    const request = answer
       .subscribe({
         next: (progress) => {
           this.request = null;
@@ -152,6 +164,11 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
             this.auto = false;
           }
           if (data != null && (play || (this.auto && data.pending === 0 && !this.showing))) {
+            if (brief) {
+              /* The animation is due; what it shows was left out of this answer. */
+              this.load(play);
+              return;
+            }
             if (data.pending === 0) {
               /* The final result is on display now. */
               this.auto = false;
@@ -167,8 +184,10 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
           }
         },
       });
-    /* An answer that was there at once has been dealt with by now. */
-    this.request = request.closed ? null : request;
+    /* An answer that was there at once has been dealt with by now (and may have led to the next request). */
+    if (!request.closed) {
+      this.request = request;
+    }
   }
 
   /** What the animation shows for an answer of the server; null, if there is nothing to show. */

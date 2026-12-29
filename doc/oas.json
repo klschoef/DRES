@@ -5347,6 +5347,16 @@
             "type" : "integer",
             "format" : "int32"
           }
+        }, {
+          "name" : "brief",
+          "in" : "query",
+          "description" : "If true, the users or teams are returned without the steps of their scores: enough to learn whether there is something to show and whether verdicts are missing.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
         } ],
         "responses" : {
           "200" : {

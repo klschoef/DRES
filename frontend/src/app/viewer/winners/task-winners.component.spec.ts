@@ -45,6 +45,10 @@ describe('TaskWinnersComponent', () => {
     request.complete();
   };
   const asked = () => scores.getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId.calls.count();
+  /** The requests that were sent, as 'whole' or 'brief' (the short form: who is listed and how many verdicts are missing). */
+  const kinds = () => scores.getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId.calls.allArgs().map((args) => (args[4] === true ? 'brief' : 'whole'));
+  /** The short form of an answer. */
+  const brief = (value: ApiScoreProgress) => ({ ...value, series: value.series.map((series) => ({ ...series, steps: [] })) } as ApiScoreProgress);
 
   beforeEach(() => {
     jasmine.clock().install();
@@ -88,9 +92,9 @@ describe('TaskWinnersComponent', () => {
     jasmine.clock().uninstall();
   });
 
-  /** A second passes, and the viewer polls the given state. */
-  function poll(next: ApiEvaluationState): void {
-    jasmine.clock().tick(1000);
+  /** A second passes (or the given time, in milliseconds), and the viewer polls the given state. */
+  function poll(next: ApiEvaluationState, after = 1000): void {
+    jasmine.clock().tick(after);
     states.next(next);
   }
 
@@ -132,7 +136,9 @@ describe('TaskWinnersComponent', () => {
 
     poll(state('ENDED'));
     poll(state('ENDED'));
-    expect(asked()).toBe(2);
+    expect(kinds()).toEqual(['whole', 'brief']);
+    answer(brief(progress({ pending: 0 })));
+    expect(kinds()).toEqual(['whole', 'brief', 'whole']);
     answer(progress({ pending: 0 }));
     expect(panel()).not.toBeNull();
     expect(panel().querySelector('.tw-note')).toBeNull();
@@ -191,27 +197,83 @@ describe('TaskWinnersComponent', () => {
     expect(component.available).toBeTrue();
     expect(panel()).toBeNull();
 
-    /* It asks again every two seconds ... */
+    /* It asks again every two seconds, for the short form of the answer ... */
     poll(state('ENDED'));
     expect(asked()).toBe(1);
     poll(state('ENDED'));
     expect(asked()).toBe(2);
-    answer(progress({ pending: 1 }));
+    expect(scores.getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId.calls.mostRecent().args).toEqual(['eval1', 'task1', undefined, undefined, true]);
+    answer(brief(progress({ pending: 1 })));
     expect(panel()).toBeNull();
+    expect(component.available).toBeTrue();
     poll(state('ENDED'));
     poll(state('ENDED'));
-    expect(asked()).toBe(3);
+    expect(kinds()).toEqual(['whole', 'brief', 'brief']);
 
-    /* ... until the last verdict is there. */
+    /* ... until the last verdict is there. Then it gets the whole answer and plays it. */
+    answer(brief(progress({ pending: 0 })));
+    expect(panel()).toBeNull();
+    expect(kinds()).toEqual(['whole', 'brief', 'brief', 'whole']);
     answer(progress({ pending: 0 }));
     expect(panel()).not.toBeNull();
     expect(panel().querySelector('.tw-note')).toBeNull();
+    expect(Array.from(panel().querySelectorAll('.tw-name')).map((e) => e.textContent)).toEqual(['alpha1', 'beta1']);
 
     /* Then it is done. */
     for (let i = 0; i < 6; i++) {
       poll(state('ENDED'));
     }
-    expect(asked()).toBe(3);
+    expect(asked()).toBe(4);
+  });
+
+  it('asks with every second state while it waits, also when the states do not arrive exactly one second apart', () => {
+    poll(state('RUNNING'));
+    poll(state('ENDED'));
+    answer(progress({ pending: 2 }));
+    /* The states arrive a few milliseconds early or late, as they do in a browser. */
+    const gaps = [1004, 993, 1008, 990, 1011, 996, 1002, 989];
+    const sent: number[] = [];
+    gaps.forEach((gap, i) => {
+      poll(state('ENDED'), gap);
+      if (requests.length > 0) {
+        sent.push(i);
+        answer(brief(progress({ pending: 2 })));
+      }
+    });
+    expect(sent).toEqual([1, 3, 5, 7]);
+    expect(kinds()).toEqual(['whole', 'brief', 'brief', 'brief', 'brief']);
+  });
+
+  it('does not ask with every state when the states arrive in quick succession', () => {
+    poll(state('RUNNING'));
+    poll(state('ENDED'));
+    answer(progress({ pending: 2 }));
+    for (let i = 0; i < 16; i++) {
+      poll(state('ENDED'), 250);
+      if (requests.length > 0) {
+        answer(brief(progress({ pending: 2 })));
+      }
+    }
+    /* Four seconds have passed: two requests while waiting. */
+    expect(kinds()).toEqual(['whole', 'brief', 'brief']);
+  });
+
+  it('does not play a short answer, which says nothing about how the scores developed', () => {
+    poll(state('RUNNING'));
+    poll(state('ENDED'));
+    answer(progress({ pending: 2 }));
+    poll(state('ENDED'));
+    poll(state('ENDED'));
+    answer(brief(progress({ pending: 0 })));
+    /* The whole answer is on its way; until it is there, nothing is on display. */
+    expect(panel()).toBeNull();
+    expect(component.showing).toBeFalse();
+    /* A verdict has been taken back in the meantime: the whole answer says so, and the wait goes on. */
+    answer(progress({ pending: 1 }));
+    expect(panel()).toBeNull();
+    poll(state('ENDED'));
+    poll(state('ENDED'));
+    expect(kinds()).toEqual(['whole', 'brief', 'whole', 'brief']);
   });
 
   it('does not ask again as long as an answer is outstanding', () => {
@@ -231,9 +293,29 @@ describe('TaskWinnersComponent', () => {
     poll(state('ENDED'));
     poll(state('ENDED'));
     expect(asked()).toBe(2);
-    answer(progress());
+    answer(brief(progress({ pending: 1 })));
     expect(component.available).toBeTrue();
+    expect(panel()).toBeNull();
+    poll(state('ENDED'));
+    poll(state('ENDED'));
+    answer(brief(progress()));
+    answer(progress());
     expect(panel()).not.toBeNull();
+  });
+
+  it('stops waiting when the last verdict is there and nobody has scored', () => {
+    poll(state('RUNNING'));
+    poll(state('ENDED'));
+    answer(progress({ pending: 3, scored: 0, series: [] }));
+    poll(state('ENDED'));
+    poll(state('ENDED'));
+    answer(brief(progress({ pending: 0, scored: 0, series: [] })));
+    expect(component.available).toBeFalse();
+    for (let i = 0; i < 6; i++) {
+      poll(state('ENDED'));
+    }
+    expect(kinds()).toEqual(['whole', 'brief']);
+    expect(panel()).toBeNull();
   });
 
   it('shows the result as not final when it is asked to play while verdicts are missing, and plays the final one afterwards', () => {
@@ -248,8 +330,9 @@ describe('TaskWinnersComponent', () => {
     /* The last verdict arrives while the panel is on display: the panel is not interrupted. */
     poll(state('ENDED'));
     poll(state('ENDED'));
-    answer(progress({ pending: 0 }));
+    answer(brief(progress({ pending: 0 })));
     expect(panel().querySelector('.tw-note')).not.toBeNull();
+    expect(kinds()).toEqual(['whole', 'whole', 'brief']);
 
     /* Once it has gone, the final result is played. */
     (panel().querySelector('.tw-close') as HTMLButtonElement).click();
@@ -257,9 +340,11 @@ describe('TaskWinnersComponent', () => {
     expect(component.showing).toBeFalse();
     poll(state('ENDED'));
     poll(state('ENDED'));
+    answer(brief(progress({ pending: 0 })));
     answer(progress({ pending: 0 }));
     expect(panel()).not.toBeNull();
     expect(panel().querySelector('.tw-note')).toBeNull();
+    expect(kinds()).toEqual(['whole', 'whole', 'brief', 'brief', 'whole']);
   });
 
   it('shows nothing if the evaluation is set not to show the animation', () => {
@@ -353,6 +438,7 @@ describe('TaskWinnersComponent', () => {
     poll(state('RUNNING'));
     poll(state('ENDED'));
     expect(scores.getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId).toHaveBeenCalledOnceWith('eval1', 'task1', 'team');
+    expect(kinds()).toEqual(['whole']);
     answer(progress({ team: true, series: [{ teamId: 'team-a', name: 'alpha', rank: 1, score: 950, steps: [{ time: 30000, score: 950, correct: 1, wrong: 0 }] }], scored: 1 }));
     expect(panel().querySelector('.tw-subtitle').textContent).toBe('KIS-V · 1 team with points');
 
@@ -396,6 +482,7 @@ describe('TaskWinnersComponent', () => {
     }) as any);
     poll(state('ENDED'));
     poll(state('ENDED'));
+    answer(brief(progress()));
     answer(progress());
     expect(panel()).not.toBeNull();
   });

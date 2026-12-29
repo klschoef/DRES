@@ -133,6 +133,9 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
             return ((sum * 1_000_003L + submissions.size) * 1_000_003L + start) * 1_000_003L + end
         }
 
+        /** Returns the given answer without the steps of the scores: who is listed, with rank and score. */
+        internal fun brief(progress: ApiScoreProgress): ApiScoreProgress = progress.copy(series = progress.series.map { it.copy(steps = emptyList()) })
+
         /** What an answer would be compiled from now: its [signature], and whether every submission has a verdict. */
         internal fun basis(submissions: Collection<Submission>, start: Long, end: Long) = Basis(
             signature(submissions, start, end),
@@ -250,7 +253,8 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
         ],
         queryParams = [
             OpenApiParam("scope", String::class, "The scores to return: 'user' (default) for the score of every team on its own, 'team' for the score of the group of teams a team belongs to (same name, apart from a trailing number).", required = false),
-            OpenApiParam("limit", Int::class, "The number of users or teams to return at most, from 1 to 10 (5, unless stated).", required = false)
+            OpenApiParam("limit", Int::class, "The number of users or teams to return at most, from 1 to 10 (5, unless stated).", required = false),
+            OpenApiParam("brief", Boolean::class, "If true, the users or teams are returned without the steps of their scores: enough to learn whether there is something to show and whether verdicts are missing.", required = false)
         ],
         responses = [
             OpenApiResponse("200", [OpenApiContent(ApiScoreProgress::class)]),
@@ -304,7 +308,7 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
         val waiting = ((task.validator as? JudgementValidator)?.pending ?: 0) > 0
         /* The submissions are read once, when they are looked at for the first time; the answer is compiled from what was looked at. */
         val submissions by lazy { task.getSubmissions() }
-        return this.answers.get("${manager.id}|${task.taskId}|$teamScores|$limit", waiting, { basis(submissions, start, ended) }) {
+        val answer = this.answers.get("${manager.id}|${task.taskId}|$teamScores|$limit", waiting, { basis(submissions, start, ended) }) {
             progress(
                 manager.id,
                 task.taskId,
@@ -318,5 +322,7 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
                 limit
             ) { task.scorer.scoresOf(it, teamScores) ?: emptyMap() }
         }
+        /* The viewers ask every two seconds while they wait for the verdicts of a task; all they need to know then is how many are missing. */
+        return if (ctx.queryParam("brief")?.lowercase() == "true") brief(answer) else answer
     }
 }

@@ -145,6 +145,18 @@ class TaskScoreProgressTest {
     }
 
     @Test
+    @DisplayName("A brief answer lists the same users or teams, without the steps of their scores")
+    fun brief() {
+        val full = progress(false)
+        val brief = TaskScoreProgressHandler.brief(full)
+        assertEquals(full.series.map { Triple(it.teamId, it.rank, it.score) }, brief.series.map { Triple(it.teamId, it.rank, it.score) })
+        assertTrue(brief.series.all { it.steps.isEmpty() })
+        assertEquals(full.copy(series = emptyList()), brief.copy(series = emptyList()))
+        /* The answer that is kept is not changed by it. */
+        assertTrue(full.series.all { it.steps.isNotEmpty() })
+    }
+
+    @Test
     @DisplayName("At most as many users or teams are listed as asked for")
     fun limit() {
         assertEquals(listOf("id-b1", "id-a2"), progress(false, limit = 2).series.map { it.teamId })
