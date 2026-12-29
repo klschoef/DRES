@@ -1,7 +1,20 @@
 <div [@newDescBg]="isNewJudgementDesc ? 'fresh' : 'known'" class="grid">
   <div class="header">
     <app-back-button></app-back-button>
-    <h1>Judgment for Submission</h1>
+    <div class="title-row">
+      <h1>Judgment for Submission</h1>
+      <!-- Administrators only: the overview of all submissions that wait for a verdict (opens in a tab of its own, so that the submission on display stays) -->
+      <a
+        *ngIf="overviewLink | async as link"
+        mat-stroked-button
+        class="judgement-overview-link"
+        [routerLink]="link"
+        target="_blank"
+        matTooltip="All submissions that wait for a verdict, who is working on them, and their verdicts (opens in a new tab)"
+      >
+        <mat-icon>grid_view</mat-icon> Judgement overview
+      </a>
+    </div>
     <div class="header-container flex flex-row content-between align-start">
       <div class="header-main flex-75">
         <p *ngIf="isJudgmentAvailable"><strong>Description:</strong> <span class="mat-h1">{{ judgementRequest?.taskDescription }}</span></p>
@@ -25,34 +38,43 @@
       *ngIf="isJudgmentAvailable"
       class="controls-container verdict-row"
     >
-      <!-- The three verdict buttons sit next to each other in the horizontal centre -->
+      <!-- The three verdict buttons sit next to each other in the horizontal centre: wrong on the left, right on the right. On each button: its key. -->
       <div class="verdict-buttons">
-        <button
-          mat-fab
-          style="background-color: limegreen; color: white;"
-          aria-label="Approve Submission"
-          matTooltip="Approve Submission, shortcuts: a, c"
-          (click)="judge('CORRECT')"
-        >
-          <mat-icon>thumb_up</mat-icon>
-        </button>
-        <button
-          mat-fab
-          style="background-color: blue; color: white"
-          aria-label="Submission Unclear"
-          matTooltip="Submission Unclear, shortcut: u"
-          (click)="judge('UNDECIDABLE')"
-        >
-          <mat-icon>live_help</mat-icon>
-        </button>
-        <button
-          mat-fab
-          style="background-color: red; color: white"
-          aria-label="Reject Submission"
-          matTooltip="Reject Submission, shortcut: r, w"
-          (click)="judge('WRONG')">
-          <mat-icon>thumb_down</mat-icon>
-        </button>
+        <div class="verdict-choice verdict-wrong">
+          <button
+            mat-fab
+            style="background-color: red; color: white"
+            aria-label="Reject Submission"
+            matTooltip="Reject Submission, shortcut: w (wrong)"
+            (click)="judge('WRONG')">
+            <mat-icon>thumb_down</mat-icon>
+          </button>
+          <span class="verdict-key" aria-hidden="true"><kbd>W</kbd> wrong</span>
+        </div>
+        <div class="verdict-choice verdict-unclear">
+          <button
+            mat-fab
+            style="background-color: blue; color: white"
+            aria-label="Submission Unclear"
+            matTooltip="Submission Unclear, shortcut: u"
+            (click)="judge('UNDECIDABLE')"
+          >
+            <mat-icon>live_help</mat-icon>
+          </button>
+          <span class="verdict-key" aria-hidden="true"><kbd>U</kbd> unclear</span>
+        </div>
+        <div class="verdict-choice verdict-right">
+          <button
+            mat-fab
+            style="background-color: limegreen; color: white;"
+            aria-label="Approve Submission"
+            matTooltip="Approve Submission, shortcut: r (right)"
+            (click)="judge('CORRECT')"
+          >
+            <mat-icon>thumb_up</mat-icon>
+          </button>
+          <span class="verdict-key" aria-hidden="true"><kbd>R</kbd> right</span>
+        </div>
       </div>
       <!-- To the right of the verdict buttons: the way back to the previous submission -->
       <div class="verdict-side" *ngIf="previousJudgementRequest && !revising">

@@ -1,5 +1,5 @@
 import {AfterViewInit, Component, HostListener, Input, NgZone, OnDestroy, ViewChild} from '@angular/core';
-import {BehaviorSubject, interval, Observable, of, Subscription, timer} from 'rxjs';
+import {BehaviorSubject, combineLatest, interval, Observable, of, Subscription, timer} from 'rxjs';
 import {ActivatedRoute, Router} from '@angular/router';
 import {catchError, exhaustMap, filter, map, switchMap, take, withLatestFrom} from 'rxjs/operators';
 import {JudgementMediaViewerComponent} from './judgement-media-viewer.component';
@@ -9,7 +9,8 @@ import {animate, keyframes, state, style, transition, trigger} from '@angular/an
 import {MatDialog} from '@angular/material/dialog';
 import {JudgementDialogComponent} from './judgement-dialog/judgement-dialog.component';
 import {JudgementDialogContent} from './judgement-dialog/judgement-dialog-content.model';
-import {ApiJudgement, ApiJudgementActivity, ApiJudgementRequest, ApiVerdictStatus, JudgementService} from '../../../openapi';
+import {ApiJudgement, ApiJudgementActivity, ApiJudgementRequest, ApiRole, ApiVerdictStatus, JudgementService} from '../../../openapi';
+import {AuthenticationService} from '../services/session/authentication.sevice';
 
 /** A line of the display of what the other judges are doing. */
 export interface JudgeActivityLine {
@@ -141,14 +142,28 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         this.activity = true;
     };
 
+    /**
+     * The address of the judgement overview of this evaluation, if the user is an administrator; null for everybody
+     * else. The overview itself is for administrators only (route and server), so judges are not offered the link.
+     */
+    overviewLink: Observable<string[] | null>;
+
     constructor(
         private judgementService: JudgementService,
         private activeRoute: ActivatedRoute,
         private snackBar: MatSnackBar,
         private router: Router,
         private dialog: MatDialog,
-        private zone: NgZone
+        private zone: NgZone,
+        private authenticationService: AuthenticationService
     ) {
+        this.overviewLink = combineLatest([
+            /* Who the user is may not be known (e.g., the session has ended): then there is no link. */
+            this.authenticationService.user.pipe(catchError(() => of(null))),
+            this.activeRoute.params
+        ]).pipe(
+            map(([user, params]) => (user?.role === ApiRole.ADMIN && params?.runId ? ['/evaluation/judgement', params.runId] : null))
+        );
     }
 
     /**
@@ -201,15 +216,14 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         if (this.isDialogOpen()) {
             return;
         }
+        /* r = right, w = wrong, u = unclear. There are no other keys for a verdict. */
         switch (event.key?.toLowerCase()) {
-            case 'a':
-            case 'c':
+            case 'r':
                 this.judge('CORRECT');
                 break;
             case 'u':
                 this.judge('UNDECIDABLE');
                 break;
-            case 'r':
             case 'w':
                 this.judge('WRONG');
                 break;

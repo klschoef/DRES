@@ -27,6 +27,53 @@
   height: 100px
 }
 
+/* A verdict button with its key on it: at the bottom of the button, so that it is in view whenever the button is. */
+.verdict-choice {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100px;
+  height: 100px;
+}
+
+.verdict-key {
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  transform: translateX(-50%);
+  padding: 0 7px 0 3px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.38);
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  /* A click on it is a click on the button. */
+  pointer-events: none;
+  user-select: none;
+}
+
+.verdict-key kbd {
+  display: inline-block;
+  min-width: 14px;
+  margin-right: 3px;
+  font-family: inherit;
+  font-weight: bold;
+  text-align: center;
+}
+
+/* The title of the page; at its right end, administrators find the link to the judgement overview. */
+.title-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.title-row .judgement-overview-link {
+  flex: 0 0 auto;
+}
+
 /* What is shown to the right of the verdict buttons; it does not move them out of the centre. */
 .verdict-side {
   position: absolute;

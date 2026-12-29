@@ -16,6 +16,7 @@ import { JudgementVotingViewerComponent } from './judgement-voting-viewer.compon
 import { QRCodeComponent } from 'angularx-qrcode';
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { FormsModule } from "@angular/forms";
+import { RouterModule } from '@angular/router';
 
 @NgModule({
   declarations: [
@@ -37,7 +38,8 @@ import { FormsModule } from "@angular/forms";
     SharedModule,
     QRCodeComponent,
     MatSlideToggleModule,
-    FormsModule
+    FormsModule,
+    RouterModule
   ],
   exports: [JudgementViewerComponent],
 })

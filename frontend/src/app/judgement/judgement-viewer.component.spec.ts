@@ -1,10 +1,12 @@
 import { NO_ERRORS_SCHEMA } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
-import { of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, Observable, of, Subject, throwError } from 'rxjs';
 import { JudgementViewerComponent } from './judgement-viewer.component';
+import { AuthenticationService } from '../services/session/authentication.sevice';
 import { JudgementService } from '../../../openapi';
 import { ApiJudgementRequest } from '../../../openapi';
 
@@ -14,6 +16,11 @@ function makeRequest(token: string, desc = 'Find a cat'): ApiJudgementRequest {
 
 describe('JudgementViewerComponent', () => {
   let component: JudgementViewerComponent;
+  let fixture: ComponentFixture<JudgementViewerComponent>;
+  /** The user who is logged in, as the authentication service reports it. */
+  let user: BehaviorSubject<any>;
+  /** What the authentication service hands out as the user; replaced by a test that lets the request fail. */
+  let userSource: Observable<any>;
   let mockDialog: jasmine.SpyObj<MatDialog>;
   let mockJudgementService: jasmine.SpyObj<JudgementService>;
   let dialogAfterClosed: Subject<void>;
@@ -30,7 +37,11 @@ describe('JudgementViewerComponent', () => {
       'getApiV2EvaluationByEvaluationIdJudgeStatus',
     ]);
 
+    user = new BehaviorSubject<any>({ id: 'u1', username: 'judge1', role: 'JUDGE' });
+    userSource = user;
+
     TestBed.configureTestingModule({
+      imports: [NoopAnimationsModule],
       declarations: [JudgementViewerComponent],
       schemas: [NO_ERRORS_SCHEMA],
       providers: [
@@ -39,10 +50,11 @@ describe('JudgementViewerComponent', () => {
         { provide: MatSnackBar, useValue: jasmine.createSpyObj('MatSnackBar', ['open']) },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
         { provide: MatDialog, useValue: mockDialog },
+        { provide: AuthenticationService, useValue: { get user() { return userSource; } } },
       ],
     });
 
-    const fixture = TestBed.createComponent(JudgementViewerComponent);
+    fixture = TestBed.createComponent(JudgementViewerComponent);
     component = fixture.componentInstance;
 
     component.judgePlayer = jasmine.createSpyObj('JudgementMediaViewerComponent', ['stop', 'togglePlaying']);
@@ -179,13 +191,34 @@ describe('JudgementViewerComponent', () => {
       display(makeRequest('tok5'));
     });
 
-    it('judges with the shortcut keys', () => {
-      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'w' }));
-      expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).toHaveBeenCalledWith('run1', jasmine.objectContaining({ token: 'tok5', verdict: 'WRONG' }));
+    /** The verdict that was sent for the key, or null, if the key did not judge. */
+    function verdictFor(key: string): string | null {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.calls.reset();
+      display(makeRequest('tok5'));
+      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key }));
+      const call = mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.calls.mostRecent();
+      return call ? (call.args[1] as any).verdict : null;
+    }
+
+    it('judges with the shortcut keys: r for right, w for wrong, u for unclear', () => {
+      expect(verdictFor('r')).toBe('CORRECT');
+      expect(verdictFor('w')).toBe('WRONG');
+      expect(verdictFor('u')).toBe('UNDECIDABLE');
+    });
+
+    it('takes the keys with the shift key or caps lock, too', () => {
+      expect(verdictFor('R')).toBe('CORRECT');
+      expect(verdictFor('W')).toBe('WRONG');
+    });
+
+    it('has no other keys for a verdict, not the former ones for approving either', () => {
+      for (const key of ['a', 'c', 'A', 'C', 'y', 'n', 'x', '1', 'Enter', ' ']) {
+        expect(verdictFor(key)).withContext(`key "${key}"`).toBeNull();
+      }
     });
 
     it('ignores a key that is held down', () => {
-      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'a', repeat: true }));
+      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'r', repeat: true }));
       expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).not.toHaveBeenCalled();
     });
 
@@ -196,12 +229,72 @@ describe('JudgementViewerComponent', () => {
 
     it('ignores the shortcut keys while a dialog is open on top of the submission', () => {
       (mockDialog as any).openDialogs = [{}];
-      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'a' }));
+      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'r' }));
       expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).not.toHaveBeenCalled();
 
       (mockDialog as any).openDialogs = [];
-      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'a' }));
+      component.handleKeyboardEvent(new KeyboardEvent('keypress', { key: 'r' }));
       expect(mockJudgementService.postApiV2EvaluationByEvaluationIdJudge).toHaveBeenCalledWith('run1', jasmine.objectContaining({ token: 'tok5', verdict: 'CORRECT' }));
+    });
+  });
+
+  // --- the page itself ---
+
+  describe('the page', () => {
+    const element = () => fixture.nativeElement as HTMLElement;
+
+    it('shows the verdict buttons in the order wrong, unclear, right, each with its key', () => {
+      display(makeRequest('tok6'));
+      fixture.detectChanges();
+
+      const choices = Array.from(element().querySelectorAll('.verdict-buttons .verdict-choice'));
+      expect(choices.map((c) => c.querySelector('button').getAttribute('aria-label'))).toEqual([
+        'Reject Submission', 'Submission Unclear', 'Approve Submission'
+      ]);
+      expect(choices.map((c) => c.querySelector('.verdict-key').textContent.replace(/\s+/g, ' ').trim())).toEqual([
+        'W wrong', 'U unclear', 'R right'
+      ]);
+    });
+
+    it('sends the verdict of the button that is clicked', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok' } as any));
+      component['runId'] = of('run1');
+      const verdicts: string[] = [];
+      for (const side of ['.verdict-wrong', '.verdict-unclear', '.verdict-right']) {
+        display(makeRequest('tok7'));
+        fixture.detectChanges();
+        (element().querySelector(`${side} button`) as HTMLButtonElement).click();
+        verdicts.push((mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.calls.mostRecent().args[1] as any).verdict);
+      }
+      expect(verdicts).toEqual(['WRONG', 'UNDECIDABLE', 'CORRECT']);
+    });
+
+    it('offers an administrator the link to the judgement overview of the evaluation', async () => {
+      user.next({ id: 'u2', username: 'admin', role: 'ADMIN' });
+      fixture.detectChanges();
+
+      expect(element().querySelector('.header a.judgement-overview-link')).not.toBeNull();
+      expect(await firstValueFrom(component.overviewLink)).toEqual(['/evaluation/judgement', 'run1']);
+    });
+
+    it('does not offer the link to a judge, and not while nobody is known to be logged in', async () => {
+      for (const who of [{ id: 'u1', username: 'judge1', role: 'JUDGE' }, { id: 'u3', username: 'viewer1', role: 'VIEWER' }, null]) {
+        user.next(who);
+        fixture.detectChanges();
+
+        expect(element().querySelector('a.judgement-overview-link')).withContext(who?.role ?? 'nobody').toBeNull();
+        expect(await firstValueFrom(component.overviewLink)).withContext(who?.role ?? 'nobody').toBeNull();
+      }
+    });
+
+    it('has no link when the user cannot be asked for', async () => {
+      userSource = throwError(() => new Error('401'));
+      const other = TestBed.createComponent(JudgementViewerComponent);
+      other.detectChanges();
+
+      expect((other.nativeElement as HTMLElement).querySelector('a.judgement-overview-link')).toBeNull();
+      expect(await firstValueFrom(other.componentInstance.overviewLink)).toBeNull();
+      other.destroy();
     });
   });
 
