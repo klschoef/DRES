@@ -144,6 +144,11 @@ html.dres-viewer-fullscreen app-root > mat-toolbar {
   display: none !important;
 }
 
+/*
+ * The distance to the upper edge of the window is a padding: as a margin it would, with the menu gone, move the whole
+ * page down by its height and so make the page ten pixels higher than the window (with a scroll bar to show for it).
+ */
 html.dres-viewer-fullscreen #container {
-  margin: 10px 14px 0 14px;
+  margin: 0 14px;
+  padding-top: 10px;
 }
