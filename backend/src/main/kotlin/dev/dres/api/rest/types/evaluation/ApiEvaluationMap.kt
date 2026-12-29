@@ -47,7 +47,10 @@ data class ApiEvaluationMapSubmission(
  * @param hidden True while the task is running and its type hides the results until the task has ended (task
  * option HIDDEN_RESULTS); the submissions are then not listed, only counted.
  * @param submissionCount The number of submissions of that task run.
- * @param submissions The submitted media items of that task run, in the order of their arrival.
+ * @param withheld The number of submitted media items that are not listed because the task is running and their
+ * place on the map would show where the target is: all of them if [hidden]; otherwise, if the task has a fixed
+ * target (a media item or a segment of one), those that are not wrong. They are listed when the task has ended.
+ * @param submissions The submitted media items of that task run that are listed, in the order of their arrival.
  */
 @Serializable
 data class ApiEvaluationMap(
@@ -62,5 +65,6 @@ data class ApiEvaluationMap(
     val taskStatus: ApiTaskStatus,
     val hidden: Boolean,
     val submissionCount: Int,
+    val withheld: Int,
     val submissions: List<ApiEvaluationMapSubmission>
 )

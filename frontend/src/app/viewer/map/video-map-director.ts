@@ -22,8 +22,8 @@ export interface MapPing {
   status: VideoMapStatus;
   /** The name of the user who has submitted. */
   who: string;
-  /** The name of the submitted item. */
-  item: string;
+  /** The name of the submitted item; null if it is not to be shown. */
+  item: string | null;
   /** The colour of the team, if known. */
   color: string | null;
 }
@@ -34,7 +34,7 @@ export interface MapHighlight extends MapPing {
   since: number;
   /** When it is no longer shown; infinite while the view is at its place. */
   until: number;
-  /** True if the names of the user and the item are shown with it. */
+  /** True if the name of the user (and that of the item, if it has one here) is shown with it. */
   labelled: boolean;
 }
 

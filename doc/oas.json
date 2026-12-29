@@ -1980,7 +1980,7 @@
     "/api/v2/evaluation/admin/{evaluationId}/map" : {
       "get" : {
         "tags" : [ "Evaluation Administrator" ],
-        "summary" : "Returns the map of the media collection of the current task of a synchronous evaluation and the media items that have been submitted for that task with their positions on the map. While a task is running whose type hides the results, the submissions are only counted. This is a method for administrators.",
+        "summary" : "Returns the map of the media collection of the current task of a synchronous evaluation and the media items that have been submitted for that task with their positions on the map. While the task is running, submissions that would show where its target is are counted but not listed: all of them if the type of the task hides the results, and all but the wrong ones if the task has a fixed target. This is a method for administrators.",
         "operationId" : "getApiV2EvaluationAdminByEvaluationIdMap",
         "parameters" : [ {
           "name" : "evaluationId",
@@ -7476,6 +7476,10 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "withheld" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "submissions" : {
             "type" : "array",
             "items" : {
@@ -7483,7 +7487,7 @@
             }
           }
         },
-        "required" : [ "evaluationId", "collectionId", "generating", "taskTemplateId", "taskName", "taskStatus", "hidden", "submissionCount", "submissions" ]
+        "required" : [ "evaluationId", "collectionId", "generating", "taskTemplateId", "taskName", "taskStatus", "hidden", "submissionCount", "withheld", "submissions" ]
       },
       "ApiEvaluationOverview" : {
         "type" : "object",

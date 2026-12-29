@@ -163,6 +163,77 @@ describe('VideoMapView', () => {
     expect(text('.vm-note')).toEqual(['2 submissions on 2 videos']);
   }, 10000);
 
+  it('leaves the name of the item out of the label where it has none', async () => {
+    host.style.width = '1900px';
+    host.style.height = '700px';
+    view = new VideoMapView(host, sources);
+    if (!view.supported) {
+      return; /* Nothing is drawn without WebGL. */
+    }
+    view.setMap(info);
+    view.setSubmissions([], false);
+    view.setSubmissions([{ ...submission('a', 210, 'beta1'), item: null }, { ...submission('b', 210, 'alpha2'), item: null }], true);
+    await sleep(150);
+    expect(text('.vm-label')).toEqual(['beta1 alpha2']);
+    expect(host.querySelectorAll('.vm-label .vm-item').length).toBe(0);
+    expect(host.querySelectorAll('.vm-label .vm-who').length).toBe(2);
+  });
+
+  it('points out only the new submissions it is asked to point out', async () => {
+    host.style.width = '1900px';
+    host.style.height = '700px';
+    view = new VideoMapView(host, sources);
+    if (!view.supported) {
+      return; /* Nothing is drawn without WebGL. */
+    }
+    view.setMap(info);
+    view.setSubmissions([submission('a', 5, 'alpha1', 'WRONG')], false);
+    /* What a task that has ended reveals: two wrong submissions and a correct one, of which only the correct one is pointed out. */
+    view.setSubmissions(
+      [submission('a', 5, 'alpha1', 'WRONG'), submission('b', 30, 'beta1', 'WRONG'), submission('c', 210, 'gamma1', 'CORRECT'), submission('d', 390, 'beta2', 'WRONG')],
+      (s) => s.status === 'CORRECT'
+    );
+    await sleep(150);
+    expect(text('.vm-label')).toEqual(['gamma1 v_211']);
+    expect(text('.vm-note')).toEqual(['4 submissions on 4 videos']);
+    await sleep(900);
+    expect(view.zoom).toBeGreaterThan(1.5);
+    expect(view.locate(210).x).toBeCloseTo(950, 0);
+    /* A function that wants none of them points nothing out. */
+    view.setSubmissions(
+      [submission('a', 5, 'alpha1', 'WRONG'), submission('b', 30, 'beta1', 'WRONG'), submission('c', 210, 'gamma1', 'CORRECT'), submission('d', 390, 'beta2', 'WRONG'), submission('e', 100, 'beta2', 'WRONG')],
+      () => false
+    );
+    await sleep(150);
+    expect(text('.vm-label')).toEqual(['gamma1 v_211']);
+  }, 10000);
+
+  it('mentions the submissions that are held back until the task has ended', () => {
+    view = new VideoMapView(host, sources);
+    view.setMap(info);
+    expect(text('.vm-note')).toEqual([]);
+    view.setWithheld(1);
+    expect(text('.vm-note')).toEqual(['1 submission is shown when the task has ended']);
+    view.setWithheld(3);
+    expect(text('.vm-note')).toEqual(['3 submissions are shown when the task has ended']);
+    view.setSubmissions([submission('a', 5, 'alpha1', 'WRONG'), submission('b', 5, 'beta1', 'WRONG')], false);
+    expect(text('.vm-note')).toEqual(['2 submissions on 1 video · 3 more when the task has ended']);
+    view.setWithheld(0);
+    expect(text('.vm-note')).toEqual(['2 submissions on 1 video']);
+    view.setWithheld(2);
+    view.clearSubmissions();
+    expect(text('.vm-note')).toEqual([]);
+    view.setWithheld(2);
+    view.setMap({ ...info, version: 'v2' });
+    expect(text('.vm-note')).toEqual([]);
+    /* A map that people move with the mouse (in the management of the collection) has no such line. */
+    view.destroy();
+    view = new VideoMapView(host, sources, { tilted: false, interactive: true });
+    view.setMap(info);
+    view.setWithheld(2);
+    expect(text('.vm-note')).toEqual([]);
+  });
+
   it('keeps a map that is set again, and starts anew with another one', async () => {
     view = new VideoMapView(host, sources);
     view.setMap(info);

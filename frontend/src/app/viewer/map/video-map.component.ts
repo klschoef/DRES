@@ -5,12 +5,17 @@ import { catchError, exhaustMap, filter, map, startWith, withLatestFrom } from '
 import { ApiEvaluationInfo, ApiEvaluationMap, ApiEvaluationState, EvaluationAdministratorService } from '../../../../openapi';
 import { AppConfig } from '../../app.config';
 import { videoMapSources } from './video-map-sources';
-import { VideoMapView } from './video-map-view';
+import { VideoMapSubmission, VideoMapView } from './video-map-view';
 
 /**
  * The map of the media collection of the current task, tilted back like a floor, with the submissions of the task on
  * it: every submitted video is marked in the colour of its verdict, and every new submission is pointed out by
  * flying to its place on the map (see VideoMapView). For administrators.
+ *
+ * The map is usually shown to the room in which the participants sit. While a task is running, it therefore shows
+ * nothing that tells them where to look: the server holds back the submissions whose place would give the target
+ * away (see ApiEvaluationMap.withheld), and the labels name the users, not the videos. When the task has ended, what
+ * was held back appears, the view flies to the correct submissions among it, and the labels name the videos, too.
  *
  * The component fills the window from its position downwards.
  */
@@ -38,8 +43,8 @@ export class VideoMapComponent implements AfterViewInit, OnDestroy {
   /** The map and the task the submissions on the map belong to. */
   private shown: string | null = null;
 
-  /** True while the results of the running task are hidden, so that the map shows no submissions. */
-  private hidden = false;
+  /** True while submissions of the running task are held back, so that the map does not show them. */
+  private held = false;
 
   private readonly onResize = () => this.fit();
 
@@ -116,28 +121,36 @@ export class VideoMapComponent implements AfterViewInit, OnDestroy {
     if (first) {
       view.clearSubmissions();
       this.shown = key;
-      this.hidden = false;
+      this.held = false;
     }
     if (result.hidden) {
       /* The type of the task hides its results while it is running: the room must not see where the submissions are. */
       const count = result.submissionCount ?? 0;
       view.setSubmissions([], false);
+      view.setWithheld(0);
       view.setBanner(
         `The results of this task are hidden while it is running (${count} ${count === 1 ? 'submission' : 'submissions'} so far). ` +
           'They appear on the map when the task has ended.'
       );
-      this.hidden = true;
+      this.held = true;
       return;
     }
     view.setBanner(null);
-    const revealed = this.hidden;
-    this.hidden = false;
+    /* Of a running task with a fixed target, only the wrong submissions are listed; the others are counted. */
+    const withheld = result.withheld ?? 0;
+    view.setWithheld(withheld);
+    const revealed = this.held && withheld === 0;
+    this.held = withheld > 0;
     /*
      * New submissions are pointed out. What is there when the map is opened is only marked - unless the task has
-     * just begun, in which case these are the first submissions and nobody has seen them yet. The submissions that
-     * appear at the end of a task with hidden results are marked all at once, without pointing each of them out.
+     * just begun, in which case these are the first submissions and nobody has seen them yet. Of the submissions
+     * that appear at the end of a task because they were held back, the correct ones are pointed out (that is where
+     * the target was); the others are marked all at once.
      */
     const justBegun = state.taskStatus === 'RUNNING' && state.taskId === result.taskId && (state.timeElapsed ?? Infinity) <= 5;
+    const announce = first && !justBegun ? false : revealed ? (submission: VideoMapSubmission) => submission.status === 'CORRECT' : true;
+    /* The name of a video is what another team would have to type in: it is only shown when the task has ended. */
+    const ended = result.taskStatus === 'ENDED';
     const colors = new Map<string, string>();
     (info?.teams ?? []).forEach((team) => colors.set(team.id, team.color));
     view.setSubmissions(
@@ -146,10 +159,10 @@ export class VideoMapComponent implements AfterViewInit, OnDestroy {
         index: submission.index ?? null,
         status: submission.status,
         who: submission.memberName,
-        item: submission.itemName,
+        item: ended ? submission.itemName : null,
         color: colors.get(submission.teamId) ?? null,
       })),
-      (!first || justBegun) && !revealed
+      announce
     );
   }
 

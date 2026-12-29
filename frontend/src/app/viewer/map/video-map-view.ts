@@ -10,8 +10,11 @@ export interface VideoMapSubmission {
   status: VideoMapStatus;
   /** The name of the user who has submitted. */
   who: string;
-  /** The name of the submitted item. */
-  item: string;
+  /**
+   * The name of the submitted item, to be shown where the submission is pointed out; null to leave it out. (On a map
+   * that a room of participants sees, the name of a video is what another team would have to type in.)
+   */
+  item: string | null;
   /** The colour of the team, if known. */
   color: string | null;
 }
@@ -183,6 +186,8 @@ export class VideoMapView {
   private marks = new Map<number, CellMark>();
   private labels = new Map<number, CellLabel>();
   private offMap = 0;
+  /** The number of submissions that are held back until the task has ended. */
+  private withheld = 0;
   private hovered: number | null = null;
 
   private frame = 0;
@@ -310,6 +315,7 @@ export class VideoMapView {
     this.submissions.clear();
     this.marks.clear();
     this.offMap = 0;
+    this.withheld = 0;
     this.hovered = null;
     this.names = null;
     this.manualFlight = null;
@@ -365,9 +371,10 @@ export class VideoMapView {
    *
    * @param list All submissions of the task.
    * @param announce True to point out the submissions that were not in the list before; false to mark them only
-   * (e.g., for the submissions that were there before the map was opened).
+   * (e.g., for the submissions that were there before the map was opened); a function to point out those of them
+   * for which it returns true.
    */
-  setSubmissions(list: VideoMapSubmission[], announce: boolean): void {
+  setSubmissions(list: VideoMapSubmission[], announce: boolean | ((submission: VideoMapSubmission) => boolean)): void {
     const now = performance.now();
     const next = new Map<string, VideoMapSubmission>();
     const fresh: VideoMapSubmission[] = [];
@@ -400,9 +407,10 @@ export class VideoMapView {
       }
     }
 
-    if (announce && this.director != null && this.info != null) {
+    if (announce !== false && this.director != null && this.info != null) {
+      const wanted = typeof announce === 'function' ? announce : () => true;
       const pings = fresh
-        .filter((s) => s.index != null && s.index >= 0 && s.index < this.info.items)
+        .filter((s) => s.index != null && s.index >= 0 && s.index < this.info.items && wanted(s))
         .map((s) => ({ id: s.id, index: s.index, status: s.status, who: s.who, item: s.item, color: s.color }));
       if (pings.length > 0) {
         this.director.add(pings, now);
@@ -412,11 +420,24 @@ export class VideoMapView {
     this.invalidate();
   }
 
+  /**
+   * Sets the number of submissions that are not on the map yet because they are held back until the task has ended
+   * (their place would show where the target of the task is). The line at the top right mentions them.
+   */
+  setWithheld(count: number): void {
+    const withheld = Math.max(0, Math.floor(count) || 0);
+    if (withheld !== this.withheld) {
+      this.withheld = withheld;
+      this.updateNote();
+    }
+  }
+
   /** Forgets all submissions (e.g., when another task begins) and returns to the overview. */
   clearSubmissions(): void {
     this.submissions.clear();
     this.marks.clear();
     this.offMap = 0;
+    this.withheld = 0;
     this.director?.clear(performance.now());
     this.updateNote();
     this.invalidate();
@@ -981,7 +1002,7 @@ export class VideoMapView {
             more.textContent = `+${named.length - 4}`;
             label.text.appendChild(more);
           }
-          if (named.length > 0) {
+          if (named.length > 0 && named[0].item) {
             const item = document.createElement('span');
             item.className = 'vm-item';
             item.textContent = named[0].item;
@@ -1063,19 +1084,29 @@ export class VideoMapView {
     dots.slice(wanted.length).forEach((dot) => dot.remove());
   }
 
-  /** The line at the top right: how many submissions and videos are marked. */
+  /** The line at the top right: how many submissions and videos are marked, and how many submissions are held back. */
   private updateNote(): void {
     const submissions = this.submissions.size;
-    if (this.info == null || this.options.interactive || submissions === 0) {
+    if (this.info == null || this.options.interactive || (submissions === 0 && this.withheld === 0)) {
       this.note.style.display = 'none';
       return;
     }
     const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-    let text = `${plural(submissions - this.offMap, 'submission', 'submissions')} on ${plural(this.marks.size, 'video', 'videos')}`;
-    if (this.offMap > 0) {
-      text += ` · ${this.offMap} not on the map`;
+    const parts: string[] = [];
+    if (submissions > 0) {
+      parts.push(`${plural(submissions - this.offMap, 'submission', 'submissions')} on ${plural(this.marks.size, 'video', 'videos')}`);
+      if (this.offMap > 0) {
+        parts.push(`${this.offMap} not on the map`);
+      }
     }
-    this.note.textContent = text;
+    if (this.withheld > 0) {
+      parts.push(
+        submissions > 0
+          ? `${this.withheld} more when the task has ended`
+          : `${plural(this.withheld, 'submission is', 'submissions are')} shown when the task has ended`
+      );
+    }
+    this.note.textContent = parts.join(' · ');
     this.note.style.display = '';
   }
 

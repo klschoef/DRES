@@ -8,6 +8,7 @@ import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiAnswerType
 import dev.dres.api.rest.types.evaluation.submission.ApiSubmission
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
+import dev.dres.api.rest.types.template.tasks.options.ApiTargetOption
 import dev.dres.mgmt.map.MediaMap
 import dev.dres.mgmt.map.MediaMapLayout
 import dev.dres.mgmt.map.StoredMap
@@ -18,7 +19,8 @@ import org.junit.jupiter.api.Test
 import java.nio.file.Paths
 
 /**
- * Tests for [EvaluationMapHandler.entries], which tells a viewer where the submitted media items are on the map.
+ * Tests for [EvaluationMapHandler.entries], which tells a viewer where the submitted media items are on the map,
+ * and for [EvaluationMapHandler.shownWhileRunning], which keeps the place of a target from being shown to the room.
  */
 class EvaluationMapEntriesTest {
 
@@ -71,5 +73,39 @@ class EvaluationMapEntriesTest {
         assertEquals(1, entries.size)
         assertNull(entries.single().index)
         assertTrue(EvaluationMapHandler.entries(emptyList(), this.map).isEmpty())
+    }
+
+    @Test
+    fun `of a running task with a fixed target only the wrong submissions are shown`() {
+        val entries = EvaluationMapHandler.entries(
+            listOf(
+                submission("s1", "amy", 1000, ApiVerdictStatus.WRONG, ApiAnswer(ApiAnswerType.TEMPORAL, item("i2", "b"), null, 0, 1000)),
+                submission("s2", "bob", 2000, ApiVerdictStatus.CORRECT, ApiAnswer(ApiAnswerType.TEMPORAL, item("i4", "d"), null, 5000, 9000)),
+                submission("s3", "cat", 3000, ApiVerdictStatus.INDETERMINATE, ApiAnswer(ApiAnswerType.TEMPORAL, item("i4", "d"), null, 6000, 7000)),
+                submission("s4", "bob", 4000, ApiVerdictStatus.UNDECIDABLE, ApiAnswer(ApiAnswerType.TEMPORAL, item("i4", "d"), null, 8000, 9000)),
+                submission("s5", "dan", 5000, ApiVerdictStatus.WRONG, ApiAnswer(ApiAnswerType.TEMPORAL, item("i4", "d"), null, 20000, 30000))
+            ), this.map
+        )
+        assertEquals(5, entries.size)
+        for (target in listOf(ApiTargetOption.SINGLE_MEDIA_ITEM, ApiTargetOption.SINGLE_MEDIA_SEGMENT)) {
+            val shown = EvaluationMapHandler.shownWhileRunning(entries, target)
+            assertEquals(listOf("set-s1", "set-s5"), shown.map { it.id }, "$target: where a correct submission is, is where the target is")
+            assertTrue(shown.all { it.status == ApiVerdictStatus.WRONG })
+        }
+    }
+
+    @Test
+    fun `of a running task without a fixed target all submissions are shown`() {
+        val entries = EvaluationMapHandler.entries(
+            listOf(
+                submission("s1", "amy", 1000, ApiVerdictStatus.WRONG, ApiAnswer(ApiAnswerType.TEMPORAL, item("i2", "b"), null, 0, 1000)),
+                submission("s2", "bob", 2000, ApiVerdictStatus.CORRECT, ApiAnswer(ApiAnswerType.TEMPORAL, item("i4", "d"), null, 5000, 9000)),
+                submission("s3", "cat", 3000, ApiVerdictStatus.INDETERMINATE, ApiAnswer(ApiAnswerType.TEMPORAL, item("i5", "e"), null, 6000, 7000))
+            ), this.map
+        )
+        for (target in listOf(ApiTargetOption.JUDGEMENT, ApiTargetOption.VOTE, ApiTargetOption.TEXT, null)) {
+            assertEquals(entries, EvaluationMapHandler.shownWhileRunning(entries, target), "$target")
+        }
+        assertTrue(EvaluationMapHandler.shownWhileRunning(emptyList(), ApiTargetOption.SINGLE_MEDIA_SEGMENT).isEmpty())
     }
 }

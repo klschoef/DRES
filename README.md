@@ -157,10 +157,22 @@ added only reads the new ones. The map is stored in the folder `mapsLocation` (b
 Administrators can show the map in the viewer instead of the scores: in the layouts _Ranked View_ and _Ranked View, fixed
 team bar_ of a synchronous evaluation, the button with the map symbol at the top right puts the task at the top and the
 map of the collection of the current task below it, tilted back like a floor. Every submitted video is marked in the
-colour of its verdict, and every new submission is pointed out: the view flies to its place, names user and video, and
+colour of its verdict, and every new submission is pointed out: the view flies to its place, names the user, and
 returns. When more submissions arrive than the view could fly to, it stays at the overview and points them out from
-there. While a task is running whose type hides the results (`HIDDEN_RESULTS`, e.g. textual known-item search), the map
-shows no submissions; they appear when the task has ended.
+there.
+
+The map is made for the screen that the participants see, so while a task is running it shows nothing that tells them
+where the target is:
+
+- If the type of the task hides the results (`HIDDEN_RESULTS`, e.g. textual known-item search), the map shows no
+  submissions, only how many there are.
+- If the task has a fixed target (a media item or a segment, as in known-item search), the map shows the wrong
+  submissions only; the others are counted.
+- The labels do not name the videos.
+
+When the task has ended, what was held back appears, the view flies to the correct submissions among it (that is where
+the target was), and the labels name the videos, too. Submissions of tasks that are judged (ad-hoc search) are shown as
+they arrive, with the verdict once it is there.
 
 ### Create Evaluations
 
