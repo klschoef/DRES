@@ -1,0 +1,25 @@
+/*
+ * The four buttons need more room than the column of the team list has. They wrap as whole buttons, below the
+ * heading if need be; their labels stay on one line (they were broken into three lines and cut off).
+ */
+.teams-header {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+
+  h2 {
+    margin-right: auto;
+  }
+}
+
+.teams-actions {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: flex-end;
+
+  button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}

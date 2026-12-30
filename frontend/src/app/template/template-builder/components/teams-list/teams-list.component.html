@@ -1,6 +1,6 @@
-<div class="flex flex-row align-center">
+<div class="teams-header">
   <h2>Teams</h2>
-  <div class="spacer-flex"></div>
+  <div class="teams-actions">
   <button mat-button
           color="warn"
           aria-label="Remove all teams."
@@ -30,6 +30,7 @@
     <mat-icon>add</mat-icon>
     Add team
   </button>
+  </div>
 </div>
 <table #teamTable mat-table
        [trackBy]="trackByTeamId"
