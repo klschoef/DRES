@@ -12,6 +12,7 @@ import dev.dres.api.rest.types.template.tasks.options.ApiTargetOption
 import dev.dres.api.rest.types.template.tasks.options.ApiTaskOption
 import dev.dres.data.model.admin.DbUser
 import dev.dres.data.model.media.DbMediaItem
+import dev.dres.data.model.media.DbMediaType
 import dev.dres.data.model.run.DbTask
 import dev.dres.data.model.submissions.DbAnswer
 import dev.dres.data.model.submissions.DbAnswerSet
@@ -283,6 +284,112 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         assertEquals("UNDECIDABLE", statusOf(second))
         assertNull(f.validator.next())
         assertEquals(1, store.transactional(true) { MemberLimitRule.counted(f.task, f.team.id, f.user.id) })
+    }
+
+    /** Adds a second video to the collection of the fixture's video and returns it. */
+    private fun secondVideo(f: Fixture): DbMediaItem = store.transactional {
+        val item = DbMediaItem.new {
+            name = "video2"
+            type = DbMediaType.VIDEO
+            location = "video2.mp4"
+            fps = 25f
+            durationMs = 60_000L
+        }
+        f.video.collection.items.add(item)
+        item
+    }
+
+    /** Like [submit], for a segment of the given media item. */
+    private fun submitFor(f: Fixture, item: DbMediaItem, start: Long, timestamp: Long): DbAnswerSet {
+        val answerSet = store.transactional {
+            val submission = DbSubmission.new {
+                this.timestamp = timestamp
+                this.team = f.team
+                this.user = f.user
+            }
+            val answerSet = DbAnswerSet.new {
+                this.submission = submission
+                this.status = DbVerdictStatus.filter { it.description eq "INDETERMINATE" }.first()
+                this.task = f.task
+            }
+            DbAnswer.new {
+                this.answerSet = answerSet
+                this.type = DbAnswerType.filter { it.description eq "TEMPORAL" }.first()
+                this.item = item
+                this.start = start
+                this.end = start + 1000L
+            }
+            answerSet
+        }
+        f.validator.validate(answerSet)
+        return answerSet
+    }
+
+    @Test
+    fun `a corrected verdict that a rule overrules is ignored and frees the place of its submission`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER), limit = 2)
+        val other = secondVideo(f)
+        val x = submitFor(f, f.video, 1_000L, 1L)
+        val y = submitFor(f, f.video, 5_000L, 2L)
+        val z = submitFor(f, other, 1_000L, 3L)
+
+        /* The judge presses the wrong button for the first segment; the second one of the same video is correct. */
+        val first = f.validator.next()!!
+        assertEquals(idOf(x), first.second.id)
+        f.validator.judge(first.first, ApiVerdictStatus.WRONG, "judge")
+        val second = f.validator.next()!!
+        assertEquals(idOf(y), second.second.id)
+        /* With it, the member has two submissions that count: the limit is reached, the third one is dropped. */
+        assertEquals(JudgementOutcome(0, 1, 0), f.validator.judgeWithOutcome(second.first, ApiVerdictStatus.CORRECT, "judge"))
+        assertEquals(listOf("WRONG", "CORRECT", "UNDECIDABLE"), listOf(x, y, z).map { statusOf(it) })
+        assertEquals(0, f.validator.pending)
+
+        /*
+         * The judge corrects the first verdict. The member has a correct submission for the video by now, so the
+         * first one is ignored instead. It does not count anymore: the member is below the limit, and the submission
+         * that was dropped returns to judgement.
+         */
+        assertEquals(JudgementOutcome(0, 0, 1), f.validator.judgeWithOutcome(first.first, ApiVerdictStatus.CORRECT, "judge"))
+        assertEquals(listOf("UNDECIDABLE", "CORRECT", "INDETERMINATE"), listOf(x, y, z).map { statusOf(it) })
+        assertEquals(1, f.validator.pending)
+        assertEquals(1, store.transactional(true) { MemberLimitRule.counted(f.task, f.team.id, f.user.id) })
+
+        /* The overview and the history tell that the first submission is ignored now. */
+        val shown = f.validator.overview().first { it.submission.answerSetId == idOf(x) }
+        assertEquals(ApiVerdictStatus.UNDECIDABLE, shown.verdict)
+        assertEquals(JudgementRecordType.IGNORED, shown.how)
+        assertEquals(JudgementRecordType.IGNORED, f.records.last { idOf(x) in it.answerSets }.type)
+
+        /*
+         * It is in the hands of the rule from now on: when the other submission is not correct anymore, it is looked
+         * at again and receives the verdict of its segment. That reaches the limit again.
+         */
+        assertEquals(JudgementOutcome(0, 1, 1), f.validator.judgeWithOutcome(second.first, ApiVerdictStatus.WRONG, "judge"))
+        assertEquals(listOf("CORRECT", "WRONG", "UNDECIDABLE"), listOf(x, y, z).map { statusOf(it) })
+        assertEquals(0, f.validator.pending)
+        assertNull(f.validator.next())
+        assertEquals(2, store.transactional(true) { MemberLimitRule.counted(f.task, f.team.id, f.user.id) })
+    }
+
+    @Test
+    fun `the verdict of a judge does not replace one an administrator has placed in the meantime`() {
+        for (options in listOf(emptyList(), listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))) {
+            val f = createFixture(taskOptions = options)
+            val answerSet = submit(f, f.user, 1_000L)
+            val later = submit(f, newUser("later"), 1_000L, 2L)
+            val next = f.validator.next()!!
+
+            /* While the judge looks at the segment, an administrator rates one of its submissions. */
+            assertEquals(JudgementOutcome(0, 0, 0), f.validator.overrideVerdict(idOf(answerSet), ApiVerdictStatus.WRONG, null))
+            assertEquals("WRONG", statusOf(answerSet))
+
+            /* The verdict of the judge reaches the other submission of the segment, and only that one. */
+            f.validator.judge(next.first, ApiVerdictStatus.CORRECT, "judge")
+            assertEquals("WRONG", statusOf(answerSet))
+            assertEquals("CORRECT", statusOf(later))
+            assertEquals(0, f.validator.pending)
+            assertNull(f.validator.next())
+        }
     }
 
     // ---------------------------------------------------------------- verdicts and submissions take turns

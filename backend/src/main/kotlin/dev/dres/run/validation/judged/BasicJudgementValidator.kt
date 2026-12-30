@@ -820,15 +820,19 @@ open class BasicJudgementValidator(
             leftover.addAll(missing)
             this.cache[next.second] = dbVerdict
             for (answerSet in answerSets) {
-                if (!rules) {
+                if (answerSet.status != DbVerdictStatus.INDETERMINATE) {
+                    /*
+                     * An answer set that does not wait for a verdict anymore keeps its status: a rule has withdrawn
+                     * it from judgement in the meantime, or an administrator has placed a verdict for it while the
+                     * judge was looking at it.
+                     */
+                    others.add(answerSet.id)
+                } else if (!rules) {
                     answerSet.status = dbVerdict
                     judgedAnswerSets.add(answerSet.id)
                     users.add(answerSet.submission.user.username)
-                } else if (answerSet.status == DbVerdictStatus.INDETERMINATE) {
-                    /* With the rules below, an answer set that has been withdrawn from judgement in the meantime keeps its status. */
-                    unjudged.add(answerSet)
                 } else {
-                    others.add(answerSet.id)
+                    unjudged.add(answerSet)
                 }
             }
 
@@ -1144,6 +1148,8 @@ open class BasicJudgementValidator(
         val revised = mutableListOf<AnswerSetId>()
         /* The answer sets that a rule has ignored because of the earlier verdict and that return to judgement. */
         val returned = mutableListOf<AnswerSetId>()
+        /* The answer sets of the judgement that a rule ignores with the new verdict (see below). */
+        val overruled = mutableListOf<AnswerSetId>()
         var event: JudgementEvent? = null
         val ignored = this.store.transactional {
             val users = mutableListOf<String>()
@@ -1166,6 +1172,8 @@ open class BasicJudgementValidator(
                 }
             }
             val changed = mutableListOf<DbAnswerSet>()
+            /* The answer sets that do not receive the new verdict because a rule stands against it; they are ignored from now on. */
+            val overruledNow = mutableListOf<DbAnswerSet>()
             for (answerSet in answerSets.values.sortedBy { it.submission.timestamp }) {
                 if (answerSet.status != previousVerdict) {
                     continue /* Changed in the meantime, e.g., by an administrator. */
@@ -1174,6 +1182,9 @@ open class BasicJudgementValidator(
                     revised.add(answerSet.id)
                     users.add(answerSet.submission.user.username)
                     changed.add(answerSet)
+                } else {
+                    overruledNow.add(answerSet)
+                    overruled.add(answerSet.id)
                 }
             }
             /*
@@ -1183,8 +1194,19 @@ open class BasicJudgementValidator(
              */
             val freesItem = this.ignoreRepeatedItems && previousVerdict == DbVerdictStatus.CORRECT && dbVerdict != DbVerdictStatus.CORRECT
             val freesPlace = this.memberLimit != null && MemberLimitRule.counts(previousVerdict) && !MemberLimitRule.counts(dbVerdict)
-            if (changed.isNotEmpty() && (freesItem || freesPlace)) {
-                returned.addAll(this.reconsider(changed, withdrawn))
+            val again = mutableListOf<DbAnswerSet>()
+            if (freesItem || freesPlace) {
+                again.addAll(changed)
+            }
+            /*
+             * A submission that counted with the earlier verdict and is ignored with the new one (wrong before, and
+             * now it would be the second correct one of its member for the item) does not count anymore either.
+             */
+            if (this.memberLimit != null && MemberLimitRule.counts(previousVerdict)) {
+                again.addAll(overruledNow)
+            }
+            if (again.isNotEmpty()) {
+                returned.addAll(this.reconsider(again, withdrawn))
             }
             event = JudgementEvent(eventCounter.incrementAndGet(), System.currentTimeMillis(), this.nameOf(judge), verdict, users.distinct(), 0, true)
             withdrawn
@@ -1192,12 +1214,64 @@ open class BasicJudgementValidator(
         this.judged[token] = Judgement(previous.first, previous.range, verdict, revised.toList(), previous.ranges, previous.judge ?: judge, others = revised.count { it != previous.first })
         event?.let { this.remember(it) }
         this.note(JudgementRecordType.REVISED, revised, event?.judge, verdict)
+        /*
+         * An answer set that had the earlier verdict and is ignored with the new one is in the hands of the rule from
+         * now on: it is shown as ignored, and it is looked at again when the reason for the rule is gone.
+         */
+        overruled.forEach { this.tracked[it]?.resolved = null }
         this.note(JudgementRecordType.IGNORED, ignored)
+        this.ignoredByRule.addAll(overruled) /* Also if the overview does not show the answer set anymore. */
         this.dequeue(ignored)
         /* A submission that has returned to judgement and was ignored again right away (by a rule, for another reason) has not returned. */
         val back = returned.distinct().filter { it !in ignored }
         this.outcome = JudgementOutcome(revised.count { it != previous.first }, ignored.distinct().count { it != previous.first && it !in returned }, back.size)
         return previous.first
+    }
+
+    /**
+     * Places the verdict of an administrator for a single answer set (see [JudgementValidator.overrideVerdict]).
+     *
+     * The answer sets of the same segment keep their verdicts, and so does the verdict that later submissions of
+     * that segment receive: an administrator changes the verdict of one submission.
+     */
+    override fun overrideVerdict(answerSetId: AnswerSetId, verdict: ApiVerdictStatus, by: String?): JudgementOutcome? = synchronized(this.sequence) {
+        this.updateLock.write {
+            var found = false
+            var changed = false
+            var name: String? = null
+            var user: String? = null
+            val returned = mutableListOf<AnswerSetId>()
+            val ignored = this.store.transactional {
+                val withdrawn = mutableListOf<AnswerSetId>()
+                val answerSet = DbAnswerSet.query(DbAnswerSet::id eq answerSetId).singleOrNull() ?: return@transactional withdrawn
+                found = true
+                val previous = answerSet.status
+                val dbVerdict = verdict.toDb()
+                if (previous == dbVerdict) return@transactional withdrawn
+                changed = true
+                name = this.nameOf(by)
+                user = answerSet.submission.user.username
+                answerSet.status = dbVerdict
+                withdrawn.addAll(this.applyRules(answerSet))
+                val freesItem = this.ignoreRepeatedItems && previous == DbVerdictStatus.CORRECT && dbVerdict != DbVerdictStatus.CORRECT
+                val freesPlace = this.memberLimit != null && MemberLimitRule.counts(previous) && !MemberLimitRule.counts(dbVerdict)
+                if (freesItem || freesPlace) {
+                    returned.addAll(this.reconsider(listOf(answerSet), withdrawn))
+                }
+                withdrawn
+            }
+            if (!found) return@write JudgementOutcome.NONE
+            if (changed) {
+                /* If the answer set was waiting for a judge, it does not anymore. */
+                this.dequeue(listOf(answerSetId))
+                this.remember(JudgementEvent(eventCounter.incrementAndGet(), System.currentTimeMillis(), name, verdict, listOfNotNull(user), 0, true))
+                this.note(JudgementRecordType.REVISED, listOf(answerSetId), name, verdict)
+                this.note(JudgementRecordType.IGNORED, ignored)
+                this.dequeue(ignored)
+            }
+            val back = returned.distinct().filter { it !in ignored }
+            JudgementOutcome(0, ignored.distinct().count { it != answerSetId && it !in returned }, back.size)
+        }
     }
 
     /**

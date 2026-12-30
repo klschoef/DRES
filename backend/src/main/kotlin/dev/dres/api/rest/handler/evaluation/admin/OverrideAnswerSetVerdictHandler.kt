@@ -1,5 +1,12 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import kotlinx.dnq.query.eq
+import kotlinx.dnq.query.firstOrNull
+import kotlinx.dnq.query.query
+import dev.dres.utilities.extensions.userId
+import dev.dres.run.validation.interfaces.JudgementValidator
+import dev.dres.data.model.submissions.DbAnswerSet
+import dev.dres.data.model.run.AbstractEvaluation
 import dev.dres.api.rest.handler.PatchRestHandler
 import dev.dres.api.rest.types.evaluation.ApiOverrideAnswerSetVerdictDto
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
@@ -69,32 +76,57 @@ class OverrideAnswerSetVerdictHandler(private val store: TransientEntityStore): 
             throw ErrorStatusException(400, "Submission status can not be set to INDETERMINATE.", ctx)
         }
 
-        return this.store.transactional {
-            val rac = ctx.runActionContext()
+        val rac = ctx.runActionContext()
 
-            val dbSubmission = evaluationManager.allSubmissions(rac).find { submission -> submission.answerSets.filter { it.id eq answerSetId }.any() } ?:
-            throw ErrorStatusException(404, "No AnswerSet with Id '$answerSetId' found.", ctx)
-
-            val answerSet = dbSubmission.answerSets.filter { it.id eq answerSetId }.first()
-            val verdictStatus = apiVerdictStatus.toDb()
-            answerSet.status = verdictStatus
-
-            /*
-             * The rules for repeated items and for the number of submissions per member also take effect with a
-             * verdict of an administrator: submissions of the member that are still waiting for a verdict and that
-             * these rules exclude now are ignored (undecidable).
-             */
-            if (verdictStatus == DbVerdictStatus.CORRECT && RepeatedItemRule.appliesTo(answerSet)) {
-                RepeatedItemRule.ignoreOtherPending(answerSet)
+        /* The answer set is looked up directly (not by going through all submissions of the evaluation). */
+        val taskId = this.store.transactional(true) {
+            val answerSet = DbAnswerSet.query(DbAnswerSet::id eq answerSetId).firstOrNull()
+            if (answerSet == null || answerSet.task.evaluation.id != evaluationId) {
+                throw ErrorStatusException(404, "No AnswerSet with Id '$answerSetId' found.", ctx)
             }
-            val limit = MemberLimitRule.limitOf(answerSet)
-            if (limit != null && MemberLimitRule.counts(verdictStatus)) {
-                MemberLimitRule.dropPendingIfReached(answerSet, limit)
+            answerSet.task.id
+        }
+
+        /*
+         * A task with judgement takes care of the verdict itself: besides the rules for the new verdict, it undoes
+         * what the rules have done because of the earlier one, and its queue and history follow.
+         */
+        val validator = evaluationManager.taskForId(rac, taskId)?.validator as? JudgementValidator
+        val outcome = validator?.overrideVerdict(answerSetId, apiVerdictStatus, ctx.userId())
+
+        /* Verdicts and the processing of submissions take turns (see AbstractEvaluation.submissionLock). */
+        val lock = (evaluationManager.evaluation as? AbstractEvaluation)?.submissionLock ?: Any()
+        return synchronized(lock) {
+            this.store.transactional {
+                val answerSet = DbAnswerSet.query(DbAnswerSet::id eq answerSetId).firstOrNull()
+                    ?: throw ErrorStatusException(404, "No AnswerSet with Id '$answerSetId' found.", ctx)
+                val verdictStatus = apiVerdictStatus.toDb()
+                if (outcome == null) {
+                    answerSet.status = verdictStatus
+
+                    /*
+                     * The rules for repeated items and for the number of submissions per member also take effect with a
+                     * verdict of an administrator: submissions of the member that are still waiting for a verdict and that
+                     * these rules exclude now are ignored (undecidable).
+                     */
+                    if (verdictStatus == DbVerdictStatus.CORRECT && RepeatedItemRule.appliesTo(answerSet)) {
+                        RepeatedItemRule.ignoreOtherPending(answerSet)
+                    }
+                    val limit = MemberLimitRule.limitOf(answerSet)
+                    if (limit != null && MemberLimitRule.counts(verdictStatus)) {
+                        MemberLimitRule.dropPendingIfReached(answerSet, limit)
+                    }
+                }
+
+                AuditLogger.overrideVerdict(answerSet.toApi(), verdictStatus.toApi(), AuditLogSource.REST, ctx.sessionToken())
+
+                val more = if (outcome != null && (outcome.ignored > 0 || outcome.returned > 0)) {
+                    " (${outcome.ignored} other submission(s) are ignored now, ${outcome.returned} returned to judgement)"
+                } else {
+                    ""
+                }
+                SuccessStatus("Set status of AnswerSet '$answerSetId' to '${apiVerdictStatus.name}'$more")
             }
-
-            AuditLogger.overrideVerdict(answerSet.toApi(), verdictStatus.toApi(), AuditLogSource.REST, ctx.sessionToken())
-
-            SuccessStatus("Set status of AnswerSet '$answerSetId' to '${apiVerdictStatus.name}'")
         }
     }
 }

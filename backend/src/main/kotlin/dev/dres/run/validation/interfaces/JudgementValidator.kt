@@ -77,6 +77,22 @@ interface JudgementValidator {
     }
 
     /**
+     * Places the verdict of an administrator for a single answer set of the task of this [JudgementValidator], whether
+     * it has a verdict already or still waits for one.
+     *
+     * The verdict stands as it is given (no rule turns it into something else). What follows from it is the same as
+     * with a verdict of a judge: the rules are applied for the new verdict, and they are undone where the earlier
+     * verdict was their reason (submissions of the same member that a rule has ignored return to judgement).
+     *
+     * @param answerSetId The ID of the answer set.
+     * @param verdict The verdict of the administrator.
+     * @param by The ID of the administrator; null if unknown.
+     * @return What the verdict has done to other submissions; null, if this [JudgementValidator] does not take
+     * care of overrides (the caller then sets the verdict itself).
+     */
+    fun overrideVerdict(answerSetId: AnswerSetId, verdict: ApiVerdictStatus, by: String?): JudgementOutcome? = null
+
+    /**
      * The judgements of the given judge that can still be changed, most recent first.
      *
      * @param judge The ID of the judge.
