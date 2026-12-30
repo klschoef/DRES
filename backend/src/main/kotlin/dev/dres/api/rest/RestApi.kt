@@ -375,7 +375,15 @@ object RestApi {
                     secure = true,
                     sameSite = SameSite.NONE
                 )
-                ctx.cookie(cookie) //update cookie lifetime
+                /*
+                 * The lifetime of the cookie is extended for a session the server knows. For any other one, e.g., one
+                 * from before a restart of the server, no cookie is sent: the answer to a request of a tab that still
+                 * has the old cookie could otherwise arrive after the answer to a login in another tab and put the
+                 * old cookie back in the place of the new one, and the user would be logged out again.
+                 */
+                if (AccessManager.userIdForSession(cookieId) != null) {
+                    ctx.cookie(cookie) //update cookie lifetime
+                }
                 ctx.attribute("session", cookieId) //store id in attribute for later use
             }
 
