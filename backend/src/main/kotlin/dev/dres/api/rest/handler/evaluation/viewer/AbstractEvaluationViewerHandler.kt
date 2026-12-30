@@ -1,5 +1,9 @@
 package dev.dres.api.rest.handler.evaluation.viewer
 
+import dev.dres.data.model.run.TaskSubmissions
+import dev.dres.data.model.run.AbstractInteractiveTask
+import dev.dres.api.rest.types.template.tasks.options.ApiTaskOption
+import dev.dres.api.rest.types.evaluation.submission.ApiSubmission
 import dev.dres.api.rest.RestApi
 import dev.dres.api.rest.handler.*
 import dev.dres.api.rest.handler.evaluation.client.AbstractEvaluationClientHandler
@@ -78,6 +82,51 @@ abstract class AbstractEvaluationViewerHandler: RestHandler, AccessManagedRestHa
             ctx.isViewer() -> managers.filter { m -> m.template.viewers.any{u -> u == ctx.userId()}}
             else -> managers
         }
+    }
+
+    /**
+     * Returns the submissions of the given task as the user of the current session may see them.
+     *
+     * While a task runs, what was submitted is only for some to see:
+     * - A participant gets the submissions of other teams without what was submitted (the media item and segment, or
+     *   the text): only who has submitted when, and the verdict. Otherwise a participant could read the correct
+     *   answers of the others from this list and submit them as their own.
+     * - If the results of the task are hidden (task option HIDDEN_RESULTS), this goes for everybody.
+     * A team always sees its own submissions. Once the task has ended, everybody sees everything.
+     *
+     * @param ctx The [Context] of the request.
+     * @param manager The [InteractiveRunManager] of the evaluation.
+     * @param task The task.
+     * @return [List] of [ApiSubmission]s in the order of submission.
+     */
+    protected fun visibleSubmissions(ctx: Context, manager: InteractiveRunManager, task: AbstractInteractiveTask): List<ApiSubmission> {
+        if (!this.othersHidden(ctx, manager, task)) return task.getSubmissions()
+        return task.submissions.listFor(ownTeamIds(ctx, manager))
+    }
+
+    /**
+     * Returns the JSON of [visibleSubmissions], as a response with that list has it. It is kept with the submissions
+     * of the task, so that it does not have to be written for every single request (see TaskSubmissions.json).
+     */
+    protected fun visibleSubmissionsJson(ctx: Context, manager: InteractiveRunManager, task: AbstractInteractiveTask): ByteArray {
+        if (!this.othersHidden(ctx, manager, task)) return task.submissions.json()
+        return task.submissions.jsonFor(ownTeamIds(ctx, manager))
+    }
+
+    /**
+     * Returns what the user of the current session may see of the submissions of the given task (see
+     * [visibleSubmissions]) and has not received yet.
+     *
+     * @param since What the viewer has received last (see TaskSubmissions.changes); null for everything.
+     */
+    protected fun visibleSubmissionChanges(ctx: Context, manager: InteractiveRunManager, task: AbstractInteractiveTask, since: String?): TaskSubmissions.Changes
+        = task.submissions.changes(since, if (this.othersHidden(ctx, manager, task)) ownTeamIds(ctx, manager) else null)
+
+    /** True, if the user of the current session must not get to know what other teams have submitted for the given task (see [visibleSubmissions]). */
+    private fun othersHidden(ctx: Context, manager: InteractiveRunManager, task: AbstractInteractiveTask): Boolean {
+        if (!task.isRunning) return false
+        if (ctx.isParticipant()) return true
+        return manager.template.taskTypes.find { it.name == task.template.taskType }?.taskOptions?.contains(ApiTaskOption.HIDDEN_RESULTS) == true
     }
 
     /**

@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BehaviorSubject, of } from 'rxjs';
-import { ApiEvaluationInfo, ApiEvaluationState, ApiSubmission, EvaluationScoresService, EvaluationService } from '../../../../openapi';
+import { ApiEvaluationInfo, ApiEvaluationState, ApiSubmission, EvaluationScoresService } from '../../../../openapi';
+import { SubmissionFeed } from '../submission-feed';
 import { AppConfig } from '../../app.config';
 import { ScoreScope } from '../score-scope.interceptor';
 import { RankedTeamsComponent } from './ranked-teams.component';
@@ -63,7 +64,7 @@ describe('RankedTeamsComponent', () => {
     TestBed.configureTestingModule({
       imports: [RankedTeamsComponent],
       providers: [
-        { provide: EvaluationService, useValue: { getApiV2EvaluationByEvaluationIdSubmissionList: () => of(submissions) } },
+        { provide: SubmissionFeed, useValue: { load: () => of(submissions) } },
         { provide: EvaluationScoresService, useValue: { getApiV2ScoreEvaluationByEvaluationIdCurrent: () => of({ scores: [{ teamId: 'a1', score: 500 }] }) } },
         { provide: AppConfig, useValue: { resolveApiUrl: (path: string) => `http://dres.test/api/v2${path}` } },
       ],

@@ -1,5 +1,9 @@
 package dev.dres.run.filter
 
+import kotlinx.dnq.query.filter
+import kotlinx.dnq.query.singleOrNull
+import dev.dres.data.model.run.DbTask
+import dev.dres.run.validation.TaskAnswerSets
 import dev.dres.api.rest.types.evaluation.submission.ApiClientAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiClientSubmission
 import dev.dres.data.model.submissions.DbAnswerSet
@@ -29,8 +33,9 @@ class DuplicateSubmissionFilter : AbstractSubmissionFilter("Duplicate submission
     override fun test(t: ApiClientSubmission): Boolean {
         require(t.teamId != null) { "Submission ${t.submissionId} is not associated with a team. This is a programmer's error!" }
         for ((taskId, answerSets) in t.answerSets.groupBy { it.taskId }) {
-            val existingAnswerSets = DbAnswerSet.filter { (it.taskId eq taskId) and (it.submission.team.id eq t.teamId!!) }
-            for (answerSet in existingAnswerSets) {
+            if (taskId == null) continue
+            val task = DbTask.filter { it.id eq taskId }.singleOrNull() ?: continue
+            for (answerSet in TaskAnswerSets.ofTeam(task, t.teamId!!)) {
                 if (answerSets.any { isEquivalent(answerSet, it) }) {
                     return false
                 }

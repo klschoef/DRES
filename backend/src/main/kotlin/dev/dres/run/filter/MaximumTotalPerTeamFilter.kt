@@ -1,5 +1,6 @@
 package dev.dres.run.filter
 
+import dev.dres.run.validation.TaskAnswerSets
 import dev.dres.api.rest.types.evaluation.submission.ApiClientSubmission
 import dev.dres.data.model.run.DbTask
 import dev.dres.data.model.template.task.options.DbSubmissionOption
@@ -46,7 +47,7 @@ class MaximumTotalPerTeamFilter(private val limit: Int = PARAMETER_KEY_LIMIT_DEF
         for (answerSet in t.answerSets) {
             require(answerSet.taskId != null) { "Answer for submission ${t.submissionId} is not associated with a task." }
             val task = DbTask.filter { it.id eq answerSet.taskId }.singleOrNull() ?: throw IllegalStateException("The specified task ${answerSet.taskId} does not exist in the database.")
-            if (task.answerSets.filter { (it.submission.team.id eq t.teamId) }.size() >= this.limit) {
+            if (TaskAnswerSets.ofTeam(task, t.teamId!!).count() >= this.limit) {
                 return false
             }
         }

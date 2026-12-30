@@ -3,13 +3,7 @@ package dev.dres.run.score.scorer
 import dev.dres.data.model.submissions.Submission
 import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.score.Scoreable
-import dev.dres.utilities.extensions.convertWriteLock
-import dev.dres.utilities.extensions.write
-import jetbrains.exodus.kotlin.synchronized
-import java.util.*
 import java.util.concurrent.locks.ReentrantReadWriteLock
-import java.util.concurrent.locks.StampedLock
-import kotlin.collections.HashMap
 import kotlin.concurrent.read
 import kotlin.concurrent.write
 
@@ -17,29 +11,40 @@ import kotlin.concurrent.write
  * A [TaskScorer] that caches intermediate results for performance gains.
  *
  * @author Luca Rossetto
- * @version 1.0.0
+ * @version 1.1.0
  */
-class CachingTaskScorer(private val wrapped: TaskScorer, private val team: TaskScorer? = null) : TaskScorer {
+class CachingTaskScorer(
+    private val wrapped: TaskScorer,
+    private val team: TaskScorer? = null,
+    /**
+     * Provides the submissions of the task as they are stored, if the task keeps them in memory (see
+     * [dev.dres.data.model.run.TaskSubmissions]). The scores are then calculated from these instead of reading all
+     * submissions of the task from the database whenever one of them has changed.
+     */
+    private val submissions: (() -> List<Submission>)? = null
+) : TaskScorer {
 
     /** The [Scoreable] held by the wrapped [TaskScorer].  */
     override val scoreable: Scoreable
         get() = this.wrapped.scoreable
 
-    /** Map of the latest scores that has been cached by this [TaskScorer]. */
-    private val latest: MutableMap<TeamId, Double> = HashMap()
+    /** The latest scores that have been calculated; the map is never changed, only replaced. */
+    @Volatile
+    private var latest: Map<TeamId, Double> = emptyMap()
 
     /** A flag indicating, that this [CachingTaskScorer] is dirty and must re-calculate its content. */
     @Volatile
     private var dirty = true
 
-    /** Map of the latest team scores (see [teamScoreMap]) that has been cached by this [TaskScorer]. */
-    private val latestTeam: MutableMap<TeamId, Double> = HashMap()
+    /** The latest team scores (see [teamScoreMap]) that have been calculated; the map is never changed, only replaced. */
+    @Volatile
+    private var latestTeam: Map<TeamId, Double> = emptyMap()
 
     /** A flag indicating, that the team scores of this [CachingTaskScorer] are dirty and must be re-calculated. */
     @Volatile
     private var dirtyTeam = true
 
-    /** */
+    /** Whoever asks for scores while they are being calculated waits for the result. */
     private val lock = ReentrantReadWriteLock()
 
     /**
@@ -48,15 +53,25 @@ class CachingTaskScorer(private val wrapped: TaskScorer, private val team: TaskS
      * @return A [Map] of [TeamId] to score value
      */
     override fun scoreMap(): Map<TeamId, Double> = this.lock.read {
-
         if (this.dirty) {
             this.lock.write {
-                this.latest.putAll(this.wrapped.scoreMap())
-                this.dirty = false
+                /* Many may have noticed at the same time that the scores are outdated; only the first one calculates them. */
+                if (this.dirty) {
+                    /*
+                     * The flag is cleared before the submissions are read: a change that is reported while the scores
+                     * are being calculated sets it again, and the scores are calculated anew with the next request.
+                     */
+                    this.dirty = false
+                    try {
+                        this.latest = HashMap(this.calculate(this.wrapped))
+                    } catch (e: Throwable) {
+                        this.dirty = true
+                        throw e
+                    }
+                }
             }
         }
-        return this.latest
-
+        this.latest
     }
 
     /**
@@ -70,11 +85,29 @@ class CachingTaskScorer(private val wrapped: TaskScorer, private val team: TaskS
         return this.lock.read {
             if (this.dirtyTeam) {
                 this.lock.write {
-                    this.latestTeam.putAll(scorer.scoreMap())
-                    this.dirtyTeam = false
+                    if (this.dirtyTeam) {
+                        this.dirtyTeam = false
+                        try {
+                            this.latestTeam = HashMap(this.calculate(scorer))
+                        } catch (e: Throwable) {
+                            this.dirtyTeam = true
+                            throw e
+                        }
+                    }
                 }
             }
             this.latestTeam
+        }
+    }
+
+    /** Calculates the scores with the given scorer: from the submissions kept in memory, if there are any, otherwise from the database. */
+    private fun calculate(scorer: TaskScorer): Map<TeamId, Double> {
+        val provided = this.submissions
+        return when {
+            provided == null -> scorer.scoreMap()
+            scorer is AbstractTaskScorer -> scorer.calculateScores(provided().asSequence())
+            scorer is GroupedTaskScorer -> scorer.calculateScores(provided().asSequence())
+            else -> scorer.scoreMap()
         }
     }
 
@@ -100,9 +133,11 @@ class CachingTaskScorer(private val wrapped: TaskScorer, private val team: TaskS
     }
 
     /**
-     * Invalidates the content held by this [CachingTaskScorer].
+     * Invalidates the content held by this [CachingTaskScorer]. Does not wait for a calculation that is in progress:
+     * this is called whenever a submission or a verdict is stored, which must not be held up by somebody who asks
+     * for scores.
      */
-    fun invalidate() = this.lock.write {
+    fun invalidate() {
         this.dirty = true
         this.dirtyTeam = true
     }

@@ -44,10 +44,34 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
      */
     override fun scores(): List<Score> {
         this.lock.read {
-            if (this.dirty) {
-                this.recalculate()
+            this.bringUpToDate()
+            val scores = this.scores
+            return this.teamIds.map { Score(it, scores[it] ?: 0.0) }
+        }
+    }
+
+    /**
+     * Calculates the scores anew, if they are outdated. The caller must hold the read lock: whoever asks for scores
+     * while they are being calculated waits for the result.
+     */
+    private fun bringUpToDate() {
+        if (this.dirty) {
+            this.lock.write {
+                /* Many may have noticed at the same time that the scores are outdated; only the first one calculates them. */
+                if (this.dirty) {
+                    /*
+                     * The flag is cleared before the scores of the tasks are read: a change that is reported while
+                     * the scores are being calculated sets it again, and they are calculated anew with the next request.
+                     */
+                    this.dirty = false
+                    try {
+                        this.recalculate()
+                    } catch (e: Throwable) {
+                        this.dirty = true
+                        throw e
+                    }
+                }
             }
-            return this.teamIds.map { Score(it, this.scores[it] ?: 0.0) }
         }
     }
 
@@ -59,9 +83,7 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
      */
     override fun score(teamId: TeamId): Double {
         this.lock.read {
-            if (this.dirty) {
-                this.recalculate()
-            }
+            this.bringUpToDate()
             return this.scores[teamId] ?: 0.0
         }
     }
@@ -77,17 +99,18 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
      */
     override fun teamOverview(): ScoreOverview {
         this.lock.read {
-            if (this.dirty) {
-                this.recalculate()
-            }
-            return ScoreOverview(this.name, this.taskGroupName, this.teamIds.map { Score(it, this.teamScores[it] ?: 0.0) })
+            this.bringUpToDate()
+            val scores = this.teamScores
+            return ScoreOverview(this.name, this.taskGroupName, this.teamIds.map { Score(it, scores[it] ?: 0.0) })
         }
     }
 
     /**
-     * Invalidates the content held by this [MaxNormalizingScoreBoard].
+     * Invalidates the content held by this [MaxNormalizingScoreBoard]. Does not wait for a calculation that is in
+     * progress: this is called whenever a submission or a verdict is stored, which must not be held up by somebody
+     * who asks for scores.
      */
-    override fun invalidate() = this.lock.write {
+    override fun invalidate() {
         this.dirty = true
     }
 
@@ -109,7 +132,13 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
                 it.value.sumOf { i -> i.value }
             }
 
-        val maxScore = max(1.0, scoreSums.values.maxOrNull() ?: return)
+        if (scoreSums.isEmpty()) {
+            /* No task of this scoreboard has been started yet. */
+            this.scores = emptyMap()
+            this.teamScores = emptyMap()
+            return
+        }
+        val maxScore = max(1.0, scoreSums.values.maxOrNull() ?: 0.0)
 
         /* The team scores are summed up and normalised in the same way. */
         val teamScoreSums = scorers.flatMap { it.teamScoreMap().entries }.groupBy { it.key }.mapValues {
@@ -117,12 +146,9 @@ class MaxNormalizingScoreBoard(override val name: String, override val run: Eval
         }
         val maxTeamScore = max(1.0, teamScoreSums.values.maxOrNull() ?: 0.0)
 
-        /* Update local score map. */
-        this.lock.write {
-            this.scores = scoreSums.mapValues { it.value * maxScoreNormalized / maxScore }
-            this.teamScores = teamScoreSums.mapValues { it.value * maxScoreNormalized / maxTeamScore }
-            this.dirty = false
-        }
+        /* Update local score map. The caller holds the write lock and has cleared the flag. */
+        this.scores = scoreSums.mapValues { it.value * maxScoreNormalized / maxScore }
+        this.teamScores = teamScoreSums.mapValues { it.value * maxScoreNormalized / maxTeamScore }
 
         /* Emit event */
         EventStreamProcessor.event(ScoreUpdateEvent(this.run.id, this.name, this.scores))

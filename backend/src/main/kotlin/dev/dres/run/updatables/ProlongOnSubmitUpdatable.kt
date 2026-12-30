@@ -1,5 +1,6 @@
 package dev.dres.run.updatables
 
+import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.evaluation.ApiEvaluationState
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
 import dev.dres.api.rest.types.template.tasks.options.ApiTaskOption
@@ -50,12 +51,12 @@ class ProlongOnSubmitUpdatable(private val manager: InteractiveRunManager): Upda
                 val correctOnly = taskType.configuration[Parameters.PROLONG_ON_SUBMISSION_CORRECT_PARAM]?.toBooleanStrictOrNull() ?: Defaults.PROLONG_ON_SUBMISSION_CORRECT_DEFAULT
 
                 /* Apply prolongation if necessary. */
-                val lastSubmission: DbSubmission = DbAnswerSet.filter { it.task.id eq currentTask.taskId }.mapDistinct { it.submission }
-                    .asSequence().maxByOrNull { it.timestamp } ?: return
+                /* The submissions as the task keeps them in memory; this is looked at twice a second. */
+                val lastSubmission = currentTask.getSubmissions().maxByOrNull { it.timestamp } ?: return
                 if (lastSubmission.submissionId in this.handledSubmissions) {
                     return
                 }
-                if (correctOnly && lastSubmission.answerSets.asSequence().all { it.status != DbVerdictStatus.CORRECT }) {
+                if (correctOnly && lastSubmission.answers.all { it.status != ApiVerdictStatus.CORRECT }) {
                     return
                 }
                 /* Only a submission received within the final 'limit' seconds prolongs the task (and only once). */

@@ -309,7 +309,10 @@ class InteractiveSynchronousRunManager(
             this.store.transactional {
 
                 /* Create and prepare pipeline for submission. */
-                this.evaluation.ISTaskRun(dbTask)
+                val created = this.evaluation.ISTaskRun(dbTask)
+
+                /* The submissions of the earlier tasks need not be kept in memory anymore; they are read again if somebody asks for them. */
+                this.evaluation.taskRuns.forEach { if (it !== created) it.submissions.release() }
 
                 /*
                  * Reset the ReadyLatch (before the task enters the PREPARING state): viewers load the task hint and
@@ -874,6 +877,8 @@ class InteractiveSynchronousRunManager(
      */
     override fun flushed(session: TransientStoreSession, changedEntities: Set<TransientEntityChange>) {
         if (!session.isReadonly) {
+            /* The answer sets of this evaluation that have been added or changed, by task. */
+            val changed = HashMap<TaskId, MutableList<String>>()
             for (c in changedEntities) {
                 /*
                  * An answer set that has been removed (its evaluation was deleted) cannot be looked up anymore, and
@@ -884,15 +889,18 @@ class InteractiveSynchronousRunManager(
                     val xdId = c.transientEntity.persistentEntity.id.toString()
                     val task = DbAnswerSet.findById(xdId).task
                     if (this.evaluation.id == task.evaluation.id) {
-                        val t = this.taskForId(RunActionContext.INTERNAL, task.id)
-                        if (t != null) {
-                            t.scorer.invalidate()
-                            t.invalidateSubmissions()
-                            this.scoreboards.forEach { it.invalidate() }
-//                            RunExecutor.broadcastWsMessage(ServerMessage(this.id, ServerMessageType.TASK_UPDATED, task.id))
-                        }
+                        changed.getOrPut(task.id) { ArrayList() }.add(xdId)
                     }
                 }
+            }
+            for ((taskId, xdIds) in changed) {
+                val t = this.taskForId(RunActionContext.INTERNAL, taskId) ?: continue
+                /* First the submissions, then the scores: whoever calculates scores from now on finds the change. */
+                t.answerSetsChanged(xdIds)
+                t.scorer.invalidate()
+            }
+            if (changed.isNotEmpty()) {
+                this.scoreboards.forEach { it.invalidate() }
             }
         }
     }

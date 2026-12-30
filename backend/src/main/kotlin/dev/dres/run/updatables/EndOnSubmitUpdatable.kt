@@ -1,5 +1,6 @@
 package dev.dres.run.updatables
 
+import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.evaluation.ApiEvaluationState
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
 import dev.dres.api.rest.types.template.tasks.options.ApiSubmissionOption
@@ -40,7 +41,8 @@ class EndOnSubmitUpdatable(private val manager: InteractiveRunManager) : Updatab
             val endOnSubmit = taskType.submissionOptions.contains(ApiSubmissionOption.LIMIT_CORRECT_PER_TEAM)
             if (endOnSubmit) {
                 val teams = currentTask.teams.associateWith { 0 }.toMutableMap()
-                val submissions = currentTask.getDbSubmissions().toList()
+                /* The submissions as the task keeps them in memory; this is looked at twice a second. */
+                val submissions = currentTask.getSubmissions()
 
                 /* If there is no submission, we can abort here. */
                 if (submissions.isNotEmpty()) {
@@ -50,9 +52,9 @@ class EndOnSubmitUpdatable(private val manager: InteractiveRunManager) : Updatab
                     if (currentTask.duration != null) {
                         if (this.manager.timeLeft(context)!! > 0) {
                             for (s in submissions) {
-                                for (a in s.answerSets.toList()) {
-                                    if (a.status == DbVerdictStatus.CORRECT) {
-                                        teams[s.team.id] = teams[s.team.id]!! + 1
+                                for (a in s.answers) {
+                                    if (a.status == ApiVerdictStatus.CORRECT) {
+                                        teams[s.teamId] = (teams[s.teamId] ?: 0) + 1
                                     }
                                 }
                             }

@@ -3774,6 +3774,16 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "name" : "since",
+          "in" : "query",
+          "description" : "What the client has received last: the value of the header X-Submissions-Token of that response. The response then only holds the submissions that were added or changed since (header X-Submissions-Complete: false), if it can build on that state.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : true,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {

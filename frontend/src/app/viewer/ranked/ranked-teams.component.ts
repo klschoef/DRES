@@ -3,9 +3,10 @@ import { CommonModule } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { combineLatest, Observable, of, Subscription } from 'rxjs';
 import { catchError, filter, map, sampleTime, startWith, switchMap } from 'rxjs/operators';
-import { ApiEvaluationInfo, ApiEvaluationState, ApiSubmission, EvaluationScoresService, EvaluationService } from '../../../../openapi';
+import { ApiEvaluationInfo, ApiEvaluationState, ApiSubmission, EvaluationScoresService } from '../../../../openapi';
 import { AppConfig } from '../../app.config';
 import { ScoreScope } from '../score-scope.interceptor';
+import { SubmissionFeed } from '../submission-feed';
 import { FollowTilesView, RankedEntry, RankedTilesView } from './ranked-views';
 
 /**
@@ -45,7 +46,7 @@ export class RankedTeamsComponent implements AfterViewInit, OnDestroy {
   private subscription: Subscription | null = null;
 
   constructor(
-    private evaluationService: EvaluationService,
+    private feed: SubmissionFeed,
     private scoresService: EvaluationScoresService,
     private config: AppConfig
   ) {}
@@ -58,7 +59,7 @@ export class RankedTeamsComponent implements AfterViewInit, OnDestroy {
       filter((s) => !!s && !!s.evaluationId),
       sampleTime(2000),
       switchMap((s) =>
-        this.evaluationService.getApiV2EvaluationByEvaluationIdSubmissionList(s.evaluationId).pipe(catchError(() => of([] as ApiSubmission[])))
+        this.feed.load(s.evaluationId).pipe(catchError(() => of([] as ApiSubmission[])))
       ),
       startWith([] as ApiSubmission[])
     );

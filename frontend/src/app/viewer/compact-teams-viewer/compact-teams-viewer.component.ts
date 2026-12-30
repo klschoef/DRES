@@ -1,7 +1,8 @@
 import { Component, Input, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy } from '@angular/core';
 import { Observable, combineLatest, of } from 'rxjs';
 import { catchError, map, switchMap, sampleTime, shareReplay, retry, startWith } from 'rxjs/operators';
-import { ApiEvaluationInfo, ApiEvaluationState, EvaluationScoresService, EvaluationService } from '../../../../openapi';
+import { ApiEvaluationInfo, ApiEvaluationState, EvaluationScoresService } from '../../../../openapi';
+import { SubmissionFeed } from '../submission-feed';
 import { ScoreScope } from '../score-scope.interceptor';
 import { CommonModule } from '@angular/common';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -22,7 +23,7 @@ export class CompactTeamsViewerComponent implements OnInit, OnDestroy {
   private intervalId: any;
 
   constructor(
-    private evaluationService: EvaluationService,
+    private feed: SubmissionFeed,
     private scoresService: EvaluationScoresService,
     private ref: ChangeDetectorRef
   ) {
@@ -34,7 +35,7 @@ export class CompactTeamsViewerComponent implements OnInit, OnDestroy {
     // Fetch submissions every 2 seconds
     const submissions$ = this.state.pipe(
       sampleTime(2000),
-      switchMap(st => this.evaluationService.getApiV2EvaluationByEvaluationIdSubmissionList(st.evaluationId).pipe(
+      switchMap(st => this.feed.load(st.evaluationId).pipe(
         catchError(() => of([]))
       )),
       shareReplay({ bufferSize: 1, refCount: true })

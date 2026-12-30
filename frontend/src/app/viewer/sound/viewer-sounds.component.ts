@@ -3,7 +3,8 @@ import { CommonModule } from '@angular/common';
 import { MatIconModule } from '@angular/material/icon';
 import { forkJoin, Observable, of, Subscription } from 'rxjs';
 import { catchError, filter, map, sampleTime, switchMap } from 'rxjs/operators';
-import { ApiEvaluationState, ApiScoreOverview, ApiSubmission, EvaluationScoresService, EvaluationService } from '../../../../openapi';
+import { ApiEvaluationState, ApiScoreOverview, ApiSubmission, EvaluationScoresService } from '../../../../openapi';
+import { SubmissionFeed } from '../submission-feed';
 import { AppConfig } from '../../app.config';
 import { SubmissionSoundTracker, ViewerSoundPlayer } from './viewer-sounds';
 
@@ -61,7 +62,7 @@ export class ViewerSoundsComponent implements OnInit, OnDestroy {
   private lastStatus: string | null = null;
 
   constructor(
-    private evaluationService: EvaluationService,
+    private feed: SubmissionFeed,
     private scoresService: EvaluationScoresService,
     private config: AppConfig
   ) {}
@@ -75,9 +76,7 @@ export class ViewerSoundsComponent implements OnInit, OnDestroy {
         switchMap((state) =>
           /* Submissions and scores are fetched together, so that the points of a new submission are known. */
           forkJoin([
-            this.evaluationService
-              .getApiV2EvaluationByEvaluationIdSubmissionList(state.evaluationId)
-              .pipe(catchError(() => of(null as ApiSubmission[]))),
+            this.feed.load(state.evaluationId).pipe(catchError(() => of(null as ApiSubmission[]))),
             this.scoresService
               .getApiV2ScoreEvaluationByEvaluationIdCurrent(state.evaluationId)
               .pipe(catchError(() => of(null as ApiScoreOverview))),

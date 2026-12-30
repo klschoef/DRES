@@ -1,7 +1,8 @@
 import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Observable, combineLatest, of } from 'rxjs';
 import { catchError, map, switchMap, filter, sampleTime, shareReplay } from 'rxjs/operators';
-import { ApiEvaluationInfo, ApiEvaluationState, ApiMediaItem, EvaluationService } from '../../../../openapi';
+import { ApiEvaluationInfo, ApiEvaluationState, ApiMediaItem } from '../../../../openapi';
+import { SubmissionFeed } from '../submission-feed';
 import { AppConfig } from '../../app.config';
 import { HttpClient } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
@@ -25,7 +26,7 @@ export class RecentSubmissionsComponent implements OnInit {
   private currentTaskStartTime: number = 0;
 
   constructor(
-    private evaluationService: EvaluationService,
+    private feed: SubmissionFeed,
     private config: AppConfig,
     private http: HttpClient
   ) {}
@@ -42,7 +43,7 @@ export class RecentSubmissionsComponent implements OnInit {
 
     const submissions$ = this.state.pipe(
       sampleTime(2000),
-      switchMap(st => this.evaluationService.getApiV2EvaluationByEvaluationIdSubmissionList(st.evaluationId).pipe(
+      switchMap(st => this.feed.load(st.evaluationId).pipe(
         catchError(() => of([]))
       )),
       shareReplay({ bufferSize: 1, refCount: true })

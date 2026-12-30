@@ -30,6 +30,15 @@ object KotlinxJsonMapper : JsonMapper {
 
     }
 
+    /**
+     * Returns the JSON of an object as it appears as an element of a list in a response (lists are written by the
+     * fallback mapper). Used to keep the JSON of the elements of a large list that hardly changes between requests.
+     *
+     * @param obj The object.
+     * @return The JSON, UTF-8 encoded.
+     */
+    fun elementToJson(obj: Any): ByteArray = fallbackMapper.writeValueAsBytes(obj)
+
     override fun toJsonString(obj: Any, type: Type): String {
 
         return try {

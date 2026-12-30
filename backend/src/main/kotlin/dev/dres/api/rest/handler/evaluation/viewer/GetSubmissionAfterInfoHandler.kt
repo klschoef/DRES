@@ -59,15 +59,7 @@ class GetSubmissionAfterInfoHandler(private val store: TransientEntityStore) : A
         val timestamp = ctx.pathParamMap().getOrDefault("timestamp", "0").toLong()
         val currentTask = manager.currentTask(rac) ?: throw ErrorStatusException(404, "No active task.", ctx)
 
-        val blind =
-            currentTask.isRunning && manager.template.taskTypes.find { it.name == currentTask.template.taskType }?.taskOptions?.contains(
-                ApiTaskOption.HIDDEN_RESULTS
-            ) == true
-        /* With hidden results, a team still sees its own submissions. */
-        val ownTeams = if (blind) ownTeamIds(ctx, manager) else emptySet()
-        return currentTask.getSubmissions().filter { it.timestamp >= timestamp }.map {
-            if (blind && it.teamId !in ownTeams) it.blinded() else it
-        }
+        return this.visibleSubmissions(ctx, manager, currentTask).filter { it.timestamp >= timestamp }
 
     }
 }

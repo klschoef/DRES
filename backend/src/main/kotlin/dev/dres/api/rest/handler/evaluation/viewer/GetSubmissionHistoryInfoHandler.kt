@@ -50,18 +50,7 @@ class GetSubmissionHistoryInfoHandler(private val store: TransientEntityStore): 
         } else {
             manager.taskForId(rac, taskId)
         } ?: return emptyList()
-        return this.store.transactional(true) {
-            if (task.isRunning) {
-                val hidden = manager.template.taskTypes.find { it.name == task.template.taskType }?.taskOptions?.contains(
-                    ApiTaskOption.HIDDEN_RESULTS
-                ) == true
-                /* With hidden results, a team still sees its own submissions. */
-                val ownTeams = if (hidden) ownTeamIds(ctx, manager) else emptySet()
-                task.getDbSubmissions().toList().map { it.toApi(hidden && it.team.teamId !in ownTeams) }
-            } else {
-                task.getSubmissions()
-            }
-        }
+        return this.visibleSubmissions(ctx, manager, task)
     }
 }
 

@@ -84,18 +84,14 @@ object MemberLimitRule {
         = ofMember(task, teamId, userId).count { counts(it.status) }
 
     /**
-     * Returns the [DbAnswerSet]s of the given team member for the given [DbTask].
-     *
-     * The database is only asked for the answer sets of the team, which belongs to this evaluation; the member is
-     * picked from those here. Asking the database for the member as well makes it go through all submissions that
-     * user has ever made, in all evaluations, with every single submission.
+     * Returns the [DbAnswerSet]s of the given team member for the given [DbTask] (see [TaskAnswerSets]).
      *
      * @param task The [DbTask].
      * @param teamId The ID of the team of the member.
      * @param userId The ID of the member.
      */
     fun ofMember(task: DbTask, teamId: String, userId: String): Sequence<DbAnswerSet>
-        = task.answerSets.filter { it.submission.team.id eq teamId }.asSequence().filter { it.submission.user.id == userId }
+        = TaskAnswerSets.ofMember(task, teamId, userId)
 
     /**
      * Checks, if the member who made the given [DbAnswerSet] has reached the limit for the task of that [DbAnswerSet].

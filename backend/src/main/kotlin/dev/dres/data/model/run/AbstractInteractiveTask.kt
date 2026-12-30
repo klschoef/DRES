@@ -20,7 +20,7 @@ import kotlinx.dnq.query.*
  * @author Luca Rossetto & Ralph Gasser
  * @version 1.0.0
  */
-abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask) : AbstractTask(store, task) {
+abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask) : AbstractTask(store, task, TaskSubmissions.FULL_RELOAD_MS) {
 
 
     /** The total duration in seconds of this task. Usually determined by the [DbTaskTemplate] but can be adjusted! */
@@ -30,6 +30,12 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
     final override val validator: AnswerSetValidator
 
     init {
+        /*
+         * An interactive evaluation tells its tasks about every answer set that is added or changed (see
+         * AbstractTask.answerSetsChanged). The checks of a new submission against the earlier ones of its team can
+         * therefore rely on the submissions that are kept in memory, instead of searching the database.
+         */
+        TaskSubmissions.register(this.submissions)
         this.validator = this.store.transactional(true) {
             val template = task.template
             /* What happens in the judgement of this task is kept, so that it can be replayed. */

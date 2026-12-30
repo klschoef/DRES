@@ -240,7 +240,8 @@ class InteractiveSynchronousEvaluation(store: TransientEntityStore, evaluation: 
                     null
                 }
 
-                CachingTaskScorer(newScorer(this), teamScorer)
+                /* The scores are calculated from the submissions this task keeps in memory. */
+                CachingTaskScorer(newScorer(this), teamScorer) { this.getSubmissions() }
             }
 
             /* Only register the task run once it has been fully initialised, so that a failure does not leave a broken run behind. */

@@ -14,8 +14,9 @@ import {AppConfig} from '../app.config';
 import {animate, keyframes, style, transition, trigger} from '@angular/animations';
 import {
   ApiAnswerType, ApiEvaluationInfo, ApiEvaluationState, ApiMediaItem, ApiScoreOverview,
-  ApiSubmission, ApiTeam, ApiTeamInfo, ApiVerdictStatus, EvaluationScoresService, EvaluationService
+  ApiSubmission, ApiTeam, ApiTeamInfo, ApiVerdictStatus, EvaluationScoresService
 } from '../../../openapi';
+import { SubmissionFeed } from './submission-feed';
 import { ScoreScope } from './score-scope.interceptor';
 import { HttpErrorResponse } from '@angular/common/http';
 
@@ -103,7 +104,7 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
   submissionTrackInterval: number = 60_000;
 
   constructor(
-    private evaluationService: EvaluationService,
+    private feed: SubmissionFeed,
     private scoresService: EvaluationScoresService,
     private ref: ChangeDetectorRef,
     public config: AppConfig
@@ -119,7 +120,7 @@ export class TeamsViewerComponent implements AfterViewInit, OnDestroy {
     this.submissions = this.state.pipe(
       sampleTime(2000), //only check once every two seconds
       switchMap((st) =>
-        this.evaluationService.getApiV2EvaluationByEvaluationIdSubmissionList(st.evaluationId).pipe(
+        this.feed.load(st.evaluationId).pipe(
           catchError((err: HttpErrorResponse) => {
             if (err.status != 404) { //log anything but 404
               console.log(`[TeamsViewerComponent] Error while loading submissions: ${err?.message}.`);

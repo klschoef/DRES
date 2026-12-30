@@ -251,6 +251,9 @@ object RestApi {
                     corsPluginConfig.reflectClientOrigin =
                         true // anyHost() has similar implications and might be used in production? I'm not sure how to cope with production and dev here simultaneously
                     corsPluginConfig.allowCredentials = true
+                    /* Headers a viewer that is served from elsewhere (development) has to be able to read. */
+                    corsPluginConfig.exposeHeader(GetSubmissionInfoHandler.TOKEN_HEADER)
+                    corsPluginConfig.exposeHeader(GetSubmissionInfoHandler.COMPLETE_HEADER)
                 }
             }
 

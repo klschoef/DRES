@@ -1,5 +1,8 @@
 package dev.dres.run.filter
 
+import kotlinx.dnq.query.filter
+import kotlinx.dnq.query.singleOrNull
+import dev.dres.run.validation.TaskAnswerSets
 import dev.dres.api.rest.types.evaluation.submission.ApiClientSubmission
 import dev.dres.data.model.run.DbTask
 import dev.dres.data.model.submissions.DbVerdictStatus
@@ -46,7 +49,7 @@ class MaximumCorrectPerTeamFilter(private val limit: Int = PARAMETER_KEY_LIMIT_D
         for (answerSet in t.answerSets) {
             require(answerSet.taskId != null) { "Answer for submission ${t.submissionId} is not associated with a task." }
             val task = DbTask.filter { it.id eq answerSet.taskId }.singleOrNull() ?: throw IllegalStateException("The specified task ${answerSet.taskId} does not exist in the database.")
-            if (task.answerSets.filter { (it.status eq DbVerdictStatus.CORRECT) and (it.submission.team.id eq t.teamId) }.size() >= this.limit) {
+            if (TaskAnswerSets.ofTeam(task, t.teamId!!).count { it.status == DbVerdictStatus.CORRECT } >= this.limit) {
                 return false
             }
         }
