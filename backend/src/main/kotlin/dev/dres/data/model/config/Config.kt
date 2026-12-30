@@ -38,6 +38,12 @@ data class Config(
     val externalMediaEndpointsEnabled: Boolean = false,
     /** Whether to enable http3 protocol, requires enableSsl to be true, to have an effect. THIS IS CURRENTLY NOT YET SUPPORTED */
     val enableHttp3: Boolean = false,
+    /**
+     * Whether pages of other websites may use the login of an administrator or judge that is kept in the browser
+     * (see dev.dres.api.rest.AccessManager.isCrossSiteUseOfPrivilegedSession). Only needed if the user interface of
+     * DRES is served from another website than its API; otherwise it should stay off.
+     */
+    val allowCrossSiteAdministration: Boolean = false,
 ) {
 
     companion object{

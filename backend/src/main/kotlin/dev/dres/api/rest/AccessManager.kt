@@ -1,5 +1,6 @@
 package dev.dres.api.rest
 
+import io.javalin.http.HandlerType
 import dev.dres.api.rest.handler.users.SessionToken
 import dev.dres.api.rest.types.users.ApiRole
 import dev.dres.api.rest.types.users.ApiUser
@@ -47,6 +48,33 @@ object AccessManager {
             rolesOfSession(ctx.sessionToken()).any { it in permittedRoles } -> true
             else -> false
         }
+    }
+
+    /**
+     * Checks, if a request uses the login of an administrator or judge from a page of another website.
+     *
+     * A browser attaches the session cookie to every request to this server, also to requests that a page of any other
+     * website makes while the user has it open (the API answers such requests, so that retrieval tools that run in a
+     * browser can submit). Without this check, such a page could act as the administrator who happens to be logged in
+     * in the same browser: read the evaluation templates with all targets, change verdicts, create users.
+     *
+     * Browsers state where a request comes from (header Sec-Fetch-Site). A request from another website that relies
+     * on the cookie of an administrator or judge is refused. Not affected are
+     * - the pages of DRES itself (same site),
+     * - requests that state the session as a parameter (whoever knows it is entitled to use it),
+     * - participants and viewers, whose tools may use their login from a page of their own,
+     * - following a link to this server (the other page does not get to see the answer),
+     * - anything that is not a browser.
+     *
+     * @param ctx The [Context] of the request.
+     * @return True, if the request is to be refused.
+     */
+    fun isCrossSiteUseOfPrivilegedSession(ctx: Context): Boolean {
+        if (!"cross-site".equals(ctx.header("Sec-Fetch-Site"), ignoreCase = true)) return false
+        if (ctx.queryParam("session") != null) return false
+        if ("navigate".equals(ctx.header("Sec-Fetch-Mode"), ignoreCase = true) && ctx.method() == HandlerType.GET) return false
+        val roles = rolesOfSession(ctx.cookie(SESSION_COOKIE_NAME))
+        return roles.contains(ApiRole.ADMIN) || roles.contains(ApiRole.JUDGE)
     }
 
     /** An internal [ConcurrentHashMap] that maps [SessionToken]s to [ApiRole]s. */

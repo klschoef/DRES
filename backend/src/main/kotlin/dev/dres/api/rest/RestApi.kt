@@ -365,6 +365,12 @@ object RestApi {
             if (!AccessManager.hasAccess(ctx)) {
                 ctx.status(HttpStatus.UNAUTHORIZED)
                 ctx.skipRemainingHandlers()
+            } else if (!config.allowCrossSiteAdministration && AccessManager.isCrossSiteUseOfPrivilegedSession(ctx)) {
+                /* A page of another website tries to use the login of an administrator or judge. */
+                logger.warn("Refused a request to ${ctx.path()} from another website (${ctx.header("Origin") ?: "unknown origin"}) that relies on the login of an administrator or judge.")
+                ctx.status(HttpStatus.FORBIDDEN)
+                ctx.json(ErrorStatus("Requests from other websites cannot use the login of an administrator or judge."))
+                ctx.skipRemainingHandlers()
             }
         }.before { ctx ->
             /* Before are matched before every request, including static files */
