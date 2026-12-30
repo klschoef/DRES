@@ -146,6 +146,8 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
 
     private fun statusOf(answerSet: DbAnswerSet): String = store.transactional(true) { answerSet.status.description }
 
+    private fun idOf(answerSet: DbAnswerSet): String = store.transactional(true) { answerSet.id }
+
     private fun setStatus(answerSet: DbAnswerSet, status: String) = store.transactional {
         answerSet.status = DbVerdictStatus.filter { it.description eq status }.first()
     }
@@ -269,14 +271,17 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         assertEquals("UNDECIDABLE", statusOf(second))
         assertNull(f.validator.next())
 
-        /* 'Unclear' does not count; a submission that was withdrawn stays withdrawn. */
+        /* 'Unclear' does not count: the member is below the limit again, and the submission that was dropped returns. */
         f.validator.judge(next.first, ApiVerdictStatus.UNDECIDABLE)
         assertEquals("UNDECIDABLE", statusOf(first))
-        assertEquals("UNDECIDABLE", statusOf(second))
+        assertEquals("INDETERMINATE", statusOf(second))
+        assertEquals(1, f.validator.pending)
 
-        /* Back to a verdict that counts: the member is below the limit again, so it is accepted. */
+        /* Back to a verdict that counts: it is accepted, the limit is reached again, and the other one is dropped again. */
         f.validator.judge(next.first, ApiVerdictStatus.CORRECT)
         assertEquals("CORRECT", statusOf(first))
+        assertEquals("UNDECIDABLE", statusOf(second))
+        assertNull(f.validator.next())
         assertEquals(1, store.transactional(true) { MemberLimitRule.counted(f.task, f.team.id, f.user.id) })
     }
 
@@ -927,6 +932,230 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         assertEquals(JudgementOutcome.NONE, f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, null))
     }
 
+    // ---------------------------------------------------------------- a changed verdict and the rules
+
+    @Test
+    fun `when a correct verdict is changed, the submissions the rule has ignored because of it return to the queue`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val first = submit(f, f.user, 1_000L, 1)
+        val second = submit(f, f.user, 5_000L, 2)
+        val third = submit(f, f.user, 9_000L, 3)
+        val next = f.validator.next()!!
+        assertEquals(JudgementOutcome(0, 2, 0), f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.CORRECT, "judge"))
+        assertEquals(0, f.validator.pending)
+
+        /* The judge finds that it was wrong after all. */
+        assertEquals(JudgementOutcome(0, 0, 2), f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.WRONG, "judge"))
+        assertEquals(listOf("WRONG", "INDETERMINATE", "INDETERMINATE"), listOf(first, second, third).map { statusOf(it) })
+        assertEquals(2, f.validator.pending)
+
+        /* They are judged in the order of submission, and the rule applies again. */
+        val again = f.validator.next()!!
+        assertEquals(idOf(second), again.second.id)
+        assertEquals(JudgementOutcome(0, 1, 0), f.validator.judgeWithOutcome(again.first, ApiVerdictStatus.CORRECT, "judge"))
+        assertEquals(listOf("WRONG", "CORRECT", "UNDECIDABLE"), listOf(first, second, third).map { statusOf(it) })
+        assertEquals(0, f.validator.pending)
+        assertNull(f.validator.next())
+    }
+
+    @Test
+    fun `submissions that were ignored on arrival because of the verdict return as well`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        submit(f, f.user, 1_000L, 1)
+        val next = f.validator.next()!!
+        f.validator.judge(next.first, ApiVerdictStatus.CORRECT, "judge")
+        /* As the server does it for a submission that arrives when the user has a correct one for the video. */
+        val late = store.transactional {
+            val answerSet = create(f, f.user, 5_000L, 2, 1_000L)
+            answerSet.status = DbVerdictStatus.filter { it.description eq "UNDECIDABLE" }.first()
+            f.validator.ignored(answerSet)
+            answerSet
+        }
+        assertEquals(JudgementOutcome(0, 0, 1), f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.UNDECIDABLE, "judge"))
+        assertEquals("INDETERMINATE", statusOf(late))
+        assertEquals(idOf(late), f.validator.next()!!.second.id)
+    }
+
+    @Test
+    fun `a submission that returns receives the verdict that is known for its segment`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val other = newUser("o")
+        val first = submit(f, f.user, 1_000L, 1)
+        val second = submit(f, f.user, 5_000L, 2)
+        val third = submit(f, f.user, 9_000L, 3)
+        submit(f, other, 5_000L, 4)                     /* Another user, the same segment as the second one. */
+        val a = f.validator.next()!!
+        f.validator.judge(a.first, ApiVerdictStatus.CORRECT, "judge")
+        val b = f.validator.next()!!                    /* The segment at 5 s, now only with the submission of the other user. */
+        f.validator.judge(b.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals(listOf("CORRECT", "UNDECIDABLE", "UNDECIDABLE"), listOf(first, second, third).map { statusOf(it) })
+
+        /* The first one is wrong after all: the second one is correct like the segment, so the third one stays ignored. */
+        assertEquals(JudgementOutcome(0, 0, 1), f.validator.judgeWithOutcome(a.first, ApiVerdictStatus.WRONG, "judge"))
+        assertEquals(listOf("WRONG", "CORRECT", "UNDECIDABLE"), listOf(first, second, third).map { statusOf(it) })
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `submissions stay ignored when the user still has a correct one for the video`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val first = submit(f, f.user, 1_000L, 1)
+        val a = f.validator.next()!!
+        f.validator.judge(a.first, ApiVerdictStatus.WRONG, "judge")
+        val second = submit(f, f.user, 5_000L, 2)
+        val third = submit(f, f.user, 9_000L, 3)
+        val b = f.validator.next()!!
+        f.validator.judge(b.first, ApiVerdictStatus.CORRECT, "judge")    /* The second one: the third one is ignored. */
+        /* The first verdict changes to correct: the rule stands against it, it is ignored itself. */
+        f.validator.judge(a.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals(listOf("UNDECIDABLE", "CORRECT", "UNDECIDABLE"), listOf(first, second, third).map { statusOf(it) })
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `a submission a judge has left undecided does not return`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val unclear = submit(f, f.user, 1_000L, 1)
+        val a = f.validator.next()!!
+        f.validator.judge(a.first, ApiVerdictStatus.UNDECIDABLE, "judge")
+        val right = submit(f, f.user, 5_000L, 2)
+        val ignored = submit(f, f.user, 9_000L, 3)
+        val b = f.validator.next()!!
+        f.validator.judge(b.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals(JudgementOutcome(0, 0, 1), f.validator.judgeWithOutcome(b.first, ApiVerdictStatus.WRONG, "judge"))
+        assertEquals(listOf("UNDECIDABLE", "WRONG", "INDETERMINATE"), listOf(unclear, right, ignored).map { statusOf(it) })
+    }
+
+    @Test
+    fun `when a verdict does not count anymore, the submissions that were dropped at the limit return`() {
+        val f = createFixture(limit = 2)
+        val all = (1..4).map { submit(f, f.user, it * 3_000L, it.toLong()) }
+        val a = f.validator.next()!!
+        f.validator.judge(a.first, ApiVerdictStatus.WRONG, "judge")
+        val b = f.validator.next()!!
+        assertEquals(JudgementOutcome(0, 2, 0), f.validator.judgeWithOutcome(b.first, ApiVerdictStatus.CORRECT, "judge"))
+        assertEquals(listOf("WRONG", "CORRECT", "UNDECIDABLE", "UNDECIDABLE"), all.map { statusOf(it) })
+
+        /* From correct to wrong: it still counts, the limit is still reached. */
+        assertEquals(JudgementOutcome(0, 0, 0), f.validator.judgeWithOutcome(b.first, ApiVerdictStatus.WRONG, "judge"))
+        assertEquals(listOf("WRONG", "WRONG", "UNDECIDABLE", "UNDECIDABLE"), all.map { statusOf(it) })
+
+        /* Unclear does not count: one place is free again, and both dropped submissions wait for a judge. */
+        assertEquals(JudgementOutcome(0, 0, 2), f.validator.judgeWithOutcome(b.first, ApiVerdictStatus.UNDECIDABLE, "judge"))
+        assertEquals(listOf("WRONG", "UNDECIDABLE", "INDETERMINATE", "INDETERMINATE"), all.map { statusOf(it) })
+        assertEquals(2, f.validator.pending)
+
+        /* The next verdict that counts reaches the limit again and drops the last one. */
+        val c = f.validator.next()!!
+        assertEquals(idOf(all[2]), c.second.id)
+        assertEquals(JudgementOutcome(0, 1, 0), f.validator.judgeWithOutcome(c.first, ApiVerdictStatus.WRONG, "judge"))
+        assertEquals(listOf("WRONG", "UNDECIDABLE", "WRONG", "UNDECIDABLE"), all.map { statusOf(it) })
+    }
+
+    @Test
+    fun `only the submissions of the users whose verdicts have changed return`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val other = newUser("o")
+        submit(f, f.user, 1_000L, 1)
+        val mine = submit(f, f.user, 5_000L, 2)
+        submit(f, other, 20_000L, 3)
+        val theirs = submit(f, other, 25_000L, 4)
+        val a = f.validator.next()!!
+        f.validator.judge(a.first, ApiVerdictStatus.CORRECT, "judge")
+        val b = f.validator.next()!!
+        f.validator.judge(b.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals(listOf("UNDECIDABLE", "UNDECIDABLE"), listOf(mine, theirs).map { statusOf(it) })
+        assertEquals(JudgementOutcome(0, 0, 1), f.validator.judgeWithOutcome(a.first, ApiVerdictStatus.WRONG, "judge"))
+        assertEquals(listOf("INDETERMINATE", "UNDECIDABLE"), listOf(mine, theirs).map { statusOf(it) })
+    }
+
+    @Test
+    fun `the history tells that a submission has returned to the queue`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        submit(f, f.user, 1_000L, 1)
+        val second = submit(f, f.user, 5_000L, 2)
+        val next = f.validator.next()!!
+        f.validator.judge(next.first, ApiVerdictStatus.CORRECT, "judge")
+        f.records.clear()
+        f.validator.judge(next.first, ApiVerdictStatus.WRONG, "judge")
+        assertEquals(listOf(JudgementRecordType.QUEUED, JudgementRecordType.REVISED), f.records.map { it.type })
+        assertEquals(listOf(idOf(second)), f.records[0].answerSets)
+        val entry = f.validator.overview().single { it.submission.answerSetId == idOf(second) }
+        assertNull(entry.verdict)
+    }
+
+    // ---------------------------------------------------------------- the verdicts of a judge
+
+    @Test
+    fun `a judge has a list of their own verdicts, most recent first`() {
+        val f = createFixture()
+        val one = submit(f, f.user, 1_000L, 1)
+        val two = submit(f, newUser("b"), 5_000L, 2)
+        val three = submit(f, newUser("c"), 9_000L, 3)
+        submit(f, newUser("d"), 1_000L, 4)              /* The same segment as the first one. */
+        assertEquals(emptyList<Any>(), f.validator.judgedBy("anna"))
+        val a = f.validator.next("anna")!!
+        f.validator.judge(a.first, ApiVerdictStatus.CORRECT, "anna")
+        Thread.sleep(5)
+        val b = f.validator.next("bert")!!
+        f.validator.judge(b.first, ApiVerdictStatus.WRONG, "bert")
+        Thread.sleep(5)
+        val c = f.validator.next("anna")!!
+        f.validator.judge(c.first, ApiVerdictStatus.UNDECIDABLE, "anna")
+
+        val anna = f.validator.judgedBy("anna")
+        assertEquals(listOf(c.first, a.first), anna.map { it.token })
+        assertEquals(listOf(idOf(three), idOf(one)), anna.map { it.answerSet.id })
+        assertEquals(listOf(ApiVerdictStatus.UNDECIDABLE, ApiVerdictStatus.CORRECT), anna.map { it.verdict })
+        assertEquals(listOf(ApiVerdictStatus.UNDECIDABLE, ApiVerdictStatus.CORRECT), anna.map { it.current })
+        assertEquals(listOf(0, 1), anna.map { it.others })
+        assertEquals(listOf(idOf(two)), f.validator.judgedBy("bert").map { it.answerSet.id })
+        assertEquals(emptyList<Any>(), f.validator.judgedBy("carl"))
+        assertTrue(f.validator.isJudged(a.first))
+        assertFalse(f.validator.isJudged("no-such-token"))
+    }
+
+    @Test
+    fun `a changed verdict moves to the top of the list of its judge, and stays theirs`() {
+        val f = createFixture()
+        submit(f, f.user, 1_000L, 1)
+        submit(f, newUser("b"), 5_000L, 2)
+        val a = f.validator.next("anna")!!
+        f.validator.judge(a.first, ApiVerdictStatus.CORRECT, "anna")
+        Thread.sleep(5)
+        val b = f.validator.next("anna")!!
+        f.validator.judge(b.first, ApiVerdictStatus.CORRECT, "anna")
+        Thread.sleep(5)
+        f.validator.judge(a.first, ApiVerdictStatus.WRONG, "anna")
+        val list = f.validator.judgedBy("anna")
+        assertEquals(listOf(a.first, b.first), list.map { it.token })
+        assertEquals(listOf(ApiVerdictStatus.WRONG, ApiVerdictStatus.CORRECT), list.map { it.verdict })
+    }
+
+    @Test
+    fun `the list of a judge tells when somebody else has changed the verdict since`() {
+        val f = createFixture()
+        val one = submit(f, f.user, 1_000L, 1)
+        val a = f.validator.next("anna")!!
+        f.validator.judge(a.first, ApiVerdictStatus.CORRECT, "anna")
+        setStatus(one, "WRONG")                         /* An administrator overrides the verdict. */
+        val entry = f.validator.judgedBy("anna").single()
+        assertEquals(ApiVerdictStatus.CORRECT, entry.verdict)
+        assertEquals(ApiVerdictStatus.WRONG, entry.current)
+        /* The judge cannot undo that: a verdict for the token leaves the submission as it is. */
+        f.validator.judge(a.first, ApiVerdictStatus.UNDECIDABLE, "anna")
+        assertEquals("WRONG", statusOf(one))
+    }
+
+    @Test
+    fun `a waiting submission is not in the list of the judge who looks at it`() {
+        val f = createFixture()
+        submit(f, f.user, 1_000L, 1)
+        val a = f.validator.next("anna")!!
+        assertEquals(emptyList<Any>(), f.validator.judgedBy("anna"))
+        assertFalse(f.validator.isJudged(a.first))
+    }
+
     // ---------------------------------------------------------------- queue overview and activity
 
     @Test
@@ -1001,10 +1230,13 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         assertEquals("UNDECIDABLE", statusOf(c))
         f.records.clear()
 
+        /* The verdict is changed: the submission that was ignored because of it is back in the queue. */
         f.validator.judge(next.first, ApiVerdictStatus.WRONG, judgeId)
-        assertEquals(JudgementRecordType.REVISED, f.records.single().type)
-        assertEquals(setOf(ids[0], ids[1]), f.records.single().answerSets.toSet())
-        assertEquals(ApiVerdictStatus.WRONG, f.records.single().verdict)
+        assertEquals(listOf(JudgementRecordType.QUEUED, JudgementRecordType.REVISED), f.records.map { it.type })
+        assertEquals(listOf(ids[2]), f.records[0].answerSets)
+        assertEquals(setOf(ids[0], ids[1]), f.records[1].answerSets.toSet())
+        assertEquals(ApiVerdictStatus.WRONG, f.records[1].verdict)
+        assertEquals("INDETERMINATE", statusOf(c))
         assertTrue(f.records.zipWithNext().all { (x, y) -> x.timestamp <= y.timestamp })
     }
 

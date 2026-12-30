@@ -224,6 +224,7 @@ object RestApi {
             PostJudgementHandler(),
             JudgementKeepAliveHandler(),
             ListJudgementActivityHandler(store),
+            ListOwnJudgementsHandler(),
             PostVoteHandler(),
             JudgementStatusHandler(),
 

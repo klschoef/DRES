@@ -52,6 +52,13 @@ interface RunManager : Runnable {
     /** [JudgementValidator]s for all tasks that use them */
     val judgementValidators: List<JudgementValidator>
 
+    /**
+     * The [JudgementValidator]s whose verdicts a judge can still change. Unless a [RunManager] says otherwise, these
+     * are all of them.
+     */
+    val changeableJudgementValidators: List<JudgementValidator>
+        get() = this.judgementValidators
+
     /** [JudgementValidator]s for all tasks that use them */
     val runProperties: ApiRunProperties
 

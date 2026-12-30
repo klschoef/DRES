@@ -77,6 +77,16 @@ interface JudgementValidator {
     }
 
     /**
+     * The judgements of the given judge that can still be changed, most recent first.
+     *
+     * @param judge The ID of the judge.
+     */
+    fun judgedBy(judge: String): List<OwnJudgement> = emptyList()
+
+    /** True, if the given token belongs to a judgement that has been made: a verdict with it changes that judgement. */
+    fun isJudged(token: String): Boolean = false
+
+    /**
      * Retrieves the next element to judge for the given judge; see [next].
      *
      * @param judge The ID of the user who is going to judge the element; null if unknown.
@@ -165,13 +175,29 @@ interface JudgementValidator {
  * segment and, with automatic rating by overlap, submissions in the queue whose segments overlap enough.
  * @param ignored The number of other submissions that have left the queue without a verdict of a judge, because a
  * rule (repeated items, number of submissions per member) ignores them now. They are undecidable.
+ * @param returned The number of submissions that a rule had ignored because of the verdict that was changed, and
+ * that have returned to judgement with the change: they wait for a judge again, or have the verdict that is known
+ * for their segment.
  */
-data class JudgementOutcome(val same: Int, val ignored: Int) {
+data class JudgementOutcome(val same: Int, val ignored: Int, val returned: Int = 0) {
     companion object {
         /** Nothing has happened to other submissions. */
-        val NONE = JudgementOutcome(0, 0)
+        val NONE = JudgementOutcome(0, 0, 0)
     }
 }
+
+/**
+ * A judgement of a judge that can still be changed; see [JudgementValidator.judgedBy].
+ *
+ * @param token The token of the judgement: a verdict with it changes the judgement.
+ * @param answerSet What the judge has seen.
+ * @param verdict The verdict of the judge.
+ * @param current The status the answer set has now; it differs from the verdict, if it was changed since (e.g., by an
+ * administrator).
+ * @param time When the verdict was given or changed last (milliseconds).
+ * @param others The number of other answer sets that have the verdict from this judgement.
+ */
+data class OwnJudgement(val token: String, val answerSet: ApiAnswerSet, val verdict: ApiVerdictStatus, val current: ApiVerdictStatus, val time: Long, val others: Int)
 
 /**
  * The outcome of [JudgementValidator.judgeDirectly].

@@ -3236,6 +3236,81 @@
         "security" : [ ]
       }
     },
+    "/api/v2/evaluation/{evaluationId}/judge/own" : {
+      "get" : {
+        "tags" : [ "Judgement" ],
+        "summary" : "Lists the verdicts the judge has given for the task the evaluation is at and can still change, most recent first.",
+        "operationId" : "getApiV2EvaluationByEvaluationIdJudgeOwn",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ApiOwnJudgement"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/evaluation/{evaluationId}/judge/alive" : {
       "post" : {
         "tags" : [ "Judgement" ],
@@ -8506,11 +8581,15 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "returned" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "status" : {
             "type" : "boolean"
           }
         },
-        "required" : [ "description", "same", "ignored", "status" ]
+        "required" : [ "description", "same", "ignored", "returned", "status" ]
       },
       "ApiJudgementValidatorStatus" : {
         "type" : "object",
@@ -8986,6 +9065,42 @@
       "ApiHintOption" : {
         "type" : "string",
         "enum" : [ "IMAGE_ITEM", "VIDEO_ITEM_SEGMENT", "TEXT", "EXTERNAL_IMAGE", "EXTERNAL_VIDEO" ]
+      },
+      "ApiOwnJudgement" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "token" : {
+            "type" : "string"
+          },
+          "validator" : {
+            "type" : "string"
+          },
+          "taskDescription" : {
+            "type" : "string"
+          },
+          "answerSet" : {
+            "$ref" : "#/components/schemas/ApiAnswerSet"
+          },
+          "verdict" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          },
+          "current" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          },
+          "time" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "others" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "changeable" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "token", "validator", "taskDescription", "answerSet", "verdict", "current", "time", "others", "changeable" ]
       },
       "ApiScoreOption" : {
         "type" : "string",

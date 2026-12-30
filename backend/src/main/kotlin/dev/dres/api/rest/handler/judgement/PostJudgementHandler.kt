@@ -59,6 +59,13 @@ class PostJudgementHandler : AbstractJudgementHandler(),
         checkEligibility(ctx, evaluationManager)
         val validator = evaluationManager.judgementValidators.find { it.id == judgement.validator }
             ?: throw ErrorStatusException(404, "No matching task found for validator ${judgement.validator}.", ctx)
+        /*
+         * A verdict for a judgement that has been made changes it. That is possible for the task the evaluation is at:
+         * once it has moved on, the scores of that task stay as they are.
+         */
+        if (validator.isJudged(judgement.token) && evaluationManager.changeableJudgementValidators.none { it === validator }) {
+            throw ErrorStatusException(409, "This verdict cannot be changed anymore: the evaluation has moved on to another task.", ctx)
+        }
         val outcome = try {
             validator.judgeWithOutcome(judgement.token, judgement.verdict, ctx.userId())
         } catch (ex: JudgementSupersededException) {
@@ -75,6 +82,6 @@ class PostJudgementHandler : AbstractJudgementHandler(),
             ctx.sessionToken()
         )
 
-        return ApiJudgementResult("Verdict ${judgement.verdict} received and accepted. Thanks!", outcome.same, outcome.ignored)
+        return ApiJudgementResult("Verdict ${judgement.verdict} received and accepted. Thanks!", outcome.same, outcome.ignored, outcome.returned)
     }
 }

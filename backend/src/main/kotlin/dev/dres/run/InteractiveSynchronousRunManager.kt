@@ -107,6 +107,13 @@ class InteractiveSynchronousRunManager(
     override val judgementValidators: List<JudgementValidator>
         get() = this.evaluation.taskRuns.mapNotNull { if (it.hasStarted && it.validator is JudgementValidator) it.validator else null }
 
+    /**
+     * A judge can change the verdicts for the task the evaluation is at: while it runs and after its end, until the
+     * evaluation moves on to another task. The scores of earlier tasks do not change behind the back of everybody.
+     */
+    override val changeableJudgementValidators: List<JudgementValidator>
+        get() = listOfNotNull(this.evaluation.currentTaskRun?.takeIf { it.hasStarted }?.validator as? JudgementValidator)
+
     /** List of [Scoreboard]s for this [InteractiveSynchronousRunManager]. */
     override val scoreboards: List<Scoreboard>
         get() = this.evaluation.scoreboards
