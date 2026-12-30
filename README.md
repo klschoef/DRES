@@ -105,7 +105,9 @@ The backend looks for a file named `config.json` at the location from where it i
   "dataPath":         "./data",       //path where the local database is to be stored
   "cachePath":        "./cache",      //path where pre-rendered media items are to be stored
   "mapsLocation":     "./maps",       //path where the video maps of the media collections are stored (thumbnails and image tiles)
-  "allowCrossSiteAdministration": false //see below
+  "allowCrossSiteAdministration": false, //see below
+  "loginMaxAttempts": 5,              //failed logins after which further attempts are refused for a while (0: never), see below
+  "loginLockSeconds": 300             //for how long they are refused, in seconds
 }
 
 ```
@@ -120,6 +122,41 @@ applications of their own. If the administration of DRES itself is served from a
 The files in `logs` do not grow without limit: `rest.log` (one line per request) is started anew at 250 MB and
 `42.log` at 100 MB; the ten files before the current one are kept (`rest-1.log` is the oldest). `audit.log` is kept
 as a whole.
+
+#### Failed logins
+
+After `loginMaxAttempts` failed attempts to log in (5 unless configured otherwise), further attempts **with that user
+name from that address** are refused for `loginLockSeconds` (5 minutes), whatever password they come with; the answer
+is `429 Too Many Requests` with a `Retry-After` header, and the login page says for how long. The details:
+
+* Failed attempts are counted per user name and address, since the user names of a competition are known to everybody
+  who takes part: nobody can keep another team or the administrators from logging in from elsewhere by entering wrong
+  passwords for them. Computers that share an address (a room behind one router) share the count for a user name.
+  Addresses of the newer kind (IPv6) are counted by their network (`/64`). If DRES runs behind a reverse proxy, it
+  sees the address of the proxy for everybody, and the count is in effect per user name.
+* A successful login clears the count, and so does a pause of `loginLockSeconds` after the last failed attempt.
+  Attempts that are made during a lock do not make it longer. Attempts that arrive at the same moment are checked one
+  after the other, so no more passwords are looked at than the limit allows.
+* Whoever is logged in stays logged in: a lock is only about new logins.
+* Names that do not exist are treated like those that do; the answers do not tell them apart.
+* `"loginMaxAttempts": 0` switches the lock off. The log described next is kept in any case.
+
+Administrators find all attempts under **Login Log** in the menu: time, user name, role, address, result (logged in,
+wrong password, unknown user, refused during a lock, lock lifted) and the client. The page lists the locks that are
+in place with the time that is left, and lifts a lock with *Unlock*. It is for administrators only
+(`GET /api/v2/login/log`, `POST /api/v2/login/unlock`). The same is available in the console, which is the way out
+should the administrators have locked themselves out; restarting DRES lifts all locks as well:
+
+```
+DRES> user logins            (the limits, the locks in place and the latest attempts; -n for more of them)
+DRES> user unlock -u admin   (lifts the locks for a user name; --all for all of them)
+```
+
+The latest 5,000 attempts are kept; they are written to `logins.jsonl` in the audit folder (`auditLocation`, one
+attempt per line; the file is started anew at 5 MB and the one before it kept as `logins.1.jsonl`) and read again
+when DRES starts. Attempts that are refused during a lock make a single entry with their number. A password is never
+written anywhere. What somebody types into the field for the user name is, so a password that ends up there by
+mistake shows as an unknown user name.
 
 ## First Steps
 
