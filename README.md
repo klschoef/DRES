@@ -104,10 +104,22 @@ The backend looks for a file named `config.json` at the location from where it i
   "externalPath":     "./external",   //path for external media items
   "dataPath":         "./data",       //path where the local database is to be stored
   "cachePath":        "./cache",      //path where pre-rendered media items are to be stored
-  "mapsLocation":     "./maps"        //path where the video maps of the media collections are stored (thumbnails and image tiles)
+  "mapsLocation":     "./maps",       //path where the video maps of the media collections are stored (thumbnails and image tiles)
+  "allowCrossSiteAdministration": false //see below
 }
 
 ```
+
+A browser sends the login of DRES (a cookie) along with requests that another website makes to the DRES server. DRES
+therefore refuses requests that come from another website and rely on the cookie of an administrator or a judge:
+otherwise, any page such a user opens while logged in could act on their behalf. Requests that state the session
+themselves (parameter `session`) are not affected, and neither are participants, whose tools may run as web
+applications of their own. If the administration of DRES itself is served from another site than the API, set
+`allowCrossSiteAdministration` to `true`.
+
+The files in `logs` do not grow without limit: `rest.log` (one line per request) is started anew at 250 MB and
+`42.log` at 100 MB; the ten files before the current one are kept (`rest-1.log` is the oldest). `audit.log` is kept
+as a whole.
 
 ## First Steps
 
@@ -228,6 +240,36 @@ In these two layouts, every tile of the team bar has four numbers for the curren
 (green), the wrong ones (red), those that have not been judged yet (yellow), and those that do not count (grey): ignored
 by a rule (the limit of submissions per user, or a correct submission of the user for the same video) or left undecided
 by a judge.
+
+#### What participants get to see
+
+While a task runs, a participant gets the submissions of the other teams without what was submitted: who has
+submitted when, and the verdict, but neither the video and segment nor the text. This goes for the viewer of a
+participant and for everything a participant can request from the API; otherwise the correct answers of the others
+could be read from the list of submissions. A team sees its own submissions as they are, and everybody sees
+everything once the task has ended. Administrators, judges and viewers (the role of the account that is used for the
+projection in the room) see all submissions at all times, unless the task type hides the results from everybody until
+the task has ended (task option `HIDDEN_RESULTS`).
+
+Participants never get the target of a task. Of the hint, they get what is displayed at the moment (see the setting
+_Participants can see hints_ of an evaluation), and the names of the tasks of an evaluation are visible to them from
+the beginning: do not put anything into the name of a task that gives its solution away.
+
+#### Many participants
+
+The server keeps the submissions of the running task in memory, calculates the scores from there, and sends a viewer
+only the submissions that have been added or changed since its last request. What it keeps is brought up to date with
+every submission and every verdict that is stored; in addition, it is compared with what is stored every 30 seconds
+(system property `dres.submissions.reloadMs`, in milliseconds), and a difference is written to the log. The hint of a
+task is prepared once for all viewers, so that a video hint does not have to be read and encoded for each of them.
+
+If the server is stopped (or crashes) while a task is running, the task continues after the restart with the time that
+was left: its duration is extended by the time the server was not running. Everybody has to log in again. The
+submissions that wait for a judge are in the queue again; the judges cannot change verdicts from before the restart
+anymore. For a known-item search task, note what this means for the points: the share of the time that enters the
+score is calculated with the extended duration, and the time the server was down counts as time that has passed. A
+correct submission right after the restart therefore receives fewer points than one right before the server stopped
+(by 500 x downtime / new duration). The tasks with judges (AVS) are not scored by time.
 
 #### Winner animation
 

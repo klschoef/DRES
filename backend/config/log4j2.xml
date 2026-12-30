@@ -11,11 +11,19 @@
             <MarkerFilter marker="REST" onMatch="DENY" onMismatch="ACCEPT"/>
         </Console>
 
-        <!-- One line per request: buffered, not flushed for each line (the last lines may be missing after a crash). -->
-        <File name="RestRequests" fileName="logs/rest.log" bufferedIO="true" immediateFlush="false">
+        <!--
+            One line per request: buffered, not flushed for each line (the last lines may be missing after a crash).
+            With a hundred open viewers this file grows by more than 100 MB per hour, so it is started anew at 250 MB;
+            the ten files before it are kept as logs/rest-1.log (the oldest) to logs/rest-10.log.
+        -->
+        <RollingFile name="RestRequests" fileName="logs/rest.log" filePattern="logs/rest-%i.log" bufferedIO="true" immediateFlush="false">
             <PatternLayout pattern="${LOG_PATTERN}"/>
             <MarkerFilter marker="REST" onMatch="ACCEPT" onMismatch="DENY"/>
-        </File>
+            <Policies>
+                <SizeBasedTriggeringPolicy size="250 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="10"/>
+        </RollingFile>
 
         <File name="Audit" fileName="logs/audit.log" bufferedIO="true" immediateFlush="true">
             <PatternLayout pattern="${LOG_PATTERN}"/>
@@ -26,11 +34,16 @@
             <PatternLayout pattern="${LOG_PATTERN}"/>
         </File>
 
-        <File name="Everything" fileName="logs/42.log">
+        <!-- Started anew at 100 MB; the ten files before it are kept as logs/42-1.log (the oldest) to logs/42-10.log. -->
+        <RollingFile name="Everything" fileName="logs/42.log" filePattern="logs/42-%i.log">
             <PatternLayout pattern="${LOG_PATTERN}"/>
             <!-- Requests are already written to rest.log; do not write every request a second time. -->
             <MarkerFilter marker="REST" onMatch="DENY" onMismatch="ACCEPT"/>
-        </File>
+            <Policies>
+                <SizeBasedTriggeringPolicy size="100 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="10"/>
+        </RollingFile>
     </Appenders>
 
     <Loggers>
