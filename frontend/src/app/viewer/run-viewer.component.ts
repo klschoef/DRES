@@ -10,7 +10,7 @@ import {
   switchMap, takeWhile, tap
 } from "rxjs/operators";
 import { AppConfig } from '../app.config';
-import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatSnackBar, MatSnackBarRef } from '@angular/material/snack-bar';
 import { Position } from './model/run-viewer-position';
 import { Widget } from './model/run-viewer-widgets';
 
@@ -187,9 +187,12 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
 
     this.state = interval(1000).pipe(
       takeWhile(() => !this.replaced.value && !this.stopped),
+      /* While the server cannot be asked (not logged in anymore, or not reachable), it is tried less often. */
+      filter((tick) => this.problem.value == null || tick % RunViewerComponent.RETRY_EVERY === 0),
       mergeMap(() => this.evaluationId)
     ).pipe(
       switchMap((id) => this.runService.getApiV2EvaluationByEvaluationIdState(id).pipe(
+        tap(() => this.recovered()),
         /* Errors are handled per request: a single failed poll (e.g., a network hiccup) must not stop the viewer. */
         catchError((err) => {
           if (err?.status === 409) {
@@ -200,11 +203,29 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
           console.log(
             `[RunViewerComponent] There was an error while loading information in the current run state: ${err?.message}`
           );
-          this.snackBar.open(`There was an error while loading information in the current run: ${err?.message}`, null, {
-            duration: 5000,
-          });
+          const problem = RunViewerComponent.problemOf(err?.status);
+          if (problem != null) {
+            /*
+             * The server has been restarted and does not know the user anymore, or it cannot be reached at the moment.
+             * The viewer says so in one place and keeps trying, instead of a message with every request that fails.
+             */
+            this.errorBar?.dismiss();
+            this.errorBar = null;
+            this.errorText = null;
+            if (this.problem.value !== problem) {
+              this.problem.next(problem);
+            }
+            return of(null);
+          }
+          const message = `There was an error while loading information in the current run: ${err?.message}`;
           if (err?.status === 404 || err?.status === 403) {
+            /* The viewer stops asking, so this is said once. */
+            this.snackBar.open(message, null, { duration: 5000 });
             this.stopped = true;
+          } else if (this.errorText !== message) {
+            /* Said once and left on display until the server answers again: not anew with every request that fails. */
+            this.errorText = message;
+            this.errorBar = this.snackBar.open(message);
           }
           if (err?.status === 404) {
             this.router.navigate(['/evaluation/list']);
@@ -284,6 +305,48 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
   mapAvailable = false;
 
   private mapSubscription: Subscription;
+
+  /** While the server cannot be asked for the state of the evaluation, it is asked with every so many-th second only. */
+  static readonly RETRY_EVERY = 3;
+
+  /**
+   * Why the viewer cannot ask the server for the state of the evaluation at the moment: 'LOGIN', if the server does
+   * not know the user anymore (it has been restarted, or the session has ended); 'OFFLINE', if the server cannot be
+   * reached. Null, if all is well. The viewer keeps trying and continues by itself.
+   */
+  problem = new BehaviorSubject<'LOGIN' | 'OFFLINE' | null>(null);
+
+  /** The message about another error of the state request while it is on display, and its text. */
+  private errorBar: MatSnackBarRef<any> | null = null;
+  private errorText: string | null = null;
+
+  /** What the given HTTP status of a failed state request says about the connection to the server; null, if nothing. */
+  static problemOf(status: number | null | undefined): 'LOGIN' | 'OFFLINE' | null {
+    if (status === 401) {
+      return 'LOGIN';
+    }
+    /* 0: no answer at all. The others: a proxy in front of the server has none. */
+    return status === 0 || status === 502 || status === 503 || status === 504 ? 'OFFLINE' : null;
+  }
+
+  /** The server has answered the state request: whatever was wrong is over. */
+  private recovered(): void {
+    if (this.problem.value != null) {
+      this.problem.next(null);
+    }
+    if (this.errorBar != null) {
+      this.errorBar.dismiss();
+      this.errorBar = null;
+    }
+    this.errorText = null;
+  }
+
+  /** To the login page, and back to this viewer afterwards. */
+  logInAgain(): void {
+    /* The server does not know the session anymore; the login page would otherwise return at once. */
+    this.authenticationService.sessionLost();
+    this.router.navigateByUrl(this.router.createUrlTree(['/login'], { queryParams: { returnUrl: this.router.url } }));
+  }
 
   /** True if the user may judge (an administrator or a judge): the bar of the viewer then has a button to the judge view. */
   canJudge = false;
@@ -389,6 +452,8 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
     ScoreScope.team = false;
     this.mapSubscription?.unsubscribe();
     this.judgeSubscription?.unsubscribe();
+    this.errorBar?.dismiss();
+    this.errorBar = null;
     if (this.fullScreen) {
       this.toggleFullScreen();
     }

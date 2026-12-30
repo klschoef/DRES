@@ -79,6 +79,35 @@
   text-align: center;
 }
 
+/*
+ * The server cannot be asked at the moment (not logged in anymore, or not reachable): a card at the top of the window,
+ * above the viewer, which stays as it was. It does not move, blink or take the place of anything.
+ */
+.viewer-problem {
+  position: fixed;
+  left: 50%;
+  top: 76px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: 90vw;
+  text-align: center;
+}
+
+.viewer-problem mat-card {
+  border-color: #ffab40;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+}
+
+.viewer-problem-text {
+  margin: 0 0 0.6rem 0;
+  font-size: 1.15rem;
+}
+
+.viewer-problem-hint {
+  margin: 0;
+  opacity: 0.8;
+}
+
 /* The buttons of the full-screen mode: in the top right corner, hardly visible until the mouse pointer is on them. */
 .viewer-fullscreen-buttons {
   position: fixed;

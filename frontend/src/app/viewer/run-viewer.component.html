@@ -7,6 +7,24 @@
     </mat-card-content>
   </mat-card>
 </div>
+<!--
+  The server cannot be asked for the state of the evaluation: said once and in one place, for as long as it lasts.
+  The viewer keeps trying and continues by itself, e.g., once the user has logged in again in another tab.
+-->
+<div class="viewer-problem" *ngIf="!(replaced | async) && (problem | async) as why" role="status">
+  <mat-card appearance="outlined">
+    <mat-card-content>
+      <ng-container *ngIf="why === 'LOGIN'">
+        <p class="viewer-problem-text"><strong>You need to log in again.</strong></p>
+        <button mat-raised-button color="primary" class="viewer-login-button" (click)="logInAgain()">Log in</button>
+      </ng-container>
+      <ng-container *ngIf="why === 'OFFLINE'">
+        <p class="viewer-problem-text"><strong>No connection to the server.</strong></p>
+        <p class="viewer-problem-hint">The viewer continues as soon as the server answers again.</p>
+      </ng-container>
+    </mat-card-content>
+  </mat-card>
+</div>
 <!-- Plays the sounds for submissions and for the end of a task, whatever widgets are displayed. -->
 <app-viewer-sounds [state]="state"></app-viewer-sounds>
 <!-- When a task has ended: the best of the task and how they competed, at the bottom of the window, whatever widgets are displayed. -->

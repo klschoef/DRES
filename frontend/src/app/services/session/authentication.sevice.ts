@@ -55,6 +55,17 @@ export class AuthenticationService {
   }
 
   /**
+   * Takes note that the server does not know the user's session anymore, e.g., after it has been restarted: the
+   * user is logged out, whatever was known before. The login page then asks for the credentials instead of
+   * returning at once to where the user came from.
+   */
+  public sessionLost() {
+    if (this._loggedIn.value) {
+      this._loggedIn.next(false);
+    }
+  }
+
+  /**
    * Tries to update a user's profile information. Returns an Observable!
    *
    * @param user The UserRequest object to update the profile with.
