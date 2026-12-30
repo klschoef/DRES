@@ -64,6 +64,16 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
      */
     private static readonly MIN_VIEW_TIME = 600;
 
+    /** For this long the page shows, by the colour of its background, which verdict the judge has just given (milliseconds). */
+    static readonly FLASH_TIME = 500;
+
+    /** How the verdicts are named and marked while the page shows them. */
+    private static readonly FLASHES: { [verdict: string]: { label: string; symbol: string } } = {
+        CORRECT: { label: 'Right', symbol: '✓' },
+        WRONG: { label: 'Wrong', symbol: '✗' },
+        UNDECIDABLE: { label: 'Unclear', symbol: '?' },
+    };
+
     /** How often the verdicts of the other judges are asked for (milliseconds). */
     private static readonly ACTIVITY_INTERVAL = 1000;
 
@@ -398,12 +408,48 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
      */
     ngOnDestroy(): void {
         JudgementViewerComponent.ACTIVITY_EVENTS.forEach((type) => document.removeEventListener(type, this.onActivity, { capture: true }));
+        this.endFlash();
         this.stopAll();
     }
 
     public updateProgress(pending: number, open: number) {
         this.openSubmissions.next(Math.round(open));
         this.pendingSubmissions.next(Math.round(pending));
+    }
+
+    /**
+     * The verdict the judge has just given, while the page shows it; empty otherwise. It is a list so that a verdict
+     * that follows at once is shown from its beginning: every verdict gets an element of its own.
+     */
+    verdictFlashes: { id: number; verdict: ApiVerdictStatus; label: string; symbol: string }[] = [];
+
+    private flashTimer: ReturnType<typeof setTimeout> | null = null;
+    private flashCount = 0;
+
+    trackFlash(index: number, flash: { id: number }): number {
+        return flash.id;
+    }
+
+    /** Shows for a moment which verdict the judge has given. */
+    private flash(verdict: ApiVerdictStatus) {
+        const how = JudgementViewerComponent.FLASHES[verdict];
+        if (how == null) {
+            return;
+        }
+        this.endFlash();
+        this.verdictFlashes = [{ id: ++this.flashCount, verdict, label: how.label, symbol: how.symbol }];
+        this.flashTimer = setTimeout(() => {
+            this.flashTimer = null;
+            this.verdictFlashes = [];
+        }, JudgementViewerComponent.FLASH_TIME);
+    }
+
+    private endFlash() {
+        if (this.flashTimer != null) {
+            clearTimeout(this.flashTimer);
+            this.flashTimer = null;
+        }
+        this.verdictFlashes = [];
     }
 
     public judge(status: ApiVerdictStatus) {
@@ -414,6 +460,8 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
             return; /* A double click or a held key: the judge cannot have seen this submission yet. */
         }
         this.deadMansSwitchTime = 0;
+        /* The judge sees at once what they have rated: with the keys, there is no button under the mouse pointer to tell. */
+        this.flash(status);
         const request = this.judgementRequest;
         const judgement = {
             token: request.token,

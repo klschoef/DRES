@@ -221,3 +221,59 @@
     opacity: 0;
   }
 }
+
+/*
+ * What the judge has just rated: the background of the page in the colour of the verdict, for half a second. The layer
+ * lies behind everything on the page (and above the background of the page itself), and clicks do not reach it.
+ */
+.verdict-flash {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  animation: verdict-flash 0.5s ease-out forwards;
+}
+
+.verdict-flash.correct {
+  background: #0b4f1f;
+}
+
+.verdict-flash.wrong {
+  background: #651212;
+}
+
+.verdict-flash.unclear {
+  background: #17307a;
+}
+
+.verdict-flash-symbol {
+  margin-right: 0.3em;
+}
+
+/* The verdict in words, for those who cannot tell the colours apart. */
+.verdict-flash-word {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: clamp(2rem, 5vw, 4.5rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+@keyframes verdict-flash {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

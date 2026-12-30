@@ -184,6 +184,128 @@ describe('JudgementViewerComponent', () => {
 
   // --- keyboard shortcuts ---
 
+  // --- what the judge has just rated ---
+
+  describe('the flash of the verdict', () => {
+    const flashes = () => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.verdict-flash')) as HTMLElement[];
+    /** The verdict the page shows: the class of its colour and its words; null if it shows none. */
+    const shown = () => {
+      fixture.detectChanges();
+      const all = flashes();
+      expect(all.length).toBeLessThanOrEqual(1);
+      if (all.length === 0) {
+        return null;
+      }
+      const colours = ['correct', 'wrong', 'unclear'].filter((colour) => all[0].classList.contains(colour));
+      const symbol = all[0].querySelector('.verdict-flash-symbol');
+      expect(symbol.getAttribute('aria-hidden')).toBe('true');
+      return [colours.join(' '), `${symbol.textContent.trim()} ${all[0].querySelector('.verdict-flash-label').textContent.trim()}`];
+    };
+
+    beforeEach(() => {
+      jasmine.clock().install();
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok' } as any));
+      component['runId'] = of('run1');
+    });
+
+    afterEach(() => {
+      fixture.destroy();
+      jasmine.clock().uninstall();
+    });
+
+    it('is not there until the judge rates', () => {
+      display(makeRequest('f0'));
+      expect(shown()).toBeNull();
+    });
+
+    [
+      { verdict: 'CORRECT', colour: 'correct', words: '✓ Right' },
+      { verdict: 'WRONG', colour: 'wrong', words: '✗ Wrong' },
+      { verdict: 'UNDECIDABLE', colour: 'unclear', words: '? Unclear' },
+    ].forEach(({ verdict, colour, words }) => {
+      it(`shows the verdict ${verdict} in its colour and in words, for half a second`, () => {
+        display(makeRequest('f1'));
+        component.judge(verdict as any);
+        expect(shown()).toEqual([colour, words]);
+        jasmine.clock().tick(JudgementViewerComponent.FLASH_TIME - 1);
+        expect(shown()).toEqual([colour, words]);
+        jasmine.clock().tick(1);
+        expect(shown()).toBeNull();
+      });
+    });
+
+    it('takes half a second', () => {
+      expect(JudgementViewerComponent.FLASH_TIME).toBe(500);
+    });
+
+    it('is shown for a verdict given with a key', () => {
+      display(makeRequest('f2'));
+      component.handleKeyboardEvent(new KeyboardEvent('keyup', { key: 'w' }));
+      expect(shown()).toEqual(['wrong', '✗ Wrong']);
+    });
+
+    it('is not shown for a verdict that is not taken: nothing on display, or only just displayed', () => {
+      component.judge('CORRECT');
+      expect(shown()).toBeNull();
+      display(makeRequest('f3'), false);
+      component.judge('CORRECT');
+      expect(shown()).toBeNull();
+      component.handleKeyboardEvent(new KeyboardEvent('keyup', { key: 'a' }));
+      expect(shown()).toBeNull();
+    });
+
+    it('starts anew for a verdict that follows at once, and lasts its whole time', () => {
+      display(makeRequest('f4'));
+      component.judge('CORRECT');
+      fixture.detectChanges();
+      const first = flashes()[0];
+      jasmine.clock().tick(300);
+      display(makeRequest('f5'));
+      component.judge('WRONG');
+      expect(shown()).toEqual(['wrong', '✗ Wrong']);
+      /* A new element: its animation starts from the beginning. */
+      expect(flashes()[0]).not.toBe(first);
+      /* The time of the first verdict is up; the second one is still shown. */
+      jasmine.clock().tick(300);
+      expect(shown()).toEqual(['wrong', '✗ Wrong']);
+      jasmine.clock().tick(200);
+      expect(shown()).toBeNull();
+    });
+
+    it('is shown for a verdict that changes the previous one', () => {
+      const req = makeRequest('f6');
+      display(req);
+      component.judge('CORRECT');
+      jasmine.clock().tick(600);
+      component.goBack();
+      component['shownAt'] = 0;
+      component.judge('WRONG');
+      expect(shown()).toEqual(['wrong', '✗ Wrong']);
+    });
+
+    it('lies behind the page and takes no clicks', () => {
+      display(makeRequest('f7'));
+      component.judge('CORRECT');
+      fixture.detectChanges();
+      document.body.appendChild(fixture.nativeElement);
+      const style = window.getComputedStyle(flashes()[0]);
+      expect(style.position).toBe('fixed');
+      expect(style.zIndex).toBe('-1');
+      expect(style.pointerEvents).toBe('none');
+      expect(style.backgroundColor).toBe('rgb(11, 79, 31)');
+      expect(flashes()[0].parentElement.getAttribute('aria-live')).toBe('polite');
+    });
+
+    it('leaves nothing behind when the judge view is closed while it is shown', () => {
+      display(makeRequest('f8'));
+      component.judge('CORRECT');
+      fixture.destroy();
+      expect(component.verdictFlashes).toEqual([]);
+      expect(() => jasmine.clock().tick(1000)).not.toThrow();
+      expect(component.verdictFlashes).toEqual([]);
+    });
+  });
+
   describe('handleKeyboardEvent', () => {
     beforeEach(() => {
       mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok' } as any));

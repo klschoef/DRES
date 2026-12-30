@@ -99,6 +99,22 @@
     </div>
   </div>
 </div>
+<!--
+  What the judge has just rated: for half a second, the background of the page has the colour of the verdict (dark green
+  for right, dark red for wrong, dark blue for unclear), and names it for those who cannot tell the colours apart.
+  It lies behind everything else on the page.
+-->
+<div class="verdict-flash-host" aria-live="polite">
+  <div
+    *ngFor="let flash of verdictFlashes; trackBy: trackFlash"
+    class="verdict-flash"
+    [class.correct]="flash.verdict === 'CORRECT'"
+    [class.wrong]="flash.verdict === 'WRONG'"
+    [class.unclear]="flash.verdict === 'UNDECIDABLE'"
+  >
+    <span class="verdict-flash-word"><span class="verdict-flash-symbol" aria-hidden="true">{{ flash.symbol }}</span> <span class="verdict-flash-label">{{ flash.label }}</span></span>
+  </div>
+</div>
 <!-- What the other judges are doing: their verdicts roll through in the lower left corner of the screen -->
 <div class="judge-activity" *ngIf="activityLines.length > 0">
   <div
