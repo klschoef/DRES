@@ -27,3 +27,12 @@ mat-card-content {
   display: flex;
   justify-content: flex-end;
 }
+
+.login-message {
+  max-width: 22rem;
+  margin: 0 0 0.75rem 0;
+  padding: 0.4rem 0.6rem;
+  border-left: 4px solid #c62828;
+  background: rgba(198, 40, 40, 0.12);
+  font-size: 0.9rem;
+}

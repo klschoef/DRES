@@ -45,7 +45,12 @@ export class DresBackendUnauthorisedHandlerService implements HttpInterceptor {
             console.log("HTTP Error Response, this", this)
             const e = err as HttpErrorResponse
             const url = new URL(e.url)
-            if(e.status === 401 && url.host.startsWith(this.config.endpoint.host)){
+            /*
+             * A login that is refused is not a session that has run out: the login page shows what the server
+             * says about it (wrong credentials, how many attempts are left).
+             */
+            const isLogin = req.method === 'POST' && /\/api\/v\d+\/login$/.test(url.pathname);
+            if(e.status === 401 && !isLogin && url.host.startsWith(this.config.endpoint.host)){
               const router = this.injector.get<Router>(Router)
               console.log("401", router)
               if(!router?.url){

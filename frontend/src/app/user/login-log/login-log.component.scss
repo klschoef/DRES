@@ -1,0 +1,155 @@
+.ll-header {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+
+  h1 {
+    margin: 0;
+  }
+
+  .ll-spacer {
+    flex: 1 1 auto;
+  }
+
+  .ll-filter {
+    width: 16rem;
+  }
+
+  .ll-limit {
+    width: 8rem;
+  }
+}
+
+.ll-rule {
+  margin: 0.75rem 0 1rem 0;
+  opacity: 0.85;
+}
+
+.ll-error {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #c62828;
+  background: rgba(198, 40, 40, 0.12);
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 1rem 0 0.4rem 0;
+  font-size: 1.15rem;
+
+  .ll-count {
+    font-size: 0.85rem;
+    font-weight: normal;
+    opacity: 0.75;
+    margin-left: 0.5rem;
+  }
+}
+
+.ll-locks {
+  margin-bottom: 1.25rem;
+  padding: 0.25rem 0.75rem 0.75rem 0.75rem;
+  border: 1px solid rgba(198, 40, 40, 0.6);
+  border-radius: 6px;
+  background: rgba(198, 40, 40, 0.08);
+}
+
+/* In a narrow window the tables scroll sideways by themselves; the page keeps the width of the window. */
+.ll-locks,
+.ll-attempts {
+  overflow-x: auto;
+}
+
+.ll-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+    vertical-align: middle;
+  }
+
+  th {
+    font-weight: 500;
+    opacity: 0.8;
+    white-space: nowrap;
+  }
+
+  .ll-number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ll-time,
+  .ll-address,
+  .ll-remaining {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ll-user {
+    font-weight: 500;
+    word-break: break-all;
+  }
+
+  .ll-client {
+    opacity: 0.8;
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ll-action {
+    text-align: right;
+  }
+
+  .ll-empty td {
+    padding: 1rem 0.6rem;
+    opacity: 0.7;
+  }
+}
+
+.ll-chip {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  background: #616161;
+}
+
+.ll-SUCCESS .ll-chip {
+  background: #2e7d32;
+}
+
+.ll-WRONG_PASSWORD .ll-chip {
+  background: #c62828;
+}
+
+.ll-UNKNOWN_USER .ll-chip {
+  background: #ad5a00;
+}
+
+.ll-LOCKED .ll-chip {
+  background: #6a1b9a;
+}
+
+.ll-UNLOCKED .ll-chip {
+  background: #1565c0;
+}
+
+.ll-repeats,
+.ll-by {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}

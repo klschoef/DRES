@@ -1,0 +1,97 @@
+<div class="ll-header">
+  <app-back-button></app-back-button>
+  <h1>Login Log</h1>
+  <div class="ll-spacer"></div>
+  <mat-form-field appearance="fill" class="ll-filter" subscriptSizing="dynamic">
+    <mat-label>Filter</mat-label>
+    <input matInput type="text" [(ngModel)]="filterValue" (ngModelChange)="applyFilter()" placeholder="User, address, result …" />
+    <button *ngIf="filterValue" matSuffix mat-icon-button aria-label="Clear" (click)="filterValue = ''; applyFilter()">
+      <mat-icon>close</mat-icon>
+    </button>
+  </mat-form-field>
+  <mat-slide-toggle class="ll-toggle ll-failed-only" [(ngModel)]="failedOnly" (ngModelChange)="applyFilter()">Failed only</mat-slide-toggle>
+  <mat-slide-toggle class="ll-toggle ll-auto" [(ngModel)]="autoRefresh" matTooltip="Fetch the log every five seconds">Auto refresh</mat-slide-toggle>
+  <mat-form-field appearance="fill" class="ll-limit" subscriptSizing="dynamic">
+    <mat-label>Show</mat-label>
+    <mat-select [(ngModel)]="limit" (ngModelChange)="refresh()">
+      <mat-option *ngFor="let n of limits" [value]="n">last {{ n }}</mat-option>
+    </mat-select>
+  </mat-form-field>
+  <button mat-icon-button aria-label="Refresh" matTooltip="Refresh" (click)="refresh()">
+    <mat-icon>refresh</mat-icon>
+  </button>
+</div>
+
+<p class="ll-error" *ngIf="error">{{ error }}</p>
+<p class="ll-rule" *ngIf="log">{{ rule }}</p>
+
+<div class="ll-locks" *ngIf="log && log.locks.length > 0">
+  <h2><mat-icon>lock</mat-icon> Refused at the moment ({{ log.locks.length }})</h2>
+  <table class="ll-table">
+    <thead>
+      <tr>
+        <th>User</th>
+        <th>From address</th>
+        <th class="ll-number">Failed attempts</th>
+        <th>Since</th>
+        <th class="ll-number">Ends in</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let lock of log.locks; trackBy: trackLock" class="ll-lock">
+        <td class="ll-user">{{ lock.username }}</td>
+        <td class="ll-address">{{ lock.address }}</td>
+        <td class="ll-number">{{ lock.failures }}</td>
+        <td>{{ lock.since | date: 'HH:mm:ss' }}</td>
+        <td class="ll-number ll-remaining">{{ remaining(lock) }}</td>
+        <td class="ll-action">
+          <button mat-stroked-button class="ll-unlock" (click)="unlock(lock)" matTooltip="Logins as {{ lock.username }} from {{ lock.address }} are possible again at once">
+            <mat-icon>lock_open</mat-icon> Unlock
+          </button>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="ll-attempts" *ngIf="log">
+  <h2>
+    Attempts
+    <span class="ll-count">
+      {{ rows.length }} shown<ng-container *ngIf="rows.length !== log.attempts.length"> of {{ log.attempts.length }} loaded</ng-container
+      ><ng-container *ngIf="log.total > log.attempts.length"> ({{ log.total }} kept by the server)</ng-container>, {{ failures }} failed
+    </span>
+  </h2>
+  <table class="ll-table">
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>User</th>
+        <th>Role</th>
+        <th>From address</th>
+        <th>Result</th>
+        <th>Client</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let attempt of rows; trackBy: trackAttempt" class="ll-attempt" [ngClass]="'ll-' + attempt.outcome">
+        <td class="ll-time">{{ attempt.timestamp | date: 'yyyy-MM-dd HH:mm:ss' }}</td>
+        <td class="ll-user">{{ attempt.username }}</td>
+        <td class="ll-role">{{ attempt.role || '–' }}</td>
+        <td class="ll-address">{{ attempt.address }}</td>
+        <td class="ll-result">
+          <span class="ll-chip">{{ label(attempt) }}</span>
+          <span class="ll-repeats" *ngIf="(attempt.repeats || 1) > 1" matTooltip="Attempts that were refused while the lock lasted; the last one at {{ attempt.last | date: 'HH:mm:ss' }}"
+            >× {{ attempt.repeats }}</span
+          >
+          <span class="ll-by" *ngIf="attempt.by">by {{ attempt.by }}</span>
+        </td>
+        <td class="ll-client" [matTooltip]="attempt.client">{{ client(attempt) }}</td>
+      </tr>
+      <tr *ngIf="rows.length === 0" class="ll-empty">
+        <td colspan="6">{{ log.attempts.length === 0 ? 'Nobody has tried to log in since the log was started.' : 'No attempt matches the filter.' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</div>

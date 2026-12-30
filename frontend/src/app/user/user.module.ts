@@ -19,9 +19,11 @@ import { LoginComponent } from './login/login.component';
 import { ClipboardModule } from '@angular/cdk/clipboard';
 import { SharedModule } from '../shared/shared.module';
 import { MatSortModule } from '@angular/material/sort';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { LoginLogComponent } from './login-log/login-log.component';
 
 @NgModule({
-  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent],
+  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent, LoginLogComponent],
   imports: [
     CommonModule,
     MatCardModule,
@@ -39,6 +41,7 @@ import { MatSortModule } from '@angular/material/sort';
     ClipboardModule,
     SharedModule,
     MatSortModule,
+    MatSlideToggleModule,
     FormsModule,
   ],
   exports: [

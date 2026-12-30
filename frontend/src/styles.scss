@@ -40,6 +40,12 @@ $dark-theme: mat.define-theme((
 :root {
   @include mat.all-component-themes($light-theme);
   color-scheme: light;
+  /*
+   * The prebuilt theme that is loaded as well (see angular.json) sets a handle width for slide toggles that the
+   * theme defined here has no use for. With it, the handle of a toggle that is switched on sits to the right of
+   * its track, on top of the label.
+   */
+  --mat-slide-toggle-handle-width: initial;
 }
 
 // Manual dark mode toggle — class applied to <html> by AppComponent

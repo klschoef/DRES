@@ -1,0 +1,19 @@
+/*
+ * The menu of an administrator has five items. In a window that is too narrow for their labels, the labels would run
+ * into each other, and in a very narrow one the menu would make the page wider than the window. Below that width the
+ * items show their icons only; the tooltips name them.
+ */
+@media (max-width: 1279px) {
+  .admin-menu .nav-item {
+    min-width: 44px;
+    padding: 0 10px;
+
+    .nav-label {
+      display: none;
+    }
+
+    mat-icon {
+      margin: 0;
+    }
+  }
+}

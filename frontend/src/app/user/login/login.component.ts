@@ -17,6 +17,9 @@ export class LoginComponent implements OnInit, OnDestroy {
     password: new UntypedFormControl(''),
   });
 
+  /** What the server has said about the last attempt that failed; shown until the next attempt. */
+  message: string | null = null;
+
   private returnUrl = '/evaluation/list';
   private authenticationServiceSubscription: Subscription;
 
@@ -41,9 +44,14 @@ export class LoginComponent implements OnInit, OnDestroy {
 
   public submit() {
     if (this.form.valid) {
+      this.message = null;
       this.authenticationService.login(this.form.controls.username.value, this.form.controls.password.value).subscribe(
         (r) => this.router.navigateByUrl(this.returnUrl).then(r => this.snackBar.open(`Login successful!`, null, { duration: 5000 })),
-        (err) => this.snackBar.open(`Login failed due to error: ${err?.error?.description}!`, null, { duration: 5000 })
+        (err) => {
+          /* Wrong credentials (401), too many failed attempts (429), or the server cannot be reached. */
+          this.message = err?.error?.description ?? (err?.status ? `Login failed (${err.status}).` : 'Login failed: the server does not answer.');
+          this.snackBar.open(this.message, null, { duration: err?.status === 429 ? 10000 : 5000 });
+        }
       );
     }
   }

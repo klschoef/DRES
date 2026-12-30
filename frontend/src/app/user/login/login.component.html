@@ -16,6 +16,8 @@
         </mat-form-field>
       </p>
 
+      <p class="login-message" *ngIf="message" role="alert">{{ message }}</p>
+
       <div class="button">
         <button type="submit" mat-button>Login</button>
       </div>
