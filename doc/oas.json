@@ -3087,11 +3087,11 @@
         },
         "responses" : {
           "200" : {
-            "description" : "OK",
+            "description" : "The verdict has been taken; with the number of other submissions it has rated or made a rule ignore",
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SuccessStatus"
+                  "$ref" : "#/components/schemas/ApiJudgementResult"
                 }
               }
             }
@@ -8490,6 +8490,27 @@
           }
         },
         "required" : [ "validator", "taskDescription", "answerSet" ]
+      },
+      "ApiJudgementResult" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "same" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "ignored" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "status" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "description", "same", "ignored", "status" ]
       },
       "ApiJudgementValidatorStatus" : {
         "type" : "object",

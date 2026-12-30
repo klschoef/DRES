@@ -3,9 +3,9 @@ package dev.dres.api.rest.handler.judgement
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.judgement.ApiJudgement
 import dev.dres.api.rest.types.judgement.ApiJudgementRequest
+import dev.dres.api.rest.types.judgement.ApiJudgementResult
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
-import dev.dres.api.rest.types.status.SuccessStatus
 import dev.dres.run.RunManager
 import dev.dres.run.audit.AuditLogSource
 import dev.dres.run.audit.AuditLogger
@@ -26,7 +26,7 @@ import jetbrains.exodus.database.TransientEntityStore
  * @version 1.0.0
  */
 class PostJudgementHandler : AbstractJudgementHandler(),
-    PostRestHandler<SuccessStatus> {
+    PostRestHandler<ApiJudgementResult> {
     override val route = "evaluation/{evaluationId}/judge"
 
     @OpenApi(
@@ -37,7 +37,7 @@ class PostJudgementHandler : AbstractJudgementHandler(),
         requestBody = OpenApiRequestBody([OpenApiContent(ApiJudgement::class)]),
         tags = ["Judgement"],
         responses = [
-            OpenApiResponse("200", [OpenApiContent(SuccessStatus::class)]),
+            OpenApiResponse("200", [OpenApiContent(ApiJudgementResult::class)], "The verdict has been taken; with the number of other submissions it has rated or made a rule ignore"),
             OpenApiResponse("400", [OpenApiContent(ErrorStatus::class)]),
             OpenApiResponse("401", [OpenApiContent(ErrorStatus::class)]),
             OpenApiResponse("403", [OpenApiContent(ErrorStatus::class)]),
@@ -46,7 +46,7 @@ class PostJudgementHandler : AbstractJudgementHandler(),
             OpenApiResponse("404", [OpenApiContent(ErrorStatus::class)])
         ]
     )
-    override fun doPost(ctx: Context): SuccessStatus {
+    override fun doPost(ctx: Context): ApiJudgementResult {
         /* Obtain manager and check if any submissions are waiting for judgement. */
         val judgement = try {
             ctx.bodyAsClass(ApiJudgement::class.java)
@@ -59,8 +59,8 @@ class PostJudgementHandler : AbstractJudgementHandler(),
         checkEligibility(ctx, evaluationManager)
         val validator = evaluationManager.judgementValidators.find { it.id == judgement.validator }
             ?: throw ErrorStatusException(404, "No matching task found for validator ${judgement.validator}.", ctx)
-        try {
-            validator.judge(judgement.token, judgement.verdict, ctx.userId())
+        val outcome = try {
+            validator.judgeWithOutcome(judgement.token, judgement.verdict, ctx.userId())
         } catch (ex: JudgementSupersededException) {
             throw ErrorStatusException(409, ex.message!!, ctx)
         } catch (ex: JudgementTimeoutException) {
@@ -75,6 +75,6 @@ class PostJudgementHandler : AbstractJudgementHandler(),
             ctx.sessionToken()
         )
 
-        return SuccessStatus("Verdict ${judgement.verdict} received and accepted. Thanks!")
+        return ApiJudgementResult("Verdict ${judgement.verdict} received and accepted. Thanks!", outcome.same, outcome.ignored)
     }
 }

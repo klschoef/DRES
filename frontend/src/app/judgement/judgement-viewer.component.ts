@@ -226,15 +226,17 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         if (this.isDialogOpen()) {
             return;
         }
-        /* r = right, w = wrong, u = unclear. There are no other keys for a verdict. */
+        /* r = right or y = yes, w = wrong or n = no, u = unclear. There are no other keys for a verdict. */
         switch (event.key?.toLowerCase()) {
             case 'r':
+            case 'y':
                 this.judge('CORRECT');
                 break;
             case 'u':
                 this.judge('UNDECIDABLE');
                 break;
             case 'w':
+            case 'n':
                 this.judge('WRONG');
                 break;
         }
@@ -409,6 +411,8 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     ngOnDestroy(): void {
         JudgementViewerComponent.ACTIVITY_EVENTS.forEach((type) => document.removeEventListener(type, this.onActivity, { capture: true }));
         this.endFlash();
+        Array.from(this.alsoSettledTimers.keys()).forEach((id) => this.forgetNote(id));
+        this.alsoSettledNotes = [];
         this.stopAll();
     }
 
@@ -450,6 +454,77 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
             this.flashTimer = null;
         }
         this.verdictFlashes = [];
+    }
+
+    /**
+     * For this long the judge is told that a verdict has settled other submissions in the queue as well (milliseconds).
+     */
+    static readonly ALSO_SETTLED_TIME = 6000;
+
+    /** At most this many such notes are on display; an older one makes room. */
+    private static readonly ALSO_SETTLED_NOTES = 3;
+
+    /** The notes about other submissions that a verdict of this judge has settled, while they are on display. */
+    alsoSettledNotes: { id: number; total: number; text: string }[] = [];
+
+    private alsoSettledTimers = new Map<number, ReturnType<typeof setTimeout>>();
+    private alsoSettledCount = 0;
+
+    trackNote(index: number, note: { id: number }): number {
+        return note.id;
+    }
+
+    /**
+     * What a verdict has done to submissions in the queue other than the one the judge has seen, in words; null if
+     * it has done nothing.
+     *
+     * @param same How many have received the same verdict: submissions of the same segment or, with automatic rating
+     * by overlap, of a segment that overlaps enough.
+     * @param ignored How many a rule ignores now (a correct submission of the user for the same video, or the limit
+     * of submissions per user).
+     */
+    static alsoSettled(same: number | null | undefined, ignored: number | null | undefined): string | null {
+        const rated = Math.max(0, Math.round(same ?? 0)) || 0;
+        const dropped = Math.max(0, Math.round(ignored ?? 0)) || 0;
+        const total = rated + dropped;
+        if (total === 0) {
+            return null;
+        }
+        const parts: string[] = [];
+        if (rated > 0) {
+            parts.push(`${rated} got the same verdict`);
+        }
+        if (dropped > 0) {
+            parts.push(`${dropped} ${dropped === 1 ? 'is' : 'are'} ignored now by a rule`);
+        }
+        return `Your verdict also settled ${total} other submission${total === 1 ? '' : 's'} in the queue: ${parts.join(', ')}.`;
+    }
+
+    /** Tells the judge for a moment that the verdict has settled other submissions in the queue, if it has. */
+    private tellAlsoSettled(same: number | null | undefined, ignored: number | null | undefined) {
+        const text = JudgementViewerComponent.alsoSettled(same, ignored);
+        if (text == null) {
+            return;
+        }
+        const id = ++this.alsoSettledCount;
+        const total = Math.round(same ?? 0) + Math.round(ignored ?? 0);
+        const notes = [...this.alsoSettledNotes, { id, total, text }];
+        while (notes.length > JudgementViewerComponent.ALSO_SETTLED_NOTES) {
+            this.forgetNote(notes.shift().id);
+        }
+        this.alsoSettledNotes = notes;
+        this.alsoSettledTimers.set(id, setTimeout(() => {
+            this.alsoSettledTimers.delete(id);
+            this.alsoSettledNotes = this.alsoSettledNotes.filter((note) => note.id !== id);
+        }, JudgementViewerComponent.ALSO_SETTLED_TIME));
+    }
+
+    private forgetNote(id: number) {
+        const timer = this.alsoSettledTimers.get(id);
+        if (timer != null) {
+            clearTimeout(timer);
+            this.alsoSettledTimers.delete(id);
+        }
     }
 
     public judge(status: ApiVerdictStatus) {
@@ -494,6 +569,8 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                 if (res) {
                     /* At the top, so that the message does not lie on the verdict buttons. */
                     this.snackBar.open(res.description, null, {duration: 3000, verticalPosition: 'top'});
+                    /* The verdict may have settled other submissions in the queue as well: the judge is told how many. */
+                    this.tellAlsoSettled(res.same, res.ignored);
                 }
             });
         this.continueAfterRevision();

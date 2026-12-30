@@ -24,6 +24,7 @@ import dev.dres.run.exceptions.JudgementTimeoutException
 import dev.dres.run.audit.JudgementHistory
 import dev.dres.run.validation.MemberLimitRule
 import dev.dres.run.validation.interfaces.DirectJudgement
+import dev.dres.run.validation.interfaces.JudgementOutcome
 import dev.dres.run.validation.interfaces.JudgementRecord
 import dev.dres.run.validation.interfaces.JudgementRecordType
 import dev.dres.run.validation.judged.BasicJudgementValidator
@@ -836,6 +837,94 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         assertEquals("UNDECIDABLE", statusOf(b))
         assertEquals("WRONG", statusOf(c))
         assertEquals(0, f.validator.pending)
+    }
+
+    // ---------------------------------------------------------------- what a verdict does to other submissions
+
+    @Test
+    fun `a verdict for a single submission has done nothing to others`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER), overlap = { 90 })
+        submit10(f, f.user, 1.0, 1)
+        submit(f, newUser("far"), 500_000L, 2)
+        assertEquals(JudgementOutcome.NONE, f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, null))
+        assertEquals(JudgementOutcome(0, 0), f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.WRONG, null))
+    }
+
+    @Test
+    fun `a verdict tells how many other submissions of the same segment it has rated`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L, 1)
+        val b = submit(f, newUser("b"), 1_000L, 2)
+        val c = submit(f, newUser("c"), 1_000L, 3)
+        submit(f, newUser("d"), 9_000L, 4)             /* Another segment: it waits for its own verdict. */
+        val outcome = f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, null)
+        assertEquals(JudgementOutcome(2, 0), outcome)
+        assertEquals(listOf("CORRECT", "CORRECT", "CORRECT"), listOf(a, b, c).map { statusOf(it) })
+        assertEquals(1, f.validator.pending)
+    }
+
+    @Test
+    fun `a verdict tells how many submissions in the queue it has rated by overlap`() {
+        val f = createFixture(overlap = { 90 })
+        submit10(f, f.user, 1.0, 1)
+        submit10(f, newUser("b"), 2.0, 2)              /* 90 % */
+        submit10(f, newUser("c"), 2.0, 3)              /* The same segment as b. */
+        submit10(f, newUser("d"), 5.0, 4)              /* 60 %: waits for a judge. */
+        val outcome = f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.WRONG, null)
+        assertEquals(JudgementOutcome(2, 0), outcome)
+        assertEquals(1, f.validator.pending)
+    }
+
+    @Test
+    fun `a verdict tells how many submissions a rule ignores because of it`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val first = submit(f, f.user, 1_000L, 1)
+        val second = submit(f, f.user, 5_000L, 2)       /* The same video by the same user. */
+        val third = submit(f, f.user, 9_000L, 3)
+        val other = submit(f, newUser("o"), 5_000L, 4)  /* The same segment as the second one, by another user: stays. */
+        val next = f.validator.next()!!
+
+        /* A wrong submission makes the rule ignore nothing. */
+        assertEquals(JudgementOutcome(0, 0), f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.WRONG, null))
+        /* The judge changes the verdict to correct: the user's two other submissions for the video are ignored now. */
+        assertEquals(JudgementOutcome(0, 2), f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.CORRECT, null))
+        assertEquals(listOf("CORRECT", "UNDECIDABLE", "UNDECIDABLE", "INDETERMINATE"), listOf(first, second, third, other).map { statusOf(it) })
+        /* The same verdict again changes nothing. */
+        assertEquals(JudgementOutcome.NONE, f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.CORRECT, null))
+    }
+
+    @Test
+    fun `a verdict tells both what it has rated and what a rule ignores, with the limit per member`() {
+        val f = createFixture(limit = 1, overlap = { 90 })
+        val other = newUser("o")
+        submit10(f, f.user, 1.0, 1)
+        submit10(f, f.user, 2.0, 2)                    /* Same member, overlaps: the limit is reached by the first one. */
+        submit10(f, other, 2.0, 3)                     /* Same segment by another member: takes the verdict over. */
+        submit10(f, f.user, 50.0, 4)                   /* Same member, elsewhere: ignored as well. */
+        val outcome = f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.WRONG, null)
+        assertEquals(JudgementOutcome(1, 2), outcome)
+        assertEquals(0, f.validator.pending)
+    }
+
+    @Test
+    fun `a changed verdict tells how many other submissions have followed it`() {
+        val f = createFixture(overlap = { 90 })
+        submit10(f, f.user, 1.0, 1)
+        submit10(f, newUser("b"), 1.0, 2)              /* The same segment. */
+        submit10(f, newUser("c"), 2.0, 3)              /* 90 % */
+        val next = f.validator.next()!!
+        assertEquals(JudgementOutcome(2, 0), f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.CORRECT, null))
+        assertEquals(JudgementOutcome(2, 0), f.validator.judgeWithOutcome(next.first, ApiVerdictStatus.WRONG, null))
+    }
+
+    @Test
+    fun `the plain verdict still works, and the outcome of a verdict is not that of the one before`() {
+        val f = createFixture()
+        submit(f, f.user, 1_000L, 1)
+        submit(f, newUser("b"), 1_000L, 2)
+        submit(f, newUser("c"), 9_000L, 3)
+        assertEquals(JudgementOutcome(1, 0), f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, null))
+        assertEquals(JudgementOutcome.NONE, f.validator.judgeWithOutcome(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, null))
     }
 
     // ---------------------------------------------------------------- queue overview and activity

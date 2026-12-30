@@ -63,6 +63,20 @@ interface JudgementValidator {
     fun judge(token: String, verdict: ApiVerdictStatus, judge: String?) = this.judge(token, verdict)
 
     /**
+     * Places a verdict as [judge] does, and tells what the verdict has done to submissions other than the one the
+     * judge has seen.
+     *
+     * @param token The token used to identify the element.
+     * @param verdict The verdict of the judge.
+     * @param judge The ID of the user who has judged; null if unknown.
+     * @return What the verdict has done to other submissions.
+     */
+    fun judgeWithOutcome(token: String, verdict: ApiVerdictStatus, judge: String?): JudgementOutcome {
+        this.judge(token, verdict, judge)
+        return JudgementOutcome.NONE
+    }
+
+    /**
      * Retrieves the next element to judge for the given judge; see [next].
      *
      * @param judge The ID of the user who is going to judge the element; null if unknown.
@@ -141,6 +155,22 @@ interface JudgementValidator {
      * @return What has been done.
      */
     fun judgeDirectly(answerSets: Collection<AnswerSetId>, verdict: ApiVerdictStatus, judge: String?): DirectJudgement = DirectJudgement(0, 0, emptyList(), emptyList())
+}
+
+/**
+ * What the verdict of a judge has done to submissions other than the one the judge has seen; see
+ * [JudgementValidator.judgeWithOutcome].
+ *
+ * @param same The number of other submissions that have received the verdict with it: submissions of the same
+ * segment and, with automatic rating by overlap, submissions in the queue whose segments overlap enough.
+ * @param ignored The number of other submissions that have left the queue without a verdict of a judge, because a
+ * rule (repeated items, number of submissions per member) ignores them now. They are undecidable.
+ */
+data class JudgementOutcome(val same: Int, val ignored: Int) {
+    companion object {
+        /** Nothing has happened to other submissions. */
+        val NONE = JudgementOutcome(0, 0)
+    }
 }
 
 /**

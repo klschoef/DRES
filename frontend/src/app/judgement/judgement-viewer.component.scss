@@ -54,11 +54,20 @@
 
 .verdict-key kbd {
   display: inline-block;
-  min-width: 14px;
-  margin-right: 3px;
+  min-width: 12px;
   font-family: inherit;
   font-weight: bold;
   text-align: center;
+}
+
+/* The last key is followed by what the keys mean. */
+.verdict-key kbd:last-of-type {
+  margin-right: 3px;
+}
+
+/* Between two keys for the same verdict. */
+.verdict-key-or {
+  opacity: 0.7;
 }
 
 /* The title of the page; at its right end, administrators find the link to the judgement overview. */
@@ -271,6 +280,66 @@
     opacity: 1;
   }
   70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/*
+ * A verdict of this judge has settled other submissions in the queue as well: notes at the top of the page, below the
+ * place of the messages of the server and above the content. They go away by themselves; clicks pass through them.
+ */
+.also-settled {
+  position: fixed;
+  left: 50%;
+  top: 76px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: max-content;
+  max-width: 92vw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.also-settled-note {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid #64b5f6;
+  border-radius: 8px;
+  background: rgba(16, 24, 38, 0.96);
+  color: #e3f2fd;
+  font-size: 1rem;
+  line-height: 1.35;
+  text-align: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  /* It fades in, stays, and fades out shortly before it is taken away (after six seconds). */
+  animation: also-settled 6s ease-in-out forwards;
+}
+
+.also-settled-count {
+  display: inline-block;
+  margin-right: 0.6rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: #1e88e5;
+  color: #ffffff;
+  font-weight: bold;
+}
+
+@keyframes also-settled {
+  0% {
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  90% {
     opacity: 1;
   }
   100% {

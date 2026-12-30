@@ -15,6 +15,7 @@ import dev.dres.run.validation.RepeatedItemRule
 import dev.dres.run.validation.interfaces.DirectJudgement
 import dev.dres.run.validation.interfaces.JudgedSubmission
 import dev.dres.run.validation.interfaces.JudgementEvent
+import dev.dres.run.validation.interfaces.JudgementOutcome
 import dev.dres.run.validation.interfaces.JudgementOverviewItem
 import dev.dres.run.validation.interfaces.JudgementRecord
 import dev.dres.run.validation.interfaces.JudgementRecordType
@@ -586,6 +587,21 @@ open class BasicJudgementValidator(
         this.judgeInternal(token, verdict, judge)
     }
 
+    /** What the verdict that was placed last has done to other submissions. Written under the write lock. */
+    private var outcome = JudgementOutcome.NONE
+
+    /**
+     * Places a verdict as [judge] does and tells what it has done to submissions other than the one the judge has
+     * seen: how many have received the verdict with it, and how many a rule ignores now.
+     */
+    override fun judgeWithOutcome(token: String, verdict: ApiVerdictStatus, judge: String?): JudgementOutcome = synchronized(this.sequence) {
+        this.updateLock.write {
+            this.outcome = JudgementOutcome.NONE
+            this.judge(token, verdict, judge)
+            this.outcome
+        }
+    }
+
     /**
      * Extends the reservation of the element identified by the given token by another timeout period, because the
      * judge is still working on it.
@@ -818,6 +834,11 @@ open class BasicJudgementValidator(
         this.note(JudgementRecordType.IGNORED, ignored)
         this.note(JudgementRecordType.REMOVED, others - ignored.toSet())
         this.dequeue(ignored)
+        /* For the judge: what the verdict has done besides rating the submission that was on display. */
+        this.outcome = JudgementOutcome(
+            judgedAnswerSets.count { it != next.first } + rated.size,
+            ignored.distinct().count { it != next.first }
+        )
         return next.first
     }
 
@@ -1104,6 +1125,7 @@ open class BasicJudgementValidator(
         this.note(JudgementRecordType.REVISED, revised, event?.judge, verdict)
         this.note(JudgementRecordType.IGNORED, ignored)
         this.dequeue(ignored)
+        this.outcome = JudgementOutcome(revised.count { it != previous.first }, ignored.distinct().count { it != previous.first })
         return previous.first
     }
 

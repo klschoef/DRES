@@ -305,6 +305,104 @@ describe('JudgementViewerComponent', () => {
       expect(component.verdictFlashes).toEqual([]);
     });
   });
+  // --- other submissions a verdict has settled ---
+
+  describe('the note about other submissions a verdict has settled', () => {
+    const notes = () => {
+      fixture.detectChanges();
+      return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.also-settled-note')).map((note) => note.textContent.replace(/\s+/g, ' ').trim());
+    };
+    /** The judge rates the submission on display, and the server answers with the given numbers. */
+    function rate(same: number | undefined, ignored: number | undefined, verdict = 'CORRECT') {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok', status: true, same, ignored } as any));
+      display(makeRequest('n' + Math.random()));
+      component.judge(verdict as any);
+    }
+
+    beforeEach(() => {
+      jasmine.clock().install();
+      component['runId'] = of('run1');
+    });
+
+    afterEach(() => {
+      fixture.destroy();
+      jasmine.clock().uninstall();
+    });
+
+    it('says in words what the verdict has done', () => {
+      expect(JudgementViewerComponent.alsoSettled(0, 0)).toBeNull();
+      expect(JudgementViewerComponent.alsoSettled(undefined, null)).toBeNull();
+      expect(JudgementViewerComponent.alsoSettled(1, 0)).toBe('Your verdict also settled 1 other submission in the queue: 1 got the same verdict.');
+      expect(JudgementViewerComponent.alsoSettled(3, 0)).toBe('Your verdict also settled 3 other submissions in the queue: 3 got the same verdict.');
+      expect(JudgementViewerComponent.alsoSettled(0, 1)).toBe('Your verdict also settled 1 other submission in the queue: 1 is ignored now by a rule.');
+      expect(JudgementViewerComponent.alsoSettled(0, 2)).toBe('Your verdict also settled 2 other submissions in the queue: 2 are ignored now by a rule.');
+      expect(JudgementViewerComponent.alsoSettled(3, 2)).toBe('Your verdict also settled 5 other submissions in the queue: 3 got the same verdict, 2 are ignored now by a rule.');
+      expect(JudgementViewerComponent.alsoSettled(-1, NaN)).toBeNull();
+    });
+
+    it('is not there when the verdict has settled nothing else', () => {
+      rate(0, 0);
+      expect(notes()).toEqual([]);
+    });
+
+    it('is not there when the server does not say (an older server)', () => {
+      rate(undefined, undefined);
+      expect(notes()).toEqual([]);
+    });
+
+    it('says how many other submissions the verdict has settled, and goes away by itself', () => {
+      rate(3, 2);
+      expect(notes()).toEqual(['+5Your verdict also settled 5 other submissions in the queue: 3 got the same verdict, 2 are ignored now by a rule.']);
+      jasmine.clock().tick(JudgementViewerComponent.ALSO_SETTLED_TIME - 1);
+      expect(notes().length).toBe(1);
+      jasmine.clock().tick(1);
+      expect(notes()).toEqual([]);
+    });
+
+    it('stays while the judge goes on rating, each note for its own time', () => {
+      rate(1, 0);
+      jasmine.clock().tick(2000);
+      rate(0, 0);
+      rate(0, 4, 'WRONG');
+      expect(notes().map((note) => note.split('Your')[0])).toEqual(['+1', '+4']);
+      jasmine.clock().tick(4000);
+      expect(notes().map((note) => note.split('Your')[0])).toEqual(['+4']);
+      jasmine.clock().tick(2000);
+      expect(notes()).toEqual([]);
+    });
+
+    it('shows at most three notes: the oldest one makes room', () => {
+      [1, 2, 3, 4].forEach((n) => rate(n, 0));
+      expect(notes().map((note) => note.split('Your')[0])).toEqual(['+2', '+3', '+4']);
+      jasmine.clock().tick(JudgementViewerComponent.ALSO_SETTLED_TIME);
+      expect(notes()).toEqual([]);
+    });
+
+    it('is not there for a verdict the server did not take', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(throwError(() => ({ status: 409 })));
+      display(makeRequest('n409'));
+      component.judge('CORRECT');
+      expect(notes()).toEqual([]);
+    });
+
+    it('takes no clicks and is announced to screen readers', () => {
+      rate(2, 0);
+      fixture.detectChanges();
+      document.body.appendChild(fixture.nativeElement);
+      const host = (fixture.nativeElement as HTMLElement).querySelector('.also-settled') as HTMLElement;
+      expect(window.getComputedStyle(host).pointerEvents).toBe('none');
+      expect(window.getComputedStyle(host).position).toBe('fixed');
+      expect(host.getAttribute('aria-live')).toBe('polite');
+    });
+
+    it('leaves nothing behind when the judge view is closed', () => {
+      rate(2, 0);
+      fixture.destroy();
+      expect(component.alsoSettledNotes).toEqual([]);
+      expect(() => jasmine.clock().tick(10000)).not.toThrow();
+    });
+  });
+
 
   describe('handleKeyboardEvent', () => {
     beforeEach(() => {
@@ -328,13 +426,21 @@ describe('JudgementViewerComponent', () => {
       expect(verdictFor('u')).toBe('UNDECIDABLE');
     });
 
+    it('judges with y for yes (right) and n for no (wrong) as well', () => {
+      expect(verdictFor('y')).toBe('CORRECT');
+      expect(verdictFor('n')).toBe('WRONG');
+    });
+
     it('takes the keys with the shift key or caps lock, too', () => {
       expect(verdictFor('R')).toBe('CORRECT');
       expect(verdictFor('W')).toBe('WRONG');
+      expect(verdictFor('Y')).toBe('CORRECT');
+      expect(verdictFor('N')).toBe('WRONG');
+      expect(verdictFor('U')).toBe('UNDECIDABLE');
     });
 
     it('has no other keys for a verdict, not the former ones for approving either', () => {
-      for (const key of ['a', 'c', 'A', 'C', 'y', 'n', 'x', '1', 'Enter', ' ']) {
+      for (const key of ['a', 'c', 'A', 'C', 'j', 'z', 'x', '1', 'Enter', ' ']) {
         expect(verdictFor(key)).withContext(`key "${key}"`).toBeNull();
       }
     });
@@ -374,7 +480,7 @@ describe('JudgementViewerComponent', () => {
         'Reject Submission', 'Submission Unclear', 'Approve Submission'
       ]);
       expect(choices.map((c) => c.querySelector('.verdict-key').textContent.replace(/\s+/g, ' ').trim())).toEqual([
-        'W wrong', 'U unclear', 'R right'
+        'W/N wrong', 'U unclear', 'R/Y right'
       ]);
     });
 

@@ -45,11 +45,11 @@
             mat-fab
             style="background-color: red; color: white"
             aria-label="Reject Submission"
-            matTooltip="Reject Submission, shortcut: w (wrong)"
+            matTooltip="Reject Submission, shortcuts: w (wrong) or n (no)"
             (click)="judge('WRONG')">
             <mat-icon>thumb_down</mat-icon>
           </button>
-          <span class="verdict-key" aria-hidden="true"><kbd>W</kbd> wrong</span>
+          <span class="verdict-key" aria-hidden="true"><kbd>W</kbd><span class="verdict-key-or">/</span><kbd>N</kbd> wrong</span>
         </div>
         <div class="verdict-choice verdict-unclear">
           <button
@@ -68,12 +68,12 @@
             mat-fab
             style="background-color: limegreen; color: white;"
             aria-label="Approve Submission"
-            matTooltip="Approve Submission, shortcut: r (right)"
+            matTooltip="Approve Submission, shortcuts: r (right) or y (yes)"
             (click)="judge('CORRECT')"
           >
             <mat-icon>thumb_up</mat-icon>
           </button>
-          <span class="verdict-key" aria-hidden="true"><kbd>R</kbd> right</span>
+          <span class="verdict-key" aria-hidden="true"><kbd>R</kbd><span class="verdict-key-or">/</span><kbd>Y</kbd> right</span>
         </div>
       </div>
       <!-- To the right of the verdict buttons: the way back to the previous submission -->
@@ -113,6 +113,16 @@
     [class.unclear]="flash.verdict === 'UNDECIDABLE'"
   >
     <span class="verdict-flash-word"><span class="verdict-flash-symbol" aria-hidden="true">{{ flash.symbol }}</span> <span class="verdict-flash-label">{{ flash.label }}</span></span>
+  </div>
+</div>
+<!--
+  A verdict of this judge has settled other submissions in the queue as well (the same or an overlapping segment has
+  taken the verdict over, or a rule ignores submissions now): a note at the top of the page that says how many, and
+  goes away by itself.
+-->
+<div class="also-settled" aria-live="polite">
+  <div class="also-settled-note" *ngFor="let note of alsoSettledNotes; trackBy: trackNote">
+    <span class="also-settled-count" aria-hidden="true">+{{ note.total }}</span>{{ note.text }}
   </div>
 </div>
 <!-- What the other judges are doing: their verdicts roll through in the lower left corner of the screen -->
