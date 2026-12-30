@@ -20,6 +20,7 @@ import dev.dres.mgmt.MediaCollectionMaintenance
 import dev.dres.mgmt.MediaCollectionManager
 import dev.dres.mgmt.EvaluationManager
 import dev.dres.mgmt.TemplateManager
+import dev.dres.mgmt.admin.LoginGuard
 import dev.dres.mgmt.admin.UserManager
 import dev.dres.mgmt.cache.CacheManager
 import dev.dres.mgmt.map.MediaMapManager
@@ -114,6 +115,7 @@ object DRES {
 
         /* Initialize data managers */
         UserManager.init(store)
+        LoginGuard.configure(CONFIG.loginMaxAttempts, CONFIG.loginLockSeconds, AUDIT_LOG_ROOT)
         MediaCollectionManager.init(store)
         MediaCollectionMaintenance.init(store) { CONFIG.cache.ffmpegPath() }
         MediaMapManager.init(store, CONFIG.mapsLocation, { CONFIG.cache.ffmpegPath() })
@@ -146,6 +148,7 @@ object DRES {
         RunExecutor.stop()
         EventStreamProcessor.stop()
         JudgementHistory.stop()
+        LoginGuard.close()
         AuditLogger.stop()
     }
 

@@ -22,8 +22,10 @@ import dev.dres.api.rest.handler.scores.ListEvaluationScoreHandler
 import dev.dres.api.rest.handler.submission.SubmissionHandler
 import dev.dres.api.rest.handler.system.CurrentTimeHandler
 import dev.dres.api.rest.handler.system.InfoHandler
+import dev.dres.api.rest.handler.system.ListLoginLogHandler
 import dev.dres.api.rest.handler.system.LoginHandler
 import dev.dres.api.rest.handler.system.LogoutHandler
+import dev.dres.api.rest.handler.system.UnlockLoginHandler
 import dev.dres.api.rest.handler.template.*
 import dev.dres.api.rest.handler.users.*
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -60,6 +62,12 @@ object RestApi {
 
     const val LATEST_API_VERSION = "v2"
 
+    /**
+     * The name of the request attribute a handler sets (to true) if its answer to an unauthorized request (401) is to
+     * keep the message of the handler. Without it, every such answer reads "Unauthorized request!".
+     */
+    const val OWN_ERROR_MESSAGE = "dres.ownErrorMessage"
+
     private var javalin: Javalin? = null
 
     private val logMarker = MarkerFactory.getMarker("REST")
@@ -86,6 +94,8 @@ object RestApi {
             // User
             LoginHandler(),
             LogoutHandler(),
+            ListLoginLogHandler(),
+            UnlockLoginHandler(),
             ListUsersHandler(),
             ListActiveUsersHandler(),
             ShowCurrentUserHandler(),
@@ -417,7 +427,10 @@ object RestApi {
 
 
         }.error(401) {
-            it.json(ErrorStatus("Unauthorized request!"))
+            /* The login says itself what is wrong (and how many attempts are left); every other request gets the same answer. */
+            if (it.attribute<Boolean>(OWN_ERROR_MESSAGE) != true) {
+                it.json(ErrorStatus("Unauthorized request!"))
+            }
         }.exception(Exception::class.java) { e, ctx ->
             ctx.status(500).json(ErrorStatus("Internal server error: ${e.localizedMessage}"))
             logger.error("Exception during handling of request to ${ctx.path()}", e)

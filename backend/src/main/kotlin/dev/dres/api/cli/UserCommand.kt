@@ -6,6 +6,7 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.NoOpCliktCommand
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.*
+import com.github.ajalt.clikt.parameters.types.int
 import com.jakewharton.picnic.table
 import dev.dres.api.rest.types.users.ApiRole
 import dev.dres.api.rest.types.users.ApiUser
@@ -16,6 +17,7 @@ import dev.dres.data.model.admin.DbUser
 import dev.dres.data.model.admin.DbUser.Companion.MIN_LENGTH_PASSWORD
 import dev.dres.data.model.admin.DbUser.Companion.MIN_LENGTH_USERNAME
 import dev.dres.data.model.admin.UserId
+import dev.dres.mgmt.admin.LoginGuard
 import dev.dres.mgmt.admin.UserManager
 import jetbrains.exodus.database.TransientEntityStore
 import java.nio.file.Files
@@ -31,7 +33,7 @@ import java.util.*
  */
 class UserCommand : NoOpCliktCommand(name = "user") {
     init {
-        this.subcommands(Create(), Update(), Delete(), List(), Roles(), Export(), Import())
+        this.subcommands(Create(), Update(), Delete(), List(), Roles(), Export(), Import(), Logins(), Unlock())
     }
 
     override fun aliases() = mapOf(
@@ -236,6 +238,49 @@ class UserCommand : NoOpCliktCommand(name = "user") {
                     }
                 )
             }
+        }
+    }
+
+    /**
+     * [CliktCommand] to show the most recent attempts to log in and the locks that are in place (see [LoginGuard]).
+     */
+    inner class Logins: CliktCommand(name = "logins", help = "Shows the most recent attempts to log in and the user names for which logins are refused at the moment") {
+        private val count: Int by option("-n", "--count", help = "Number of attempts to show").int().default(20)
+        override fun run() {
+            val log = LoginGuard.log(this.count)
+            if (log.maxAttempts > 0) {
+                println("Logins are refused for ${log.lockSeconds} s after ${log.maxAttempts} failed attempts (per user name and address).")
+            } else {
+                println("Logins are never refused (loginMaxAttempts is 0).")
+            }
+            println("Locks at the moment: ${log.locks.size}")
+            log.locks.forEach { println("  ${it.username} from ${it.address}: ${it.failures} failed attempts, for another ${(it.until - log.now + 999L) / 1000L} s") }
+            println("Most recent attempts (${log.attempts.size} of ${log.total}):")
+            log.attempts.forEach {
+                val more = if (it.repeats > 1) " x${it.repeats}" else ""
+                println("  ${java.time.Instant.ofEpochMilli(it.timestamp)}  ${it.outcome}$more  ${it.username}  ${it.address}${it.by?.let { by -> "  by $by" } ?: ""}")
+            }
+        }
+    }
+
+    /**
+     * [CliktCommand] to lift the locks after too many failed attempts to log in (see [LoginGuard]). The way out if
+     * the administrators themselves cannot log in anymore.
+     */
+    inner class Unlock: CliktCommand(name = "unlock", help = "Lifts the lock after too many failed attempts to log in, for a user name or for all", printHelpOnEmptyArgs = true) {
+        private val username: String? by option("-u", "--username", help = "Name of the user for whom logins are to be possible again")
+        private val all: Boolean by option("-a", "--all", help = "Lift all locks").flag(default = false)
+        override fun run() {
+            val name = this.username
+            val lifted = when {
+                this.all -> LoginGuard.unlockAll("console")
+                name != null -> LoginGuard.unlock(name, null, "console")
+                else -> {
+                    println("Either a user name (-u) or --all is required.")
+                    return
+                }
+            }
+            println("$lifted lock(s) lifted.")
         }
     }
 

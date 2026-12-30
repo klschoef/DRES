@@ -44,6 +44,13 @@ data class Config(
      * DRES is served from another website than its API; otherwise it should stay off.
      */
     val allowCrossSiteAdministration: Boolean = false,
+    /**
+     * The number of failed attempts to log in after which further attempts with that user name from that address
+     * are refused for [loginLockSeconds] (see dev.dres.mgmt.admin.LoginGuard). 0 switches this off.
+     */
+    val loginMaxAttempts: Int = 5,
+    /** How long logins are refused after [loginMaxAttempts] failed attempts, in seconds. */
+    val loginLockSeconds: Int = 300,
 ) {
 
     companion object{

@@ -4734,7 +4734,7 @@
     "/api/v2/login" : {
       "post" : {
         "tags" : [ "User" ],
-        "summary" : "Sets roles for session based on user account and returns a session cookie.",
+        "summary" : "Sets roles for session based on user account and returns a session cookie. After too many failed attempts, logins with that user name from that address are refused for a while (429).",
         "operationId" : "postApiV2Login",
         "parameters" : [ ],
         "requestBody" : {
@@ -4754,6 +4754,111 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiUser"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "Too Many Requests",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/login/log" : {
+      "get" : {
+        "tags" : [ "User" ],
+        "summary" : "Returns the login log: the most recent attempts to log in and the locks that are in place after too many failed attempts. This is a method for administrators.",
+        "operationId" : "getApiV2LoginLog",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "description" : "The number of attempts to return at most (the most recent ones). Default: 500.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiLoginLog"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/login/unlock" : {
+      "post" : {
+        "tags" : [ "User" ],
+        "summary" : "Lifts the lock that is in place for a user name after too many failed attempts to log in, for one address or for all. This is a method for administrators.",
+        "operationId" : "postApiV2LoginUnlock",
+        "parameters" : [ ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApiLoginUnlock"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuccessStatus"
                 }
               }
             }
@@ -6964,6 +7069,120 @@
           }
         },
         "required" : [ "username", "password" ]
+      },
+      "ApiLoginOutcome" : {
+        "type" : "string",
+        "enum" : [ "SUCCESS", "WRONG_PASSWORD", "UNKNOWN_USER", "LOCKED", "UNLOCKED" ]
+      },
+      "ApiLoginAttempt" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "timestamp" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "username" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "$ref" : "#/components/schemas/ApiLoginOutcome"
+          },
+          "role" : {
+            "$ref" : "#/components/schemas/ApiRole"
+          },
+          "client" : {
+            "type" : "string"
+          },
+          "repeats" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "last" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "by" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "timestamp", "username", "address", "outcome" ]
+      },
+      "ApiLoginLock" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "username" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          },
+          "failures" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "since" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "until" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "username", "address", "failures", "since", "until" ]
+      },
+      "ApiLoginLog" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "attempts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiLoginAttempt"
+            }
+          },
+          "locks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiLoginLock"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "maxAttempts" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "lockSeconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "now" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "attempts", "locks", "total", "maxAttempts", "lockSeconds", "now" ]
+      },
+      "ApiLoginUnlock" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "username" : {
+            "type" : "string"
+          },
+          "address" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "username" ]
       },
       "ApiCollectionIssue" : {
         "type" : "object",
