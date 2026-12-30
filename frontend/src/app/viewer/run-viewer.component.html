@@ -57,10 +57,21 @@
         </mat-card-title>
         <mat-card-subtitle><strong>Description:</strong> {{ (info | async)?.name }}</mat-card-subtitle>
 
-        <div class="spacer-flex"></div>
-        <app-task-controls *ngIf="(info | async)?.type === 'ASYNCHRONOUS'" [asynchronous]="(info | async)?.type === 'ASYNCHRONOUS'" [runState]="state"></app-task-controls>
-        <div class="spacer-flex"></div>
+        <!-- In the centre of the bar: the title at the left and the buttons at the right share the rest of its width equally. -->
+        <div class="header-center">
+          <!-- For those who may judge (administrators and judges): to the judge view of this evaluation, as from the list of evaluations. -->
+          <a mat-icon-button
+             *ngIf="canJudge"
+             class="judge-button"
+             [routerLink]="['/judge', evaluationId | async]"
+             aria-label="Go to judgement viewer."
+             matTooltip="Go to judgement viewer.">
+            <mat-icon>gavel</mat-icon>
+          </a>
+          <app-task-controls *ngIf="(info | async)?.type === 'ASYNCHRONOUS'" [asynchronous]="(info | async)?.type === 'ASYNCHRONOUS'" [runState]="state"></app-task-controls>
+        </div>
 
+        <div class="header-actions">
         <button mat-icon-button
                 *ngIf="mapAvailable"
                 class="map-view-button map-by-name"
@@ -186,6 +197,7 @@
             <span>Disable</span>
           </button>
         </mat-menu>
+        </div>
       </mat-card-header>
     </mat-card>
   </div>

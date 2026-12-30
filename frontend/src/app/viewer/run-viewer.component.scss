@@ -8,6 +8,40 @@
   margin-bottom: 10px;
 }
 
+/*
+ * The bar "Viewer for ...": the title at the left and the buttons at the right get the same share of the width, so
+ * that what is between them is in the centre of the bar. A title that is too long for its share continues on a second
+ * line; the buttons stay in one row (in a very narrow window they take what they need, and the centre moves aside).
+ */
+.header mat-card-header ::ng-deep .mat-mdc-card-header-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* A name without spaces that is too long for a line is broken, too (the name of the icon of the back button is not). */
+.header mat-card-title,
+.header mat-card-subtitle {
+  overflow-wrap: anywhere;
+}
+
+.header app-back-button {
+  overflow-wrap: normal;
+}
+
+.header-actions {
+  flex: 1 1 0;
+  min-width: max-content;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.header-center {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+}
+
 .body {
   display: flex;
   width: 100%;

@@ -244,6 +244,11 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
         this.titleService.setTitle(info.name + ' - DRES');
     })
 
+    /* Who may judge gets a button to the judge view: administrators and judges, as in the list of evaluations. */
+    this.judgeSubscription = this.authenticationService.user.pipe(catchError(() => of(null))).subscribe((user) => {
+      this.canJudge = user?.role === ApiRole.ADMIN || user?.role === ApiRole.JUDGE;
+    });
+
     /* The map of the media collection can take the place of the scores: for administrators, in the ranked layouts. */
     this.mapSubscription = combineLatest([
       this.authenticationService.user.pipe(catchError(() => of(null))),
@@ -279,6 +284,11 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
   mapAvailable = false;
 
   private mapSubscription: Subscription;
+
+  /** True if the user may judge (an administrator or a judge): the bar of the viewer then has a button to the judge view. */
+  canJudge = false;
+
+  private judgeSubscription: Subscription;
 
   /**
    * True while the viewer shows the map of the media collection with the submissions on it: the scores and the
@@ -378,6 +388,7 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
     ViewerIdentity.active = false;
     ScoreScope.team = false;
     this.mapSubscription?.unsubscribe();
+    this.judgeSubscription?.unsubscribe();
     if (this.fullScreen) {
       this.toggleFullScreen();
     }

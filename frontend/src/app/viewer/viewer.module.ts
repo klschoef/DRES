@@ -22,6 +22,7 @@ import { NgApexchartsModule } from 'ng-apexcharts';
 import { ScoreboardViewerComponent } from './scoreboard-viewer/scoreboard-viewer.component';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { SharedModule } from '../shared/shared.module';
+import { RouterModule } from '@angular/router';
 import {FullscreenOverlayContainer, OverlayContainer, OverlayModule} from "@angular/cdk/overlay";
 import { EvaluationModule } from "../evaluation/evaluation.module";
 import { LeaderboardViewerComponent } from './leaderboard-viewer/leaderboard-viewer.component';
@@ -56,6 +57,7 @@ import { TaskWinnersComponent } from './winners/task-winners.component';
     NgApexchartsModule,
     BrowserAnimationsModule,
     SharedModule,
+    RouterModule,
     OverlayModule,
     EvaluationModule,
     LeaderboardViewerComponent,
