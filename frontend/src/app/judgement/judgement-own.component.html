@@ -1,0 +1,94 @@
+<!-- While a verdict is looked at: the background of the page in the colour of the verdict, behind everything else. -->
+<div
+  *ngIf="selected"
+  class="own-background"
+  [class.correct]="style(selected) === 'correct'"
+  [class.wrong]="style(selected) === 'wrong'"
+  [class.unclear]="style(selected) === 'unclear'"
+></div>
+
+<div class="own-page">
+  <div class="own-title-row">
+    <h1>My verdicts</h1>
+    <!-- The judge view is told that the judge comes from here: it does not show its introduction again. -->
+    <a mat-stroked-button class="own-back-link" [routerLink]="['/judge', runId]" [state]="{ resumed: true }"><mat-icon>gavel</mat-icon> Back to judging</a>
+  </div>
+
+  <!-- What the last change has done -->
+  <div class="own-note" *ngIf="note" role="status">{{ note }}</div>
+
+  <!-- ================================================================ the grid of the verdicts -->
+  <ng-container *ngIf="!selected">
+    <p class="own-hint" *ngIf="entries?.length > 0">
+      The {{ entries.length }} {{ entries.length === 1 ? 'verdict' : 'verdicts' }} you have given for the current task, the most recent first. Click one to see the
+      submission again and to change your verdict.
+    </p>
+    <p class="own-empty" *ngIf="entries?.length === 0">You have no verdicts for the current task: you have not given one yet, or the evaluation has moved on to another task.</p>
+    <p class="own-empty" *ngIf="failure">{{ failure }}</p>
+
+    <div class="own-grid" *ngIf="entries?.length > 0">
+      <button
+        type="button"
+        class="own-entry"
+        *ngFor="let entry of entries; trackBy: trackEntry"
+        [class.correct]="style(entry) === 'correct'"
+        [class.wrong]="style(entry) === 'wrong'"
+        [class.unclear]="style(entry) === 'unclear'"
+        [attr.aria-label]="describe(entry) + ': ' + word(entry.current)"
+        (click)="open(entry)"
+      >
+        <span class="own-picture">
+          <img *ngIf="preview(entry) as src; else text" #picture [src]="src" loading="lazy" alt="" (load)="pictureLoaded(entry, picture)" (error)="pictureFailed(entry)" />
+          <ng-template #text><span class="own-text">{{ describe(entry) }}</span></ng-template>
+          <span class="own-verdict">{{ word(entry.current) }}</span>
+        </span>
+        <span class="own-what">{{ describe(entry) }}</span>
+        <span class="own-when">{{ clock(entry) }}<ng-container *ngIf="others(entry) as more"> · {{ more }}</ng-container></span>
+        <span class="own-changed" *ngIf="changed(entry) as what">{{ what }}</span>
+      </button>
+    </div>
+  </ng-container>
+
+  <!-- ================================================================ one verdict: the submission again -->
+  <ng-container *ngIf="selected">
+    <div class="own-detail-head">
+      <button mat-stroked-button class="own-close" (click)="close()"><mat-icon>arrow_back</mat-icon> All my verdicts</button>
+      <div class="own-detail-what">
+        <p class="own-task"><strong>Description:</strong> <span class="mat-h1">{{ selected.taskDescription }}</span></p>
+        <p class="own-detail-line">
+          {{ describe(selected) }} · your verdict: <strong class="own-current-word">{{ word(selected.verdict) }}</strong>
+          <ng-container *ngIf="others(selected) as more"> · {{ more }}</ng-container>
+          <ng-container *ngIf="selected.changeable"> · click another verdict below to change yours</ng-container>
+        </p>
+      </div>
+    </div>
+
+    <div class="own-media">
+      <app-judgement-media-viewer *ngFor="let answer of answersOf(selected); let idx = index" [req]="request" answerIndex="{{ idx }}"></app-judgement-media-viewer>
+    </div>
+
+    <p class="own-changed own-changed-detail" *ngIf="changed(selected) as what">{{ what }}. You cannot change it here anymore.</p>
+
+    <!-- The three verdicts, as in the judge view; the one that was given is marked. -->
+    <div class="own-choices" *ngIf="selected.changeable">
+      <div class="own-choice" *ngFor="let verdict of verdicts" [class.chosen]="selected.verdict === verdict">
+        <button
+          mat-fab
+          class="own-choice-button"
+          [class.wrong]="verdict === 'WRONG'"
+          [class.unclear]="verdict === 'UNDECIDABLE'"
+          [class.correct]="verdict === 'CORRECT'"
+          [disabled]="saving"
+          [attr.aria-pressed]="selected.verdict === verdict"
+          [attr.aria-label]="selected.verdict === verdict ? 'Your verdict: ' + word(verdict) : 'Change the verdict to ' + word(verdict).toLowerCase()"
+          [matTooltip]="selected.verdict === verdict ? 'Your verdict' : 'Change the verdict to ' + word(verdict).toLowerCase()"
+          (click)="change(verdict)"
+        >
+          <mat-icon>{{ verdict === 'WRONG' ? 'thumb_down' : verdict === 'CORRECT' ? 'thumb_up' : 'live_help' }}</mat-icon>
+        </button>
+        <span class="own-choice-word">{{ word(verdict) }}</span>
+        <span class="own-choice-mark" *ngIf="selected.verdict === verdict">your verdict</span>
+      </div>
+    </div>
+  </ng-container>
+</div>

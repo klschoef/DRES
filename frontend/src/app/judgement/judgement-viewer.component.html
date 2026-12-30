@@ -3,6 +3,17 @@
     <app-back-button></app-back-button>
     <div class="title-row">
       <h1>Judgment for Submission</h1>
+      <span class="title-spacer"></span>
+      <!-- As soon as the judge has given a verdict for the task: the page of their verdicts, where they can look at them again and change them. -->
+      <a
+        *ngIf="ownVerdicts > 0 && (ownLink | async) as link"
+        mat-stroked-button
+        class="own-verdicts-link"
+        [routerLink]="link"
+        matTooltip="The verdicts you have given for this task: look at them again, or change one"
+      >
+        <mat-icon>fact_check</mat-icon> My verdicts ({{ ownVerdicts }})
+      </a>
       <!-- Administrators only: the overview of all submissions that wait for a verdict (opens in a tab of its own, so that the submission on display stays) -->
       <a
         *ngIf="overviewLink | async as link"

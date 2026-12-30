@@ -25,7 +25,11 @@ describe('JudgementViewerComponent', () => {
   let mockJudgementService: jasmine.SpyObj<JudgementService>;
   let dialogAfterClosed: Subject<void>;
 
+  /** The verdicts the server says the judge has given for the task, when the page is opened. */
+  let ownVerdictsOfServer: any[] | null = [];
+
   beforeEach(() => {
+    ownVerdictsOfServer = [];
     dialogAfterClosed = new Subject<void>();
     const fakeDialogRef = { afterClosed: () => dialogAfterClosed.asObservable() } as MatDialogRef<any>;
     mockDialog = jasmine.createSpyObj('MatDialog', ['open']);
@@ -35,7 +39,9 @@ describe('JudgementViewerComponent', () => {
       'postApiV2EvaluationByEvaluationIdJudgeAlive',
       'getApiV2EvaluationByEvaluationIdJudgeNext',
       'getApiV2EvaluationByEvaluationIdJudgeStatus',
+      'getApiV2EvaluationByEvaluationIdJudgeOwn',
     ]);
+    mockJudgementService.getApiV2EvaluationByEvaluationIdJudgeOwn.and.callFake(() => of(ownVerdictsOfServer as any));
 
     user = new BehaviorSubject<any>({ id: 'u1', username: 'judge1', role: 'JUDGE' });
     userSource = user;
@@ -523,6 +529,126 @@ describe('JudgementViewerComponent', () => {
       expect((other.nativeElement as HTMLElement).querySelector('a.judgement-overview-link')).toBeNull();
       expect(await firstValueFrom(other.componentInstance.overviewLink)).toBeNull();
       other.destroy();
+    });
+  });
+
+  // --- the page of the judge's own verdicts ---
+
+  describe('the link to the verdicts of the judge', () => {
+    const element = () => fixture.nativeElement as HTMLElement;
+    const link = () => {
+      fixture.detectChanges();
+      return element().querySelector('a.own-verdicts-link') as HTMLElement;
+    };
+    /** The judge rates the submission on display; the server takes the verdict. */
+    function rate(token: string, validator = 'v1', verdict = 'CORRECT') {
+      display({ ...makeRequest(token), validator } as any);
+      component.judge(verdict as any);
+    }
+
+    beforeEach(() => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(of({ description: 'ok', status: true, same: 0, ignored: 0, returned: 0 } as any));
+      component['runId'] = of('run1');
+    });
+
+    it('is not there before the judge has given a verdict', () => {
+      expect(link()).toBeNull();
+      expect(mockJudgementService.getApiV2EvaluationByEvaluationIdJudgeOwn).toHaveBeenCalledOnceWith('run1');
+    });
+
+    it('appears with the first verdict and counts the verdicts', async () => {
+      rate('o1');
+      expect(link().textContent).toContain('My verdicts (1)');
+      rate('o2', 'v1', 'WRONG');
+      rate('o3');
+      expect(link().textContent).toContain('My verdicts (3)');
+      expect(await firstValueFrom(component.ownLink)).toEqual(['/judge', 'run1', 'verdicts']);
+    });
+
+    it('does not count a verdict that changes the previous one', () => {
+      rate('o1');
+      component.goBack();
+      component['shownAt'] = 0;
+      component.judge('WRONG');
+      expect(link().textContent).toContain('My verdicts (1)');
+    });
+
+    it('does not count a verdict the server did not take', () => {
+      mockJudgementService.postApiV2EvaluationByEvaluationIdJudge.and.returnValue(throwError(() => ({ status: 408 })));
+      rate('o1');
+      expect(link()).toBeNull();
+    });
+
+    it('starts anew with the first verdict for another task', () => {
+      rate('o1');
+      rate('o2');
+      rate('n1', 'v2');
+      expect(link().textContent).toContain('My verdicts (1)');
+    });
+
+    it('is there from the start for a judge who has given verdicts for the task before the page was opened', () => {
+      ownVerdictsOfServer = [{ token: 'a', validator: 'v1' }, { token: 'b', validator: 'v1' }];
+      const other = TestBed.createComponent(JudgementViewerComponent);
+      other.detectChanges();
+      expect((other.nativeElement as HTMLElement).querySelector('a.own-verdicts-link').textContent).toContain('My verdicts (2)');
+      /* The next verdict for that task is the third one. */
+      other.componentInstance['runId'] = of('run1');
+      other.componentInstance.judgePlayer = jasmine.createSpyObj('JudgementMediaViewerComponent', ['stop', 'togglePlaying']);
+      other.componentInstance['show']({ ...makeRequest('c'), validator: 'v1' } as any);
+      other.componentInstance['shownAt'] = 0;
+      other.componentInstance.judge('CORRECT');
+      other.detectChanges();
+      expect((other.nativeElement as HTMLElement).querySelector('a.own-verdicts-link').textContent).toContain('My verdicts (3)');
+      other.destroy();
+    });
+
+    it('is not there when the server cannot be asked', () => {
+      mockJudgementService.getApiV2EvaluationByEvaluationIdJudgeOwn.and.returnValue(throwError(() => ({ status: 500 })));
+      const other = TestBed.createComponent(JudgementViewerComponent);
+      other.detectChanges();
+      expect((other.nativeElement as HTMLElement).querySelector('a.own-verdicts-link')).toBeNull();
+      other.destroy();
+    });
+
+    it('tells when a changed verdict has brought submissions back to the queue', () => {
+      expect(JudgementViewerComponent.alsoSettled(0, 0, 2)).toBe('Your verdict also affected 2 other submissions in the queue: 2 are back in the queue.');
+      expect(JudgementViewerComponent.alsoSettled(1, 0, 1)).toBe('Your verdict also settled 2 other submissions in the queue: 1 got the same verdict, 1 is back in the queue.');
+      expect(JudgementViewerComponent.alsoSettled(0, 0, 0)).toBeNull();
+    });
+  });
+
+  // --- the introduction ---
+
+  describe('the introduction', () => {
+    afterEach(() => window.history.replaceState(null, ''));
+
+    it('is shown when the judge view is opened', () => {
+      component.ngAfterViewInit();
+      expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not shown again to a judge who comes back from the page of their verdicts', () => {
+      window.history.replaceState({ resumed: true }, '');
+      expect(JudgementViewerComponent.resumed()).toBeTrue();
+      const init = spyOn<any>(component, 'init');
+      const watch = spyOn<any>(component, 'initialiseDeadMansSwitch');
+      jasmine.clock().install();
+      try {
+        component.ngAfterViewInit();
+        expect(mockDialog.open).not.toHaveBeenCalled();
+        jasmine.clock().tick(1);
+        expect(init).toHaveBeenCalledTimes(1);
+        expect(watch).toHaveBeenCalledTimes(1);
+      } finally {
+        jasmine.clock().uninstall();
+      }
+    });
+
+    it('is shown after a reload or with any other state of the navigation', () => {
+      [null, {}, { resumed: 'yes' }, { navigationId: 3 }].forEach((state) => {
+        window.history.replaceState(state, '');
+        expect(JudgementViewerComponent.resumed()).withContext(JSON.stringify(state)).toBeFalse();
+      });
     });
   });
 

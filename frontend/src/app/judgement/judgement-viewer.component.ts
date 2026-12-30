@@ -120,6 +120,15 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
     /** True, while the judge is changing the verdict for the previous submission. */
     revising = false;
 
+    /**
+     * The number of verdicts this judge has given for the task they are judging (as far as this page knows): with the
+     * first one, a button to the page of their verdicts appears. And the validator of that task, by which a new task
+     * is noticed.
+     */
+    ownVerdicts = 0;
+    private ownValidator: string | null = null;
+    private ownSubscription: Subscription | null = null;
+
     openSubmissions = new BehaviorSubject(0);
     pendingSubmissions = new BehaviorSubject(0);
 
@@ -158,6 +167,9 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
      */
     overviewLink: Observable<string[] | null>;
 
+    /** Where the judge finds the verdicts they have given for the task; see {@link ownVerdicts}. */
+    ownLink: Observable<string[] | null>;
+
     constructor(
         private judgementService: JudgementService,
         private activeRoute: ActivatedRoute,
@@ -174,6 +186,20 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         ]).pipe(
             map(([user, params]) => (user?.role === ApiRole.ADMIN && params?.runId ? ['/evaluation/judgement', params.runId] : null))
         );
+        this.ownLink = this.activeRoute.params.pipe(map((params) => (params?.runId ? ['/judge', params.runId, 'verdicts'] : null)));
+        /*
+         * The judge may have given verdicts for the task before this page was opened (they come back from the page of
+         * their verdicts, or have reloaded): the server knows. From then on, the page counts them itself.
+         */
+        this.ownSubscription = this.activeRoute.params.pipe(
+            filter((params) => !!params?.runId),
+            switchMap((params) => this.judgementService.getApiV2EvaluationByEvaluationIdJudgeOwn(params.runId).pipe(catchError(() => of(null))))
+        ).subscribe((own) => {
+            if (own != null && own.length > 0 && own.length > this.ownVerdicts) {
+                this.ownVerdicts = own.length;
+                this.ownValidator = own[0].validator;
+            }
+        });
     }
 
     /**
@@ -185,10 +211,30 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         return this.isJudgmentAvailable && left <= this.warnBefore ? Math.max(left, 0) : null;
     }
 
+    /**
+     * True, if the judge has come here with the link back from the page of their verdicts (which says so in the state
+     * of the navigation), and not by opening or reloading the page.
+     */
+    static resumed(): boolean {
+        try {
+            return window.history.state?.resumed === true;
+        } catch (e) {
+            return false;
+        }
+    }
+
     ngAfterViewInit(): void {
         this.zone.runOutsideAngular(() => {
             JudgementViewerComponent.ACTIVITY_EVENTS.forEach((type) => document.addEventListener(type, this.onActivity, { capture: true, passive: true }));
         });
+        if (JudgementViewerComponent.resumed()) {
+            /* The judge comes back from the page of their verdicts: they have read the introduction already. */
+            setTimeout(() => {
+                this.init();
+                this.initialiseDeadMansSwitch();
+            });
+            return;
+        }
         const dialogRef = this.dialog.open(JudgementDialogComponent, {
             width: '400px',
             data: {
@@ -410,6 +456,8 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
      */
     ngOnDestroy(): void {
         JudgementViewerComponent.ACTIVITY_EVENTS.forEach((type) => document.removeEventListener(type, this.onActivity, { capture: true }));
+        this.ownSubscription?.unsubscribe();
+        this.ownSubscription = null;
         this.endFlash();
         Array.from(this.alsoSettledTimers.keys()).forEach((id) => this.forgetNote(id));
         this.alsoSettledNotes = [];
@@ -483,10 +531,11 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
      * @param ignored How many a rule ignores now (a correct submission of the user for the same video, or the limit
      * of submissions per user).
      */
-    static alsoSettled(same: number | null | undefined, ignored: number | null | undefined): string | null {
+    static alsoSettled(same: number | null | undefined, ignored: number | null | undefined, returned?: number | null): string | null {
         const rated = Math.max(0, Math.round(same ?? 0)) || 0;
         const dropped = Math.max(0, Math.round(ignored ?? 0)) || 0;
-        const total = rated + dropped;
+        const back = Math.max(0, Math.round(returned ?? 0)) || 0;
+        const total = rated + dropped + back;
         if (total === 0) {
             return null;
         }
@@ -497,17 +546,21 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         if (dropped > 0) {
             parts.push(`${dropped} ${dropped === 1 ? 'is' : 'are'} ignored now by a rule`);
         }
-        return `Your verdict also settled ${total} other submission${total === 1 ? '' : 's'} in the queue: ${parts.join(', ')}.`;
+        if (back > 0) {
+            /* Only a changed verdict does that: what a rule had ignored because of the old verdict is to be judged after all. */
+            parts.push(`${back} ${back === 1 ? 'is' : 'are'} back in the queue`);
+        }
+        return `Your verdict also ${rated + dropped > 0 ? 'settled' : 'affected'} ${total} other submission${total === 1 ? '' : 's'} in the queue: ${parts.join(', ')}.`;
     }
 
     /** Tells the judge for a moment that the verdict has settled other submissions in the queue, if it has. */
-    private tellAlsoSettled(same: number | null | undefined, ignored: number | null | undefined) {
-        const text = JudgementViewerComponent.alsoSettled(same, ignored);
+    private tellAlsoSettled(same: number | null | undefined, ignored: number | null | undefined, returned?: number | null) {
+        const text = JudgementViewerComponent.alsoSettled(same, ignored, returned);
         if (text == null) {
             return;
         }
         const id = ++this.alsoSettledCount;
-        const total = Math.round(same ?? 0) + Math.round(ignored ?? 0);
+        const total = Math.round(same ?? 0) + Math.round(ignored ?? 0) + Math.round(returned ?? 0);
         const notes = [...this.alsoSettledNotes, { id, total, text }];
         while (notes.length > JudgementViewerComponent.ALSO_SETTLED_NOTES) {
             this.forgetNote(notes.shift().id);
@@ -538,6 +591,8 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
         /* The judge sees at once what they have rated: with the keys, there is no button under the mouse pointer to tell. */
         this.flash(status);
         const request = this.judgementRequest;
+        /* A verdict that changes the previous one is not one more verdict of this judge. */
+        const first = !this.revising;
         const judgement = {
             token: request.token,
             validator: request.validator,
@@ -550,9 +605,11 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                 catchError((err) => {
                     const httperr = err as HttpErrorResponse;
                     if (httperr && (httperr.status === 408 || httperr.status === 409)) {
+                        /* 409 has two reasons; the server says which one. */
+                        const reason: string = httperr.error?.description ?? '';
                         this.snackBar.open(
                             httperr.status === 409
-                                ? `The verdict was not needed anymore: an administrator has rated this submission in the meantime.`
+                                ? (reason.includes('moved on') ? reason : `The verdict was not needed anymore: an administrator has rated this submission in the meantime.`)
                                 : `The verdict was not accepted by the server: the submission had already gone back to the queue.`,
                             null, {duration: 5000, verticalPosition: 'top'});
                         /* There is no verdict of this judge that could be changed. */
@@ -570,7 +627,12 @@ export class JudgementViewerComponent implements AfterViewInit, OnDestroy {
                     /* At the top, so that the message does not lie on the verdict buttons. */
                     this.snackBar.open(res.description, null, {duration: 3000, verticalPosition: 'top'});
                     /* The verdict may have settled other submissions in the queue as well: the judge is told how many. */
-                    this.tellAlsoSettled(res.same, res.ignored);
+                    this.tellAlsoSettled(res.same, res.ignored, res.returned);
+                    /* One more verdict of this judge for the task, to be found on the page of their verdicts. */
+                    if (first) {
+                        this.ownVerdicts = this.ownValidator === request.validator ? this.ownVerdicts + 1 : 1;
+                        this.ownValidator = request.validator;
+                    }
                 }
             });
         this.continueAfterRevision();

@@ -79,8 +79,14 @@
   gap: 1rem;
 }
 
-.title-row .judgement-overview-link {
+.title-row .judgement-overview-link,
+.title-row .own-verdicts-link {
   flex: 0 0 auto;
+}
+
+/* The links of the title stay together at its right end. */
+.title-row .title-spacer {
+  flex: 1 1 auto;
 }
 
 /* What is shown to the right of the verdict buttons; it does not move them out of the centre. */

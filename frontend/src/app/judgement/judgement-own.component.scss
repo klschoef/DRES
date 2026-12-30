@@ -1,0 +1,251 @@
+.own-page {
+  max-width: 1500px;
+  margin: 0 auto;
+}
+
+.own-title-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.own-hint,
+.own-empty {
+  opacity: 0.85;
+}
+
+/* What the last change has done: a line below the title that goes away by itself. */
+.own-note {
+  margin: 0 0 1rem 0;
+  padding: 0.6rem 1rem;
+  border: 1px solid #64b5f6;
+  border-radius: 8px;
+  background: rgba(16, 24, 38, 0.96);
+  color: #e3f2fd;
+}
+
+/* ── the grid ─────────────────────────────────────────────────────────────────────────────────────────────── */
+
+.own-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.own-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0 0 8px 0;
+  border: 2px solid #5b6470;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.own-entry:hover,
+.own-entry:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+/* The colours of the verdicts: as the buttons of the judge view. */
+.own-entry.correct {
+  border-color: #2e9d48;
+}
+
+.own-entry.wrong {
+  border-color: #d43a3a;
+}
+
+.own-entry.unclear {
+  border-color: #3d6fe0;
+}
+
+.own-picture {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: #000000;
+}
+
+/* The picture fills its box, whatever its own proportions are. */
+.own-picture img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.own-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  font-size: 1.05rem;
+  text-align: center;
+  overflow: hidden;
+}
+
+/* The verdict on the picture, in its colour. */
+.own-verdict {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 3px 8px;
+  color: #ffffff;
+  font-weight: bold;
+  text-align: center;
+  background: rgba(91, 100, 112, 0.9);
+}
+
+.own-entry.correct .own-verdict {
+  background: rgba(27, 122, 49, 0.92);
+}
+
+.own-entry.wrong .own-verdict {
+  background: rgba(176, 32, 32, 0.92);
+}
+
+.own-entry.unclear .own-verdict {
+  background: rgba(38, 78, 184, 0.92);
+}
+
+.own-what,
+.own-when,
+.own-changed {
+  padding: 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.own-what {
+  font-weight: 600;
+}
+
+.own-when {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.own-changed {
+  font-size: 0.85rem;
+  color: #ffcc80;
+}
+
+/* ── one verdict ──────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* The background of the page in the colour of the verdict: behind everything on the page, like the flash of the judge view. */
+.own-background {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transition: background-color 0.25s ease;
+}
+
+.own-background.correct {
+  background: #0b4f1f;
+}
+
+.own-background.wrong {
+  background: #651212;
+}
+
+.own-background.unclear {
+  background: #17307a;
+}
+
+.own-detail-head {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.own-close {
+  flex: 0 0 auto;
+}
+
+.own-task,
+.own-detail-line {
+  margin: 0 0 0.3rem 0;
+}
+
+.own-changed-detail {
+  padding: 0.5rem 0;
+  font-size: 1rem;
+}
+
+/* The video leaves room for the verdicts below it, so that both are in view in a window of ordinary height. */
+.own-media ::ng-deep .video-player {
+  max-height: clamp(240px, calc(100vh - 500px), 50vh);
+}
+
+.own-choices {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  gap: 2.5rem;
+  padding-top: 0.75rem;
+}
+
+.own-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 110px;
+}
+
+.own-choice-button {
+  width: 84px;
+  height: 84px;
+  color: #ffffff !important;
+  opacity: 0.55;
+}
+
+.own-choice-button.wrong {
+  background-color: red !important;
+}
+
+.own-choice-button.unclear {
+  background-color: blue !important;
+}
+
+.own-choice-button.correct {
+  background-color: limegreen !important;
+}
+
+.own-choice-button:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+/* The verdict that was given: in full colour, with a ring. */
+.own-choice.chosen .own-choice-button {
+  opacity: 1;
+  outline: 4px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.own-choice-word {
+  font-weight: 600;
+}
+
+.own-choice-mark {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}

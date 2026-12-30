@@ -17,6 +17,7 @@ import { QRCodeComponent } from 'angularx-qrcode';
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { FormsModule } from "@angular/forms";
 import { RouterModule } from '@angular/router';
+import { JudgementOwnComponent } from './judgement-own.component';
 
 @NgModule({
   declarations: [
@@ -24,6 +25,7 @@ import { RouterModule } from '@angular/router';
     JudgementMediaViewerComponent,
     JudgementDialogComponent,
     JudgementVotingViewerComponent,
+    JudgementOwnComponent,
   ],
   imports: [
     CommonModule,

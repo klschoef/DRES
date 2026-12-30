@@ -6,6 +6,7 @@ import { ProfileComponent } from './user/profile/profile.component';
 import { AdminUserListComponent } from './user/admin-user-list/admin-user-list.component';
 import { JudgementViewerComponent } from './judgement/judgement-viewer.component';
 import { JudgementOverviewComponent } from './judgement/judgement-overview.component';
+import { JudgementOwnComponent } from './judgement/judgement-own.component';
 import { RunListComponent } from './run/run-list.component';
 import { EndedRunListComponent } from './run/ended-run-list.component';
 import { RunAdminViewComponent } from './run/run-admin-view.component';
@@ -94,6 +95,12 @@ const routes: Routes = [
   {
     path: 'judge/:runId',
     component: JudgementViewerComponent,
+    canActivate: [canActivateJudge]
+  },
+  {
+    /* The verdicts a judge has given for the current task, to look at again and to change. */
+    path: 'judge/:runId/verdicts',
+    component: JudgementOwnComponent,
     canActivate: [canActivateJudge]
   },
   {
