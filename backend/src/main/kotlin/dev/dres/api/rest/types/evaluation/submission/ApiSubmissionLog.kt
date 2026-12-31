@@ -50,8 +50,7 @@ data class ApiSubmissionLogAnswer(
  * @param task The name of that task.
  * @param user The name of the user who has submitted; missing, if nobody was logged in.
  * @param team The name of the team the user belongs to in the evaluation.
- * @param answers What was submitted, as the client has sent it. Empty, if it could not be read, or if it is withheld
- * (see [hidden]).
+ * @param answers What was submitted, as the client has sent it. Empty, if it could not be read.
  * @param moreAnswers The number of answers that were left out, if there were very many.
  * @param verdict For a submission that was taken: its verdict at that moment, which is what the client was told.
  * @param verdictNow The verdict the submission has by now, if it has changed since (a judge has decided, or an
@@ -65,10 +64,8 @@ data class ApiSubmissionLogAnswer(
  * @param repeats The number of attempts this entry stands for: the same attempt (same user and address, same content,
  * same reason) that is rejected again and again within a short time makes one entry.
  * @param last With several attempts: the time of the last one (milliseconds).
- * @param hidden True, if [answers] are withheld: the task hides its results (task option HIDDEN_RESULTS) and is still
- * running.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 @Serializable
 data class ApiSubmissionLogEntry(
@@ -92,14 +89,14 @@ data class ApiSubmissionLogEntry(
     val submissionId: String? = null,
     val client: String? = null,
     val repeats: Int = 1,
-    val last: Long? = null,
-    val hidden: Boolean = false
+    val last: Long? = null
 )
 
 /**
  * The submission log for the administrators.
  *
- * @param entries The most recent attempts to submit that match the request, the latest first.
+ * @param entries The attempts to submit that match the request, the latest first: the most recent ones or, if the
+ * request asks for entries before a certain one, the most recent ones before that.
  * @param matching The number of entries the server keeps that match the request; [entries] may be fewer because of
  * the limit of the request.
  * @param total The number of entries the server keeps.
@@ -107,8 +104,11 @@ data class ApiSubmissionLogEntry(
  * @param rejected The number of attempts that were rejected among the entries the server keeps (an entry that stands
  * for several attempts counts with all of them).
  * @param now The time of the server (milliseconds).
+ * @param newer The number of matching entries that are more recent than [entries]: 0, unless the request asks for
+ * entries before a certain one. [entries] are thus the matching entries number newer + 1 and following, counted from
+ * the most recent.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 @Serializable
 data class ApiSubmissionLog(
@@ -117,5 +117,6 @@ data class ApiSubmissionLog(
     val total: Int,
     val accepted: Int,
     val rejected: Int,
-    val now: Long
+    val now: Long,
+    val newer: Int
 )

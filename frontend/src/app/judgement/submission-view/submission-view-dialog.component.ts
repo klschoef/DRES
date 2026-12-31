@@ -80,7 +80,17 @@ export class SubmissionViewDialogComponent implements OnInit, OnDestroy {
   }
 
   get what(): string {
-    return this.view ? describeView(this.view) : '';
+    return this.view ? describeView(this.view, this.data.sent) : '';
+  }
+
+  /** True, if the submission has arrived and there is nothing in it that can be played or shown. */
+  get nothing(): boolean {
+    return this.view != null && this.answers.length === 0;
+  }
+
+  /** What the client has sent, a line per answer; listed where there is nothing to show. */
+  get sent(): string[] {
+    return (this.data.sent ?? []).filter((line) => (line ?? '').trim().length > 0);
   }
 
   get verdict(): string {

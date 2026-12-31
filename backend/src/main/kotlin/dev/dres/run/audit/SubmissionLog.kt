@@ -18,6 +18,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.util.IdentityHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -33,8 +34,13 @@ import java.util.concurrent.atomic.AtomicLong
  * media item that does not exist, the limit of submissions that is reached.
  *
  * **What is kept.** The most recent [MAX_KEPT] entries are kept in memory and written to the file
- * `submissions.jsonl` in the audit folder (one entry per line; the file before it is kept as `submissions.1.jsonl`),
- * from which they are read again when the server starts. The session of a request is never part of an entry.
+ * `submissions.jsonl` in the audit folder (one entry per line; the file is started anew at [MAX_FILE_BYTES], and the
+ * one before it is kept as `submissions.1.jsonl`), from which they are read again when the server starts. The session
+ * of a request is never part of an entry. Nothing of an entry is withheld from the administrators, whatever the task:
+ * the log is for them only.
+ *
+ * The entries share the texts they have in common (the names of users, teams, evaluations and tasks, addresses,
+ * clients, reasons), so that a full log takes some tens of megabytes of memory rather than a multiple of that.
  *
  * An attempt that is rejected again and again (the same user and address, the same content, the same reason, within
  * [COLLAPSE_MS] of the attempt before) makes a single entry that counts the attempts, so that a program that keeps
@@ -57,13 +63,16 @@ object SubmissionLog {
     private val LOGGER = LoggerFactory.getLogger(SubmissionLog::class.java)
 
     /** The number of entries that are kept in memory. */
-    const val MAX_KEPT = 20_000
+    const val MAX_KEPT = 100_000
 
     /** The number of entries that are handed out at most with one answer. */
     const val MAX_LIMIT = 5_000
 
-    /** The size at which the file of the log is started anew (bytes). */
-    const val MAX_FILE_BYTES = 10L * 1024L * 1024L
+    /**
+     * The size at which the file of the log is started anew (bytes). The file before it is kept, so what is read when
+     * the server starts is at least this much: several times [MAX_KEPT] entries of the usual size.
+     */
+    const val MAX_FILE_BYTES = 128L * 1024L * 1024L
 
     /** An attempt that is rejected like the one before it within this time (milliseconds) is counted with it. */
     const val COLLAPSE_MS = 60_000L
@@ -165,6 +174,13 @@ object SubmissionLog {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Burst>?): Boolean = this.size > MAX_RECENT
     }
 
+    /** The texts the entries have in common (see [share]). */
+    private val shared = LogFiles.Shared()
+
+    /** The size at which the file is started anew: [MAX_FILE_BYTES], unless a test sets a smaller one. */
+    @Volatile
+    internal var maxFileBytes = MAX_FILE_BYTES
+
     /** The number the next entry gets. Guarded by this. */
     private var nextId = 1L
 
@@ -194,6 +210,7 @@ object SubmissionLog {
         this.clear()
         if (folder == null) return
         val read = LinkedHashMap<Long, Entry>()
+        var last = 0L
         for (name in listOf(PREVIOUS_FILE_NAME, FILE_NAME)) {
             val file = folder.resolve(name)
             if (!Files.isRegularFile(file)) continue
@@ -209,6 +226,15 @@ object SubmissionLog {
                         /* An entry that has changed (more attempts, another verdict) has a line for each state that was written; the last one counts. */
                         val known = read[entry.id]
                         if (known != null) known.entry = entry else read[entry.id] = Entry(entry)
+                        if (entry.id > last) last = entry.id
+                        /* The files can hold many more entries than are kept: the earliest ones are let go while reading. */
+                        if (read.size > 2 * MAX_KEPT) {
+                            val earliest = read.entries.iterator()
+                            while (read.size > MAX_KEPT && earliest.hasNext()) {
+                                earliest.next()
+                                earliest.remove()
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -219,7 +245,8 @@ object SubmissionLog {
             entry.written = entry.entry.repeats
             this.keep(entry)
         }
-        this.nextId = (read.keys.maxOrNull() ?: 0L) + 1L
+        /* New entries get numbers beyond all that were read, also beyond those that are not kept anymore. */
+        this.nextId = last + 1L
         this.sink = Sink(folder)
     }
 
@@ -401,34 +428,40 @@ object SubmissionLog {
      * the address, the result, the reason, what was submitted, or the client); upper and lower case do not matter.
      * Null or blank for all.
      * @param rejectedOnly True to return only the attempts that were rejected.
-     * @param hiddenTasks The IDs of the tasks whose submissions are handed out without what was submitted (tasks
-     * that hide their results and are still running). What is withheld is not searched by the filter either.
+     * @param before Only entries with a smaller number than this are returned, i.e., entries from before that one:
+     * this is how the entries beyond the most recent ones are reached, a page at a time. Null for the most recent.
      */
-    fun log(limit: Int = MAX_LIMIT, filter: String? = null, rejectedOnly: Boolean = false, hiddenTasks: Set<String> = emptySet(), now: Long = System.currentTimeMillis()): ApiSubmissionLog {
+    fun log(limit: Int = MAX_LIMIT, filter: String? = null, rejectedOnly: Boolean = false, before: Long? = null, now: Long = System.currentTimeMillis()): ApiSubmissionLog {
         /* The entries are looked through without holding the lock, so that no submission waits for it: what an entry says is never changed, only replaced. */
-        val snapshot: List<ApiSubmissionLogEntry>
+        val snapshot: Array<ApiSubmissionLogEntry?>
         val accepted: Int
         val rejected: Int
         synchronized(this) {
-            snapshot = this.entries.map { it.entry }
+            snapshot = arrayOfNulls(this.entries.size)
+            var index = 0
+            for (entry in this.entries) snapshot[index++] = entry.entry
             accepted = this.accepted
             rejected = this.rejected
         }
         val count = limit.coerceIn(0, MAX_LIMIT)
         val needle = filter?.trim()?.takeIf { it.isNotEmpty() }
         val result = ArrayList<ApiSubmissionLogEntry>(minOf(count, snapshot.size))
+        /* The entries share most of their texts: whether such a text contains what is looked for is found out once. */
+        val looked = IdentityHashMap<String, Boolean>()
         var matching = 0
+        var newer = 0
         for (index in snapshot.indices.reversed()) {
-            var entry = snapshot[index]
+            val entry = snapshot[index] ?: continue
             if (rejectedOnly && entry.outcome != ApiSubmissionLogOutcome.REJECTED) continue
-            if (entry.taskId != null && entry.taskId in hiddenTasks && (entry.answers.isNotEmpty() || entry.moreAnswers > 0)) {
-                entry = entry.copy(answers = emptyList(), moreAnswers = 0, hidden = true)
-            }
-            if (needle != null && !matches(entry, needle)) continue
+            if (needle != null && !matches(entry, needle, looked)) continue
             matching++
-            if (result.size < count) result.add(entry)
+            if (before != null && entry.id >= before) {
+                newer++
+            } else if (result.size < count) {
+                result.add(entry)
+            }
         }
-        return ApiSubmissionLog(result, matching, snapshot.size, accepted, rejected, now)
+        return ApiSubmissionLog(result, matching, snapshot.size, accepted, rejected, now, newer)
     }
 
     /**
@@ -437,7 +470,21 @@ object SubmissionLog {
      * @return The entry; null, if the log does not have it (anymore).
      */
     @Synchronized
-    fun entry(id: Long): ApiSubmissionLogEntry? = this.entries.firstOrNull { it.entry.id == id }?.entry
+    fun entry(id: Long): ApiSubmissionLogEntry? {
+        /* The entries are in the order of their numbers. */
+        var low = 0
+        var high = this.entries.size - 1
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            val found = this.entries[middle].entry
+            when {
+                found.id < id -> low = middle + 1
+                found.id > id -> high = middle - 1
+                else -> return found
+            }
+        }
+        return null
+    }
 
     /** Hands everything that is not in the file of the log yet to the file, and closes it. Called when the server stops. */
     @Synchronized
@@ -465,6 +512,7 @@ object SubmissionLog {
     internal fun reset() {
         this.close()
         this.clear()
+        this.maxFileBytes = MAX_FILE_BYTES
     }
 
     /** Empties the log in memory. The caller holds the lock. */
@@ -473,6 +521,7 @@ object SubmissionLog {
         this.bySubmission.clear()
         this.recent.clear()
         this.bursts.clear()
+        this.shared.clear()
         this.nextId = 1L
         this.accepted = 0
         this.rejected = 0
@@ -481,6 +530,7 @@ object SubmissionLog {
 
     /** Adds an entry to the log in memory and drops the oldest ones, if there are too many. The caller holds the lock. */
     private fun keep(entry: Entry) {
+        entry.entry = this.share(entry.entry)
         this.entries.addLast(entry)
         if (entry.entry.outcome == ApiSubmissionLogOutcome.ACCEPTED) {
             this.accepted++
@@ -500,17 +550,57 @@ object SubmissionLog {
         }
     }
 
+    /**
+     * The given entry with the texts it has in common with other entries replaced by the copies all of them share,
+     * and with its answers in a list that is no larger than it has to be.
+     */
+    private fun share(entry: ApiSubmissionLogEntry): ApiSubmissionLogEntry {
+        val shared = this.shared
+        val answers = when (entry.answers.size) {
+            0 -> emptyList()
+            1 -> listOf(share(entry.answers[0]))
+            else -> ArrayList<ApiSubmissionLogAnswer>(entry.answers.size).also { list -> entry.answers.forEach { list.add(share(it)) } }
+        }
+        return entry.copy(
+            address = shared.of(entry.address) ?: entry.address,
+            evaluationId = shared.of(entry.evaluationId),
+            evaluation = shared.of(entry.evaluation),
+            taskId = shared.of(entry.taskId),
+            task = shared.of(entry.task),
+            user = shared.of(entry.user),
+            team = shared.of(entry.team),
+            answers = answers,
+            reason = shared.of(entry.reason),
+            client = shared.of(entry.client)
+        )
+    }
+
+    private fun share(answer: ApiSubmissionLogAnswer): ApiSubmissionLogAnswer =
+        answer.copy(item = this.shared.of(answer.item), collection = this.shared.of(answer.collection))
+
     /** What attempts that count as the same attempt have in common. */
     private fun sameAs(attempt: Attempt, code: Int, reason: String): String =
         listOf(attempt.address, attempt.user ?: "", attempt.evaluationId ?: "", attempt.taskId ?: "", code.toString(), reason, attempt.answers.hashCode().toString(), attempt.moreAnswers.toString())
             .joinToString("\n")
 
-    /** True, if the given entry contains the given text in one of the places the filter looks at. */
-    private fun matches(entry: ApiSubmissionLogEntry, needle: String): Boolean {
+    /**
+     * True, if the given entry contains the given text in one of the places the filter looks at.
+     *
+     * @param looked What is known already about the texts that entries share (see [share]): whether they contain it.
+     */
+    private fun matches(entry: ApiSubmissionLogEntry, needle: String, looked: IdentityHashMap<String, Boolean>): Boolean {
         fun has(text: String?) = text != null && text.contains(needle, ignoreCase = true)
-        if (has(entry.user) || has(entry.team) || has(entry.evaluation) || has(entry.task) || has(entry.address) || has(entry.reason) || has(entry.client)) return true
+        fun shares(text: String?): Boolean {
+            if (text == null) return false
+            val known = looked[text]
+            if (known != null) return known
+            val found = text.contains(needle, ignoreCase = true)
+            looked[text] = found
+            return found
+        }
+        if (shares(entry.user) || shares(entry.team) || shares(entry.evaluation) || shares(entry.task) || shares(entry.address) || shares(entry.reason) || shares(entry.client)) return true
         if (has(entry.outcome.name) || has(entry.verdict?.name) || has(entry.verdictNow?.name) || has(entry.submissionId) || has(entry.code?.toString())) return true
-        return entry.answers.any { has(it.item) || has(it.text) || has(it.collection) }
+        return entry.answers.any { shares(it.item) || has(it.text) || shares(it.collection) }
     }
 
     /** Taking note of an attempt must never get in the way of the attempt itself. */
@@ -600,7 +690,7 @@ object SubmissionLog {
                 this.bytes += line.length + 1L
                 /* While more lines are waiting, they are written together. */
                 if (this.queue.isEmpty()) writer.flush()
-                if (this.bytes > MAX_FILE_BYTES) {
+                if (this.bytes > maxFileBytes) {
                     /* The file is started anew; the one before it is kept. */
                     this.closeFile()
                     Files.move(this.folder.resolve(FILE_NAME), this.folder.resolve(PREVIOUS_FILE_NAME), StandardCopyOption.REPLACE_EXISTING)

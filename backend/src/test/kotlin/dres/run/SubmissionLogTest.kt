@@ -96,7 +96,6 @@ class SubmissionLogTest {
         assertEquals("submission-1", first.submissionId)
         assertEquals("vitrivr/1.0", first.client)
         assertEquals(1, first.repeats)
-        assertFalse(first.hidden)
         assertEquals(2L, log.entries.first().id)
         assertTrue(SubmissionLog.knows("submission-1"))
         assertFalse(SubmissionLog.knows("submission-9"))
@@ -328,36 +327,204 @@ class SubmissionLogTest {
     }
 
     @Test
-    @DisplayName("for a task that hides its results, what was submitted is withheld (and not found by the filter); everything else is there")
-    fun hiddenResults() {
+    @DisplayName("the entries beyond the most recent ones are reached a page at a time: those before a certain entry")
+    fun pages() {
+        for (i in 1..25) {
+            if (i % 5 == 0) {
+                SubmissionLog.rejected(attempt("borealis1", t0 + i, "video_%05d".format(i)), 412, "Duplicate submission received.")
+            } else {
+                SubmissionLog.accepted(attempt(if (i % 2 == 0) "aurora2" else "aurora1", t0 + i, "video_%05d".format(i)), "submission-$i", ApiVerdictStatus.WRONG)
+            }
+        }
+        /* The most recent ten; nothing is more recent than they are. */
+        val first = SubmissionLog.log(limit = 10)
+        assertEquals((25L downTo 16L).toList(), first.entries.map { it.id })
+        assertEquals(25, first.matching); assertEquals(0, first.newer); assertEquals(25, first.total)
+        /* The ten before the last of them, and the rest. */
+        val second = SubmissionLog.log(limit = 10, before = first.entries.last().id)
+        assertEquals((15L downTo 6L).toList(), second.entries.map { it.id })
+        assertEquals(25, second.matching); assertEquals(10, second.newer)
+        val third = SubmissionLog.log(limit = 10, before = second.entries.last().id)
+        assertEquals((5L downTo 1L).toList(), third.entries.map { it.id })
+        assertEquals(25, third.matching); assertEquals(20, third.newer)
+        /* Before the first entry there is nothing; before a number beyond the last one, everything. */
+        val none = SubmissionLog.log(limit = 10, before = 1L)
+        assertTrue(none.entries.isEmpty()); assertEquals(25, none.matching); assertEquals(25, none.newer)
+        assertTrue(SubmissionLog.log(limit = 10, before = -7L).entries.isEmpty())
+        assertEquals(first.copy(now = 0), SubmissionLog.log(limit = 10, before = 1000L).copy(now = 0))
+        assertEquals(first.copy(now = 0), SubmissionLog.log(limit = 10, before = Long.MAX_VALUE).copy(now = 0))
+
+        /* With a filter and with the rejected attempts only, the pages are pages of what matches. */
+        val aurora1 = SubmissionLog.log(limit = 4, filter = "aurora1")
+        assertEquals(listOf(23L, 21L, 19L, 17L), aurora1.entries.map { it.id })
+        assertEquals(10, aurora1.matching); assertEquals(0, aurora1.newer)
+        val more = SubmissionLog.log(limit = 4, filter = "aurora1", before = 17L)
+        assertEquals(listOf(13L, 11L, 9L, 7L), more.entries.map { it.id })
+        assertEquals(10, more.matching); assertEquals(4, more.newer)
+        /* An entry that does not match can be the one to go on from just as well. */
+        assertEquals(more.copy(now = 0), SubmissionLog.log(limit = 4, filter = "aurora1", before = 16L).copy(now = 0))
+        val rejected = SubmissionLog.log(limit = 2, rejectedOnly = true, before = 20L)
+        assertEquals(listOf(15L, 10L), rejected.entries.map { it.id })
+        assertEquals(5, rejected.matching); assertEquals(2, rejected.newer)
+
+        /* Page by page, every entry comes exactly once, also while new ones arrive. */
+        val seen = ArrayList<Long>()
+        var before: Long? = null
+        while (true) {
+            val page = SubmissionLog.log(limit = 7, before = before)
+            if (page.entries.isEmpty()) break
+            seen.addAll(page.entries.map { it.id })
+            before = page.entries.last().id
+            SubmissionLog.accepted(attempt("comet1", t0 + 100 + seen.size, "video_new"), "submission-new-${seen.size}", ApiVerdictStatus.CORRECT)
+        }
+        assertEquals((25L downTo 1L).toList(), seen)
+    }
+
+    @Test
+    @DisplayName("an entry is found by its number, as it is by now; one that is not kept anymore is not")
+    fun entryByNumber() {
+        assertNull(SubmissionLog.entry(1L))
+        for (i in 1..1000) {
+            SubmissionLog.accepted(attempt(time = t0 + i, item = "video_%05d".format(i)), "submission-$i", ApiVerdictStatus.INDETERMINATE)
+        }
+        for (id in listOf(1L, 2L, 499L, 500L, 501L, 999L, 1000L)) {
+            val entry = SubmissionLog.entry(id)
+            assertNotNull(entry)
+            assertEquals(id, entry!!.id)
+            assertEquals("submission-$id", entry.submissionId)
+        }
+        assertNull(SubmissionLog.entry(0L)); assertNull(SubmissionLog.entry(1001L)); assertNull(SubmissionLog.entry(-5L)); assertNull(SubmissionLog.entry(Long.MAX_VALUE))
+        /* What has changed since is part of it. */
+        SubmissionLog.verdict("submission-500", ApiVerdictStatus.CORRECT, t0 + 5000)
+        assertEquals(ApiVerdictStatus.CORRECT, SubmissionLog.entry(500L)!!.verdictNow)
+    }
+
+    @Test
+    @DisplayName("nothing of an entry is withheld, whatever the task; the entries share the texts they have in common")
+    fun everythingIsThere() {
         SubmissionLog.accepted(attempt("aurora1", t0, "video_00017"), "submission-1", ApiVerdictStatus.CORRECT)
         SubmissionLog.rejected(attempt("aurora1", t0 + 1, "video_00017"), 412, "Duplicate submission received.")
-        SubmissionLog.accepted(attempt("borealis1", t0 + 2, "video_00017", taskId = "task-2", task = "kis-2"), "submission-2", ApiVerdictStatus.WRONG)
-        SubmissionLog.rejected(attempt(null, t0 + 3, null, taskId = "task-1"), 401, "Not logged in: the request states no session.")
+        SubmissionLog.accepted(attempt("aurora1", t0 + 2, null, text = "forty-two", taskId = "task-2", task = "qa-1"), "submission-2", ApiVerdictStatus.INDETERMINATE)
+        val (text, duplicate, taken) = SubmissionLog.log().entries
+        assertEquals("video_00017", taken.answers.single().item)
+        assertEquals("video_00017", duplicate.answers.single().item)
+        assertEquals("forty-two", text.answers.single().text)
+        assertEquals(3, SubmissionLog.log(filter = "aurora1").matching)
+        assertEquals(2, SubmissionLog.log(filter = "video_00017").matching)
+        assertEquals(1, SubmissionLog.log(filter = "forty").matching)
 
-        val hidden = SubmissionLog.log(hiddenTasks = setOf("task-1"))
-        val (anonymous, other, duplicate, taken) = hidden.entries
-        assertTrue(taken.hidden)
-        assertTrue(taken.answers.isEmpty())
-        assertEquals(ApiVerdictStatus.CORRECT, taken.verdict)
-        assertEquals("aurora1", taken.user)
-        assertTrue(duplicate.hidden)
-        assertTrue(duplicate.answers.isEmpty())
-        assertEquals("Duplicate submission received.", duplicate.reason)
-        assertFalse(other.hidden)
-        assertEquals("video_00017", other.answers.single().item)
-        /* Nothing was submitted with it, so nothing is withheld. */
-        assertFalse(anonymous.hidden)
+        /* One copy of a text for all entries that have it. */
+        assertTrue(taken.user === duplicate.user && taken.user === text.user)
+        assertTrue(taken.address === text.address)
+        assertTrue(taken.evaluation === text.evaluation && taken.evaluationId === text.evaluationId)
+        assertTrue(taken.client === duplicate.client)
+        assertTrue(taken.answers.single().item === duplicate.answers.single().item)
+    }
 
-        /* Who looks for the video only finds the submission whose task shows what was submitted. */
-        assertEquals(listOf("borealis1"), SubmissionLog.log(filter = "video_00017", hiddenTasks = setOf("task-1")).entries.map { it.user })
-        assertEquals(1, SubmissionLog.log(filter = "video_00017", hiddenTasks = setOf("task-1")).matching)
-        assertEquals(3, SubmissionLog.log(filter = "video_00017").matching)
+    @Test
+    @DisplayName("a full log: a hundred thousand entries are kept, looked through and paged in little time")
+    fun fullLog() {
+        val count = SubmissionLog.MAX_KEPT + 5000
+        var started = System.nanoTime()
+        for (i in 1..count) {
+            val user = "user%03d".format(i % 200)
+            if (i % 10 == 0) {
+                SubmissionLog.rejected(attempt(user, t0 + i * 61_000L, "video_%05d".format(i % 20_000)), 412, "Duplicate submission received.")
+            } else {
+                SubmissionLog.accepted(attempt(user, t0 + i * 61_000L, "video_%05d".format(i % 20_000)), "submission-$i", ApiVerdictStatus.INDETERMINATE)
+            }
+        }
+        val adding = (System.nanoTime() - started) / 1_000_000
+        assertTrue(adding < 20_000, "adding $count entries took $adding ms")
 
-        /* Once the task has ended, everything is there; the log itself was not changed. */
-        val shown = SubmissionLog.log()
-        assertTrue(shown.entries.none { it.hidden })
-        assertEquals("video_00017", shown.entries.last().answers.single().item)
+        val log = SubmissionLog.log(limit = 10)
+        assertEquals(SubmissionLog.MAX_KEPT, log.total)
+        assertEquals(count.toLong(), log.entries.first().id)
+        assertEquals(SubmissionLog.MAX_KEPT / 10, log.rejected)
+        assertEquals(SubmissionLog.MAX_KEPT - SubmissionLog.MAX_KEPT / 10, log.accepted)
+        /* The earliest entries are gone, the others are found by their numbers. */
+        assertNull(SubmissionLog.entry(5000L))
+        assertEquals(5001L, SubmissionLog.entry(5001L)!!.id)
+        assertEquals(count.toLong(), SubmissionLog.entry(count.toLong())!!.id)
+        assertFalse(SubmissionLog.knows("submission-4999"))
+        assertTrue(SubmissionLog.knows("submission-5001"))
+
+        /* The filter looks at all of them. */
+        started = System.nanoTime()
+        val one = SubmissionLog.log(limit = 5000, filter = "user007")
+        val filtering = (System.nanoTime() - started) / 1_000_000
+        assertEquals(SubmissionLog.MAX_KEPT / 200, one.matching)
+        assertEquals(SubmissionLog.MAX_KEPT / 200, one.entries.size)
+        assertTrue(one.entries.all { it.user == "user007" })
+        assertTrue(filtering < 3000, "looking through the full log took $filtering ms")
+        assertEquals(0, SubmissionLog.log(limit = 10, filter = "no such thing anywhere").matching)
+
+        /* The earliest page. */
+        started = System.nanoTime()
+        val last = SubmissionLog.log(limit = 5000, before = 10_001L)
+        val paging = (System.nanoTime() - started) / 1_000_000
+        assertEquals((10_000L downTo 5001L).toList(), last.entries.map { it.id })
+        assertEquals(SubmissionLog.MAX_KEPT - 5000, last.newer)
+        assertTrue(paging < 3000, "a page of the full log took $paging ms")
+
+        /* A verdict for one of them is still taken note of at once. */
+        started = System.nanoTime()
+        for (i in 5001..count step 97) if (i % 10 != 0) SubmissionLog.verdict("submission-$i", ApiVerdictStatus.CORRECT)
+        val verdicts = (System.nanoTime() - started) / 1_000_000
+        assertTrue(verdicts < 3000, "the verdicts took $verdicts ms")
+        assertEquals(ApiVerdictStatus.CORRECT, SubmissionLog.entry(5001L + 97L)!!.verdictNow)
+        println("full submission log: adding $adding ms, filter $filtering ms, page $paging ms, verdicts $verdicts ms")
+    }
+
+    @Test
+    @DisplayName("files with many more entries than are kept: the latest ones are read, and new entries get the numbers that follow")
+    fun largeFiles() {
+        val folder = Files.createTempDirectory("dres-submission-log")
+        try {
+            /* Two files as the log writes them, with two and a half times the entries that are kept; some entries have a second line (their verdict has changed). */
+            val count = SubmissionLog.MAX_KEPT * 5 / 2
+            val half = count / 2
+            fun line(id: Int, verdictNow: String? = null) =
+                "{\"id\":$id,\"timestamp\":${t0 + id},\"outcome\":\"ACCEPTED\",\"address\":\"$home\",\"evaluationId\":\"evaluation-1\",\"evaluation\":\"VBS 2027\",\"taskId\":\"task-1\",\"task\":\"kis-1\"," +
+                    "\"user\":\"user${id % 100}\",\"team\":\"team${id % 50}\",\"answers\":[{\"item\":\"video_${id % 5000}\",\"start\":1000,\"end\":2000}],\"verdict\":\"INDETERMINATE\"," +
+                    (verdictNow?.let { "\"verdictNow\":\"$it\",\"verdictChanged\":${t0 + id + 5}," } ?: "") + "\"submissionId\":\"submission-$id\",\"client\":\"vitrivr/1.0\"}"
+            Files.newBufferedWriter(folder.resolve("submissions.1.jsonl")).use { writer ->
+                for (id in 1..half) { writer.write(line(id)); writer.newLine() }
+            }
+            Files.newBufferedWriter(folder.resolve("submissions.jsonl")).use { writer ->
+                for (id in half + 1..count) {
+                    writer.write(line(id)); writer.newLine()
+                    if (id % 1000 == 0) { writer.write(line(id - 500, "CORRECT")); writer.newLine() }
+                }
+                /* The verdict of a very early submission, which is not kept anymore. */
+                writer.write(line(7, "WRONG")); writer.newLine()
+            }
+            val started = System.nanoTime()
+            SubmissionLog.configure(folder)
+            val reading = (System.nanoTime() - started) / 1_000_000
+            val log = SubmissionLog.log(limit = 3)
+            assertEquals(SubmissionLog.MAX_KEPT, log.total)
+            assertEquals(SubmissionLog.MAX_KEPT, log.accepted)
+            assertEquals(listOf(count.toLong(), count - 1L, count - 2L), log.entries.map { it.id })
+            /* The latest ones are kept, in the order of their numbers. */
+            assertNull(SubmissionLog.entry(7L))
+            assertNull(SubmissionLog.entry((count - SubmissionLog.MAX_KEPT).toLong()))
+            assertNotNull(SubmissionLog.entry((count - SubmissionLog.MAX_KEPT + 1).toLong()))
+            assertEquals(ApiVerdictStatus.CORRECT, SubmissionLog.entry(count - 500L)!!.verdictNow)
+            assertNull(SubmissionLog.entry(count - 499L)!!.verdictNow)
+            val oldest = SubmissionLog.log(limit = 2, before = (count - SubmissionLog.MAX_KEPT + 3).toLong())
+            assertEquals(listOf(count - SubmissionLog.MAX_KEPT + 2L, count - SubmissionLog.MAX_KEPT + 1L), oldest.entries.map { it.id })
+            assertTrue(SubmissionLog.knows("submission-$count"))
+            assertFalse(SubmissionLog.knows("submission-7"))
+            /* The next entry gets the number after the last one. */
+            SubmissionLog.accepted(attempt(time = t0 + count + 1), "submission-next", ApiVerdictStatus.WRONG)
+            assertEquals(count + 1L, SubmissionLog.log(limit = 1).entries.single().id)
+            assertTrue(reading < 60_000, "reading $count entries took $reading ms")
+            println("submission log: reading ${count + count / 2000 + 1} lines took $reading ms")
+        } finally {
+            SubmissionLog.reset()
+            deleteFolder(folder)
+        }
     }
 
     @Test
@@ -550,9 +717,13 @@ class SubmissionLogTest {
         val folder = Files.createTempDirectory("dres-submission-log")
         try {
             SubmissionLog.configure(folder)
+            /* The size at which the file is started anew, made small for the test (it is 128 MB). */
+            assertEquals(SubmissionLog.MAX_FILE_BYTES, SubmissionLog.maxFileBytes)
+            val size = 2L * 1024L * 1024L
+            SubmissionLog.maxFileBytes = size
             /* About 400 bytes per entry: more than the file takes. */
             val text = "t".repeat(190)
-            val count = (SubmissionLog.MAX_FILE_BYTES / 380L).toInt() + 3000
+            val count = (size / 380L).toInt() + 3000
             for (i in 0 until count) {
                 SubmissionLog.accepted(attempt(time = t0 + i, item = null, text = text), "submission-$i", ApiVerdictStatus.WRONG)
             }
@@ -562,15 +733,16 @@ class SubmissionLogTest {
             val current = folder.resolve("submissions.jsonl")
             assertTrue(Files.isRegularFile(previous))
             assertTrue(Files.isRegularFile(current))
-            assertTrue(Files.size(previous) > SubmissionLog.MAX_FILE_BYTES)
-            assertTrue(Files.size(previous) < SubmissionLog.MAX_FILE_BYTES + 2000)
-            assertTrue(Files.size(current) < SubmissionLog.MAX_FILE_BYTES)
+            assertTrue(Files.size(previous) > size)
+            assertTrue(Files.size(previous) < size + 2000)
+            assertTrue(Files.size(current) < size)
             assertEquals(count, Files.readAllLines(previous).size + Files.readAllLines(current).size)
 
-            /* Both files are read; the latest entries are kept. */
+            /* Both files are read. */
             SubmissionLog.configure(folder)
+            assertTrue(SubmissionLog.MAX_FILE_BYTES >= 100L * 1024L * 1024L)
             val log = SubmissionLog.log(limit = 1)
-            assertEquals(minOf(count, SubmissionLog.MAX_KEPT), log.total)
+            assertEquals(count, log.total)
             assertEquals("submission-${count - 1}", log.entries.single().submissionId)
             assertEquals(count.toLong(), log.entries.single().id)
         } finally {

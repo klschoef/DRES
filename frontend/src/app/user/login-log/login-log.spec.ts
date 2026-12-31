@@ -1,4 +1,4 @@
-import { describeClient, describeSpan, filterAttempts, formatSpan, isFailure, LoginAttempt, logoffQuestion, OUTCOME_LABELS } from './login-log';
+import { describeClient, describeSpan, formatSpan, isFailure, LoginAttempt, logoffQuestion, OUTCOME_LABELS } from './login-log';
 
 describe('login log (what the page makes of the log)', () => {
   const attempts: LoginAttempt[] = [
@@ -18,16 +18,6 @@ describe('login log (what the page makes of the log)', () => {
     expect(isFailure('REPLACED')).toBeFalse();
     expect(OUTCOME_LABELS['LOGGED_OFF']).toBe('Logged off');
     expect(OUTCOME_LABELS['REPLACED']).toBe('Ended by a new login');
-    const ended: LoginAttempt[] = [
-      { id: 9, timestamp: 9, username: 'aurora1', address: '192.0.2.10', outcome: 'REPLACED', note: 'The user has logged in again, from 203.0.113.5; only the latest login of a user counts.' },
-      { id: 8, timestamp: 8, username: 'borealis2', address: '192.0.2.11', outcome: 'LOGGED_OFF', by: 'root' },
-    ];
-    expect(filterAttempts(ended, '', true)).toEqual([]);
-    /* Found by the reason, by who did it and by what the page calls it. */
-    expect(filterAttempts(ended, '203.0.113.5', false).map((a) => a.id)).toEqual([9]);
-    expect(filterAttempts(ended, 'root', false).map((a) => a.id)).toEqual([8]);
-    expect(filterAttempts(ended, 'new login', false).map((a) => a.id)).toEqual([9]);
-    expect(filterAttempts(ended, 'logged off', false).map((a) => a.id)).toEqual([8]);
   });
 
   it('asks before a client is logged off, naming the user, the address and the client', () => {
@@ -35,29 +25,6 @@ describe('login log (what the page makes of the log)', () => {
       'Log off aurora1 (from 192.0.2.10, Chrome on Windows)? This client then has to log in again. Until it does, what it sends is refused, submissions included.'
     );
     expect(logoffQuestion({ id: 4, timestamp: 1, username: 'aurora2', address: '2001:db8::7', outcome: 'SUCCESS', active: true })).toContain('Log off aurora2 (from 2001:db8::7)?');
-  });
-
-  it('shows everything without a filter', () => {
-    expect(filterAttempts(attempts, '', false)).toEqual(attempts);
-    expect(filterAttempts(attempts, '   ', false).length).toBe(5);
-    expect(filterAttempts(null, 'x', true)).toEqual([]);
-  });
-
-  it('filters by user, address, role, result, client and who has lifted a lock, whatever the case', () => {
-    expect(filterAttempts(attempts, 'AURORA', false).map((a) => a.username)).toEqual(['aurora1', 'aurora2']);
-    expect(filterAttempts(attempts, '198.51', false).length).toBe(2);
-    expect(filterAttempts(attempts, 'participant', false).map((a) => a.username)).toEqual(['aurora1']);
-    expect(filterAttempts(attempts, 'wrong pass', false).map((a) => a.timestamp)).toEqual([4]);
-    expect(filterAttempts(attempts, 'refused', false).map((a) => a.timestamp)).toEqual([5]);
-    expect(filterAttempts(attempts, 'curl', false).map((a) => a.timestamp)).toEqual([4]);
-    expect(filterAttempts(attempts, 'root', false).map((a) => a.username)).toEqual(['aurora2']);
-    expect(filterAttempts(attempts, 'no such thing', false)).toEqual([]);
-  });
-
-  it('shows only what did not get in, if asked to', () => {
-    expect(filterAttempts(attempts, '', true).map((a) => a.outcome)).toEqual(['LOCKED', 'WRONG_PASSWORD', 'UNKNOWN_USER']);
-    expect(filterAttempts(attempts, 'admin', true).length).toBe(2);
-    expect(filterAttempts(attempts, 'aurora', true)).toEqual([]);
   });
 
   it('writes how long a lock still lasts', () => {

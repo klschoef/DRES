@@ -43,9 +43,11 @@ import java.nio.file.StandardOpenOption
  * logged in; a lock is only about new logins.
  *
  * **The log.** The most recent [MAX_KEPT] attempts are kept in memory and written to the file `logins.jsonl` in the
- * audit folder (one attempt per line, the file before it is kept as `logins.1.jsonl`), from which they are read
- * again when the server starts. The password is never part of an entry. Attempts that are refused while a lock lasts
- * make a single entry, so that a program that keeps trying cannot flood the log.
+ * audit folder (one attempt per line; the file is started anew at [MAX_FILE_BYTES], and the one before it is kept as
+ * `logins.1.jsonl`), from which they are read again when the server starts. The password is never part of an entry.
+ * Attempts that are refused while a lock lasts make a single entry, so that a program that keeps trying cannot flood
+ * the log. One answer hands out [MAX_LIMIT] entries at most; the filter looks at all that are kept, and the entries
+ * beyond the most recent ones are reached a page at a time.
  *
  * @version 1.0.0
  */
@@ -53,14 +55,31 @@ object LoginGuard {
 
     private val LOGGER = LoggerFactory.getLogger(LoginGuard::class.java)
 
-    /** The number of attempts that are kept in memory (and handed out at most). */
-    const val MAX_KEPT = 5_000
+    /** The number of attempts that are kept in memory. */
+    const val MAX_KEPT = 50_000
+
+    /** The number of attempts that are handed out at most with one answer. */
+    const val MAX_LIMIT = 5_000
 
     /** The number of user names and addresses with failed attempts that are kept track of. */
     const val MAX_TRACKED = 20_000
 
-    /** The size at which the file of the log is started anew (bytes). */
-    const val MAX_FILE_BYTES = 5L * 1024L * 1024L
+    /**
+     * The size at which the file of the log is started anew (bytes). The file before it is kept, so what is read when
+     * the server starts is at least this much: more than [MAX_KEPT] entries, however long they are.
+     */
+    const val MAX_FILE_BYTES = 32L * 1024L * 1024L
+
+    /** What the log calls the outcomes; the filter of the log finds an entry by these words as well. */
+    private val OUTCOME_WORDS = mapOf(
+        ApiLoginOutcome.SUCCESS to "Logged in",
+        ApiLoginOutcome.WRONG_PASSWORD to "Wrong password",
+        ApiLoginOutcome.UNKNOWN_USER to "Unknown user",
+        ApiLoginOutcome.LOCKED to "Refused (locked)",
+        ApiLoginOutcome.UNLOCKED to "Lock lifted",
+        ApiLoginOutcome.LOGGED_OFF to "Logged off",
+        ApiLoginOutcome.REPLACED to "Ended by a new login"
+    )
 
     /** User names and descriptions of clients are shortened to this many characters. */
     private const val MAX_NAME = 64
@@ -109,6 +128,13 @@ object LoginGuard {
     /** The number the next entry of the log gets. Guarded by this. */
     private var nextId = 1L
 
+    /** The texts the entries have in common (user names, addresses, clients): one copy for all of them. */
+    private val shared = LogFiles.Shared()
+
+    /** The size at which the file is started anew: [MAX_FILE_BYTES], unless a test sets a smaller one. */
+    @Volatile
+    internal var maxFileBytes = MAX_FILE_BYTES
+
     /** Whose turn it is: attempts with the same user name from the same address wait for one of these (see [oneAtATime]). */
     private val turns = Array(64) { Any() }
 
@@ -141,6 +167,7 @@ object LoginGuard {
         this.failures.clear()
         this.folder = folder
         this.attempts.clear()
+        this.shared.clear()
         this.nextId = 1L
         if (folder != null) {
             /* The attempts that were refused during a lock are one entry; the file has a line for each state of it that was written. */
@@ -161,22 +188,46 @@ object LoginGuard {
                                 val id = "${attempt.timestamp}\n${attempt.username}\n${attempt.address}"
                                 val known = refused[id]
                                 if (known != null) {
-                                    if (attempt.repeats > known.attempt.repeats) known.attempt = attempt
+                                    if (attempt.repeats > known.attempt.repeats) known.attempt = this.share(attempt)
                                     continue
                                 }
-                                refused[id] = Entry(attempt).also { this.attempts.addLast(it) }
+                                refused[id] = Entry(this.share(attempt)).also { this.attempts.addLast(it) }
                             } else {
-                                this.attempts.addLast(Entry(attempt))
+                                this.attempts.addLast(Entry(this.share(attempt)))
                             }
                             /* New entries get numbers beyond the ones there are, so that a number never stands for two entries. */
                             attempt.id?.let { if (it >= this.nextId) this.nextId = it + 1L }
-                            while (this.attempts.size > MAX_KEPT) this.attempts.removeFirst()
+                            while (this.attempts.size > MAX_KEPT) {
+                                val dropped = this.attempts.removeFirst().attempt
+                                if (dropped.outcome == ApiLoginOutcome.LOCKED) refused.remove("${dropped.timestamp}\n${dropped.username}\n${dropped.address}")
+                            }
                         }
                     }
                 } catch (e: Exception) {
                     LOGGER.warn("The login log $file could not be read: ${e.message}")
                 }
             }
+            this.number()
+        }
+    }
+
+    /**
+     * Gives the entries that have no number one, and makes sure that the numbers go up from entry to entry: the log
+     * is handed out a page at a time by these numbers. Entries from before there were numbers (they are the earliest
+     * ones) get the numbers below the first one that exists, down to zero and below. The caller holds the lock.
+     */
+    private fun number() {
+        var next: Long? = null
+        val backwards = this.attempts.listIterator(this.attempts.size)
+        while (backwards.hasPrevious()) {
+            val entry = backwards.previous()
+            val id = entry.attempt.id
+            val below = next
+            if (id == null || (below != null && id >= below)) {
+                /* No number, or one that is out of order (a file that was put together by hand): the one below the entry after it. */
+                entry.attempt = entry.attempt.copy(id = (below ?: this.nextId) - 1L)
+            }
+            next = entry.attempt.id
         }
     }
 
@@ -311,24 +362,73 @@ object LoginGuard {
     /**
      * Returns the log for the administrators.
      *
-     * @param limit The number of attempts to return at most (the most recent ones).
+     * @param limit The number of attempts to return at most (the most recent ones that match).
      * @param active The numbers of the entries of the logins whose sessions still exist: these are marked as active.
      * @param own The number of the entry of the login of whoever asks; it is marked as their own.
      * @param activeOnly True to return only the logins whose sessions still exist.
      * @param sessions The number of sessions there are at the moment.
+     * @param filter Only entries that contain this text are returned (in the user name, the address, the role, the
+     * outcome, the client, who has lifted a lock or logged a client off, or the note); upper and lower case do not
+     * matter. Null or blank for all.
+     * @param failedOnly True to return only the attempts that did not get in.
+     * @param before Only entries with a smaller number than this are returned, i.e., entries from before that one:
+     * this is how the entries beyond the most recent ones are reached, a page at a time. Null for the most recent.
      */
-    @Synchronized
-    fun log(limit: Int = MAX_KEPT, now: Long = System.currentTimeMillis(), active: Set<Long> = emptySet(), own: Long? = null, activeOnly: Boolean = false, sessions: Int = 0): ApiLoginLog {
-        val count = limit.coerceIn(0, MAX_KEPT)
-        val recent = ArrayList<ApiLoginAttempt>(minOf(count, this.attempts.size))
-        val iterator = this.attempts.listIterator(this.attempts.size)
-        while (iterator.hasPrevious() && recent.size < count) {
-            val attempt = iterator.previous().attempt
+    fun log(
+        limit: Int = MAX_LIMIT,
+        now: Long = System.currentTimeMillis(),
+        active: Set<Long> = emptySet(),
+        own: Long? = null,
+        activeOnly: Boolean = false,
+        sessions: Int = 0,
+        filter: String? = null,
+        failedOnly: Boolean = false,
+        before: Long? = null
+    ): ApiLoginLog {
+        /* The entries are looked through without holding the lock, so that no login waits for it: what an entry says is never changed, only replaced. */
+        val snapshot: Array<ApiLoginAttempt?>
+        val locks: List<ApiLoginLock>
+        val maxAttempts: Int
+        val lockSeconds: Int
+        synchronized(this) {
+            snapshot = arrayOfNulls(this.attempts.size)
+            var index = 0
+            for (entry in this.attempts) snapshot[index++] = entry.attempt
+            locks = this.locks(now)
+            maxAttempts = this.maxAttempts
+            lockSeconds = (this.lockMs / 1000L).toInt()
+        }
+        val count = limit.coerceIn(0, MAX_LIMIT)
+        val needle = filter?.trim()?.takeIf { it.isNotEmpty() }
+        val recent = ArrayList<ApiLoginAttempt>(minOf(count, snapshot.size))
+        var matching = 0
+        var newer = 0
+        for (index in snapshot.indices.reversed()) {
+            val attempt = snapshot[index] ?: continue
             val isActive = attempt.outcome == ApiLoginOutcome.SUCCESS && attempt.id != null && attempt.id in active
             if (activeOnly && !isActive) continue
-            recent.add(if (isActive) attempt.copy(active = true, own = attempt.id == own) else attempt)
+            if (failedOnly && !isFailure(attempt.outcome)) continue
+            if (needle != null && !matches(attempt, needle)) continue
+            matching++
+            val id = attempt.id
+            if (before != null && (id == null || id >= before)) {
+                newer++
+            } else if (recent.size < count) {
+                recent.add(if (isActive) attempt.copy(active = true, own = attempt.id == own) else attempt)
+            }
         }
-        return ApiLoginLog(recent, this.locks(now), this.attempts.size, this.maxAttempts, (this.lockMs / 1000L).toInt(), now, sessions)
+        return ApiLoginLog(recent, locks, snapshot.size, maxAttempts, lockSeconds, now, sessions, matching, newer)
+    }
+
+    /** True for the outcomes of an attempt that did not get in. */
+    fun isFailure(outcome: ApiLoginOutcome): Boolean =
+        outcome == ApiLoginOutcome.WRONG_PASSWORD || outcome == ApiLoginOutcome.UNKNOWN_USER || outcome == ApiLoginOutcome.LOCKED
+
+    /** True, if the given entry contains the given text in one of the places the filter looks at. */
+    private fun matches(attempt: ApiLoginAttempt, needle: String): Boolean {
+        fun has(text: String?) = text != null && text.contains(needle, ignoreCase = true)
+        return has(attempt.username) || has(attempt.address) || has(attempt.role?.name) || has(OUTCOME_WORDS[attempt.outcome]) || has(attempt.outcome.name) ||
+            has(attempt.client) || has(attempt.by) || has(attempt.note)
     }
 
     /** Returns the locks that are in place at the moment, the one that ends last first. */
@@ -402,6 +502,8 @@ object LoginGuard {
         this.close()
         this.failures.clear()
         this.attempts.clear()
+        this.shared.clear()
+        this.maxFileBytes = MAX_FILE_BYTES
         this.nextId = 1L
         this.folder = null
         this.maxAttempts = 5
@@ -415,12 +517,21 @@ object LoginGuard {
 
     /** Adds an entry to the log, with a number of its own, and writes it to the file. The caller holds the lock. */
     private fun add(attempt: ApiLoginAttempt): Entry {
-        val entry = Entry(attempt.copy(id = this.nextId++))
+        val entry = Entry(this.share(attempt.copy(id = this.nextId++)))
         this.attempts.addLast(entry)
         while (this.attempts.size > MAX_KEPT) this.attempts.removeFirst()
         this.write(entry.attempt)
         return entry
     }
+
+    /** The given entry with the texts it has in common with other entries replaced by the copies all of them share. */
+    private fun share(attempt: ApiLoginAttempt): ApiLoginAttempt = attempt.copy(
+        username = this.shared.of(attempt.username) ?: attempt.username,
+        address = this.shared.of(attempt.address) ?: attempt.address,
+        client = this.shared.of(attempt.client),
+        by = this.shared.of(attempt.by),
+        note = this.shared.of(attempt.note)
+    )
 
     /** Appends an attempt to the file of the log; a failure to do so must not get in the way of a login. */
     private fun write(attempt: ApiLoginAttempt) {
@@ -445,7 +556,7 @@ object LoginGuard {
             writer.newLine()
             writer.flush()
             this.written += line.length + 1L
-            if (this.written > MAX_FILE_BYTES) {
+            if (this.written > this.maxFileBytes) {
                 /* The file is started anew; the one before it is kept. */
                 this.closeFile()
                 Files.move(folder.resolve(FILE_NAME), folder.resolve(PREVIOUS_FILE_NAME), StandardCopyOption.REPLACE_EXISTING)

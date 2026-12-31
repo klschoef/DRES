@@ -381,7 +381,8 @@ class LoginGuardTest {
                     "{\"timestamp\":${t0 - 4000},\"username\":\"old2\",\"address\":\"$home\",\"outcome\":\"WRONG_PASSWORD\"}\n"
             )
             LoginGuard.configure(5, 300, folder)
-            assertEquals(listOf<Long?>(null, null), LoginGuard.log().attempts.map { it.id })
+            /* Entries without numbers get the ones below the first number there is, so that the log can be handed out a page at a time. */
+            assertEquals(listOf<Long?>(0L, -1L), LoginGuard.log().attempts.map { it.id })
             assertEquals(1L, LoginGuard.record("aurora1", home, ApiLoginOutcome.SUCCESS, null, t0) { ApiRole.PARTICIPANT })
             assertEquals(2L, LoginGuard.ended("aurora1", home, ApiLoginOutcome.REPLACED, ApiRole.PARTICIPANT, null, note = "why", now = t0 + 10))
             assertEquals(3L, LoginGuard.record("aurora1", elsewhere, ApiLoginOutcome.SUCCESS, null, t0 + 20) { ApiRole.PARTICIPANT })
@@ -396,7 +397,9 @@ class LoginGuardTest {
 
             LoginGuard.configure(5, 300, folder)
             assertEquals(before, LoginGuard.log(now = t0))
-            assertEquals(listOf(3L, 2L, 1L, null, null), LoginGuard.log().attempts.map { it.id })
+            assertEquals(listOf<Long?>(3L, 2L, 1L, 0L, -1L), LoginGuard.log().attempts.map { it.id })
+            assertEquals(listOf("old1", "old2"), LoginGuard.log(before = 1L).attempts.map { it.username }.reversed())
+            assertEquals(listOf("old1"), LoginGuard.log(before = 0L).attempts.map { it.username })
             /* A number never stands for two entries: an old login is not taken for a new one that has not ended. */
             assertEquals(4L, LoginGuard.record("borealis2", home, ApiLoginOutcome.SUCCESS, null, t0 + 1000) { ApiRole.PARTICIPANT })
             val log = LoginGuard.log(active = setOf(4L))
@@ -545,32 +548,148 @@ class LoginGuardTest {
     }
 
     @Test
+    @DisplayName("the server filters the log: by user, address, role, outcome (as the page calls it), client and note; failed attempts only")
+    fun filterOfTheLog() {
+        LoginGuard.record("aurora1", home, ApiLoginOutcome.SUCCESS, "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0", t0) { ApiRole.PARTICIPANT }
+        LoginGuard.record("Aurora2", elsewhere, ApiLoginOutcome.WRONG_PASSWORD, "vitrivr/1.0", t0 + 1) { ApiRole.PARTICIPANT }
+        LoginGuard.record("nobody", elsewhere, ApiLoginOutcome.UNKNOWN_USER, null, t0 + 2)
+        LoginGuard.record("judge1", home, ApiLoginOutcome.SUCCESS, "curl/8.5", t0 + 3) { ApiRole.JUDGE }
+        LoginGuard.ended("aurora1", home, ApiLoginOutcome.REPLACED, ApiRole.PARTICIPANT, null, note = "this login was ended by a later login of the same user", now = t0 + 4)
+        LoginGuard.ended("judge1", home, ApiLoginOutcome.LOGGED_OFF, ApiRole.JUDGE, "curl/8.5", by = "admin", now = t0 + 5)
+        repeat(3) { LoginGuard.failed("admin", elsewhere, t0 + 10 + it) }
+        LoginGuard.record("admin", elsewhere, ApiLoginOutcome.LOCKED, null, t0 + 20) { ApiRole.ADMIN }
+
+        fun users(filter: String?, failedOnly: Boolean = false) = LoginGuard.log(now = t0 + 100, filter = filter, failedOnly = failedOnly).attempts.map { it.username }
+        assertEquals(7, users(null).size)
+        assertEquals(7, users("   ").size)
+        assertEquals(listOf("aurora1", "Aurora2", "aurora1"), users("AURORA"))
+        assertEquals(listOf("admin", "nobody", "Aurora2"), users(elsewhere))
+        assertEquals(listOf("judge1", "judge1"), users("judge"))
+        assertEquals(listOf("aurora1", "Aurora2", "aurora1"), users("participant"))
+        /* The outcome, by the words of the page and by its name. */
+        assertEquals(listOf("judge1", "aurora1"), users("logged in"))
+        assertEquals(listOf("Aurora2"), users("wrong password"))
+        assertEquals(listOf("Aurora2"), users("WRONG_PASS"))
+        assertEquals(listOf("nobody"), users("unknown user"))
+        assertEquals(listOf("admin"), users("refused"))
+        assertEquals(listOf("judge1"), users("logged off"))
+        assertEquals(listOf("aurora1"), users("ended by a new login"))
+        assertEquals(listOf("aurora1"), users("later login"))
+        /* The client, and who has logged somebody off. */
+        assertEquals(listOf("aurora1"), users("firefox"))
+        assertEquals(listOf("judge1", "judge1"), users("curl"))
+        assertEquals(listOf("admin", "judge1"), users("admin"))
+        assertTrue(users("no such thing").isEmpty())
+        /* What did not get in. */
+        assertEquals(listOf("admin", "nobody", "Aurora2"), users(null, failedOnly = true))
+        assertEquals(listOf("Aurora2"), users("aurora", failedOnly = true))
+
+        val log = LoginGuard.log(limit = 1, now = t0 + 100, filter = "aurora")
+        assertEquals(1, log.attempts.size); assertEquals(3, log.matching); assertEquals(7, log.total); assertEquals(0, log.newer)
+        /* Together with the logins that have not ended. */
+        val first = LoginGuard.log(now = t0 + 100).attempts.last().id!!
+        val judge = LoginGuard.log(now = t0 + 100, filter = "judge1").attempts.last().id!!
+        val active = LoginGuard.log(now = t0 + 100, active = setOf(first, judge), activeOnly = true, filter = "judge")
+        assertEquals(listOf("judge1"), active.attempts.map { it.username }); assertEquals(1, active.matching)
+        assertTrue(active.attempts.single().active)
+        assertTrue(LoginGuard.log(now = t0 + 100, active = setOf(first, judge), activeOnly = true, failedOnly = true).attempts.isEmpty())
+    }
+
+    @Test
+    @DisplayName("the entries beyond the most recent ones are reached a page at a time: those before a certain entry")
+    fun pagesOfTheLog() {
+        for (i in 1..23) {
+            LoginGuard.record(if (i % 2 == 0) "aurora2" else "aurora1", home, if (i % 4 == 0) ApiLoginOutcome.WRONG_PASSWORD else ApiLoginOutcome.SUCCESS, null, t0 + i) { ApiRole.PARTICIPANT }
+        }
+        val first = LoginGuard.log(limit = 10, now = t0 + 100)
+        assertEquals((23L downTo 14L).toList(), first.attempts.map { it.id })
+        assertEquals(23, first.matching); assertEquals(0, first.newer); assertEquals(23, first.total)
+        val second = LoginGuard.log(limit = 10, now = t0 + 100, before = first.attempts.last().id)
+        assertEquals((13L downTo 4L).toList(), second.attempts.map { it.id })
+        assertEquals(23, second.matching); assertEquals(10, second.newer)
+        val third = LoginGuard.log(limit = 10, now = t0 + 100, before = second.attempts.last().id)
+        assertEquals(listOf(3L, 2L, 1L), third.attempts.map { it.id })
+        assertEquals(20, third.newer)
+        assertTrue(LoginGuard.log(limit = 10, now = t0 + 100, before = 1L).attempts.isEmpty())
+        assertEquals(23, LoginGuard.log(limit = 10, now = t0 + 100, before = 1L).newer)
+        assertEquals(first, LoginGuard.log(limit = 10, now = t0 + 100, before = Long.MAX_VALUE))
+
+        /* Pages of what matches. */
+        val failed = LoginGuard.log(limit = 2, now = t0 + 100, failedOnly = true, before = 20L)
+        assertEquals(listOf(16L, 12L), failed.attempts.map { it.id })
+        assertEquals(5, failed.matching); assertEquals(1, failed.newer)
+        val aurora1 = LoginGuard.log(limit = 3, now = t0 + 100, filter = "aurora1", before = 19L)
+        assertEquals(listOf(17L, 15L, 13L), aurora1.attempts.map { it.id })
+        assertEquals(12, aurora1.matching); assertEquals(3, aurora1.newer)
+        /* The logins that have not ended are marked on every page. */
+        val marked = LoginGuard.log(limit = 3, now = t0 + 100, active = setOf(13L, 15L), own = 15L, before = 16L)
+        assertEquals(listOf(true, false, true), marked.attempts.map { it.active })
+        assertEquals(listOf(true, false, false), marked.attempts.map { it.own })
+    }
+
+    @Test
     @DisplayName("neither the log nor its file grows without limit")
     fun limits() {
         val folder = Files.createTempDirectory("dres-login-log-")
         try {
             LoginGuard.configure(3, 10, folder)
-            val count = 60_000
+            /* The file is started anew at 32 MB; for the test, at a size that the entries of the test exceed several times. */
+            assertTrue(LoginGuard.MAX_FILE_BYTES >= 32L * 1024L * 1024L)
+            assertEquals(LoginGuard.MAX_FILE_BYTES, LoginGuard.maxFileBytes)
+            val size = 3L * 1024L * 1024L
+            LoginGuard.maxFileBytes = size
+            val count = LoginGuard.MAX_KEPT + 10_000
+            var started = System.nanoTime()
             for (i in 0 until count) {
-                LoginGuard.record("user$i", "203.0.113.${i % 250}", ApiLoginOutcome.UNKNOWN_USER, "a client that says quite a lot about itself, as browsers do", t0 + i)
+                LoginGuard.record("user$i", "203.0.113.${i % 250}", if (i % 3 == 0) ApiLoginOutcome.SUCCESS else ApiLoginOutcome.UNKNOWN_USER, "a client that says quite a lot about itself, as browsers do", t0 + i)
             }
+            val adding = (System.nanoTime() - started) / 1_000_000
+            /* One answer hands out so many at most; all of them are kept. */
             val log = LoginGuard.log(Int.MAX_VALUE, t0 + count)
-            assertEquals(LoginGuard.MAX_KEPT, log.attempts.size)
+            assertEquals(LoginGuard.MAX_LIMIT, log.attempts.size)
             assertEquals(LoginGuard.MAX_KEPT, log.total)
+            assertEquals(LoginGuard.MAX_KEPT, log.matching)
+            assertEquals(0, log.newer)
             assertEquals("user${count - 1}", log.attempts.first().username)
+            assertEquals(50_000, LoginGuard.MAX_KEPT)
+
+            /* The filter looks at all of them, and the earliest are reached page by page. */
+            started = System.nanoTime()
+            val found = LoginGuard.log(10, t0 + count, filter = "user10007")
+            val filtering = (System.nanoTime() - started) / 1_000_000
+            assertEquals(listOf("user10007"), found.attempts.map { it.username })
+            assertEquals(1, found.matching)
+            assertTrue(LoginGuard.log(10, t0 + count, filter = "user9999").attempts.isEmpty(), "the first ten thousand are not kept anymore")
+            val earliest = LoginGuard.log(3, t0 + count, before = 10_004L)
+            assertEquals(listOf("user10002", "user10001", "user10000"), earliest.attempts.map { it.username })
+            assertEquals(LoginGuard.MAX_KEPT - 3, earliest.newer)
+            assertEquals(LoginGuard.MAX_KEPT, earliest.matching)
+            assertTrue(filtering < 3000, "looking through the full log took $filtering ms")
+            /* The entries share the texts they have in common. */
+            assertTrue(log.attempts[0].client === log.attempts[1].client)
+            assertTrue(log.attempts[0].address === log.attempts[250].address)
+
             LoginGuard.close()
             val current = folder.resolve("logins.jsonl"); val previous = folder.resolve("logins.1.jsonl")
-            assertTrue(Files.exists(previous), "the file is started anew at ${LoginGuard.MAX_FILE_BYTES} bytes, the one before it is kept")
-            assertTrue(Files.size(previous) <= LoginGuard.MAX_FILE_BYTES + 1024)
-            assertTrue(!Files.exists(current) || Files.size(current) <= LoginGuard.MAX_FILE_BYTES + 1024)
+            assertTrue(Files.exists(previous), "the file is started anew, the one before it is kept")
+            assertTrue(Files.size(previous) <= size + 1024)
+            assertTrue(!Files.exists(current) || Files.size(current) <= size + 1024)
             assertEquals(2, Files.list(folder).use { it.count() }.toInt().coerceAtMost(2))
 
-            /* After a restart, the latest entries are there again. */
+            /* After a restart, the latest entries are there again: as many as the two files hold. */
             LoginGuard.reset()
+            started = System.nanoTime()
             LoginGuard.configure(3, 10, folder)
+            val reading = (System.nanoTime() - started) / 1_000_000
             val again = LoginGuard.log(10, t0 + count)
-            assertEquals(LoginGuard.MAX_KEPT, again.total)
+            val lines = (Files.readAllLines(previous).size + (if (Files.exists(current)) Files.readAllLines(current).size else 0))
+            assertEquals(lines, again.total)
+            assertTrue(again.total >= 10_000, "after the restart, ${again.total} entries are there")
             assertEquals("user${count - 1}", again.attempts.first().username)
+            assertEquals(count.toLong(), again.attempts.first().id)
+            /* The next entry gets the number that follows. */
+            assertEquals(count + 1L, LoginGuard.record("next", home, ApiLoginOutcome.SUCCESS, null, t0 + count + 1))
+            println("full login log: adding $count entries $adding ms, filter $filtering ms, reading ${again.total} entries $reading ms")
         } finally {
             LoginGuard.reset()
             folder.toFile().deleteRecursively()

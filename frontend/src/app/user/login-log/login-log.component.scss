@@ -18,7 +18,7 @@
   }
 
   .ll-limit {
-    width: 8rem;
+    width: 9.5rem;
   }
 }
 
@@ -36,10 +36,20 @@
 
 h2 {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   margin: 1rem 0 0.4rem 0;
   font-size: 1.15rem;
+
+  .ll-spacer {
+    flex: 1 1 auto;
+  }
+
+  /* The buttons that lead through the pages, in the size of ordinary text. */
+  .ll-pager {
+    font-weight: normal;
+  }
 
   .ll-count {
     font-size: 0.85rem;

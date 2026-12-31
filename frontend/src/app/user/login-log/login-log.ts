@@ -7,7 +7,7 @@ export type LoginOutcome = 'SUCCESS' | 'WRONG_PASSWORD' | 'UNKNOWN_USER' | 'LOCK
 
 /** An attempt to log in. The server leaves out what has its usual value: no role, one attempt, not logged in anymore. */
 export interface LoginAttempt {
-  /** The number of the entry; entries from before there were numbers have none. */
+  /** The number of the entry; later entries have larger numbers. */
   id?: number;
   timestamp: number;
   username: string;
@@ -45,6 +45,10 @@ export interface LoginLog {
   now: number;
   /** The number of clients that are logged in (left out if none). */
   sessions?: number;
+  /** The number of entries the server keeps that match what was asked for; the attempts may be fewer. */
+  matching?: number;
+  /** The number of matching entries that are more recent than the attempts (0, unless entries before a certain one were asked for). */
+  newer?: number;
 }
 
 /** What the page says for each outcome. */
@@ -61,23 +65,6 @@ export const OUTCOME_LABELS: { [outcome: string]: string } = {
 /** True for the outcomes of an attempt that did not get in. */
 export function isFailure(outcome: LoginOutcome): boolean {
   return outcome === 'WRONG_PASSWORD' || outcome === 'UNKNOWN_USER' || outcome === 'LOCKED';
-}
-
-/**
- * The attempts the page shows: those that contain the text of the filter (in the user name, the address, the role,
- * the outcome or the client) and, if asked for, only what did not get in.
- */
-export function filterAttempts(attempts: LoginAttempt[], filter: string, failedOnly: boolean): LoginAttempt[] {
-  const needle = (filter ?? '').trim().toLowerCase();
-  return (attempts ?? []).filter((a) => {
-    if (failedOnly && !isFailure(a.outcome)) {
-      return false;
-    }
-    if (needle.length === 0) {
-      return true;
-    }
-    return [a.username, a.address, a.role, OUTCOME_LABELS[a.outcome] ?? a.outcome, a.client, a.by, a.note].some((text) => (text ?? '').toLowerCase().includes(needle));
-  });
 }
 
 /**

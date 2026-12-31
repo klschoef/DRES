@@ -28,6 +28,11 @@ export interface SubmissionViewDialogData {
   /** What the dialog says while the submission is on its way, e.g., "aurora1 · v_00123 · 0:10.0–0:12.0". */
   title?: string;
   /**
+   * What the client has sent, a line per answer, as the log has it. The dialog lists it where the server has nothing
+   * to show for the entry (a video it does not know, for one).
+   */
+  sent?: string[];
+  /**
    * If given, the submission can be rated in the dialog as long as it waits for its verdict; it returns what the
    * server says about it.
    */
@@ -59,10 +64,18 @@ export function hasDescription(view: Pick<SubmissionView, 'task' | 'taskDescript
   return description.length > 0 && description !== (view?.task?.trim() ?? '');
 }
 
-/** What was submitted, in a line: the item and the segment, or the text. Several answers are joined. */
-export function describeView(view: Pick<SubmissionView, 'answerSet'>): string {
+/**
+ * What was submitted, in a line: the item and the segment, or the text. Several answers are joined.
+ *
+ * @param sent What the client has sent, as the log has it: it stands in where the view has no answer to show.
+ */
+export function describeView(view: Pick<SubmissionView, 'answerSet'>, sent?: string[]): string {
   const answers = view?.answerSet?.answers ?? [];
-  return answers.length === 0 ? 'Empty submission' : answers.map((answer) => describeAnswer(answer)).join('; ');
+  if (answers.length > 0) {
+    return answers.map((answer) => describeAnswer(answer)).join('; ');
+  }
+  const lines = (sent ?? []).filter((line) => (line ?? '').trim().length > 0);
+  return lines.length > 0 ? lines.join('; ') : 'Empty submission';
 }
 
 /** How administrators call the verdicts (judges say "right" and "unclear"). */

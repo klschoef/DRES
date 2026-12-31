@@ -4883,7 +4883,7 @@
         "parameters" : [ {
           "name" : "limit",
           "in" : "query",
-          "description" : "The number of attempts to return at most (the most recent ones). Default: 500.",
+          "description" : "The number of attempts to return at most (the most recent ones that match), up to 5000. Default: 500.",
           "required" : false,
           "deprecated" : false,
           "allowEmptyValue" : false,
@@ -4900,6 +4900,37 @@
           "allowEmptyValue" : false,
           "schema" : {
             "type" : "boolean"
+          }
+        }, {
+          "name" : "filter",
+          "in" : "query",
+          "description" : "Only entries that contain this text are returned: in the user name, the address, the role, the outcome, the client, or the note. Upper and lower case do not matter.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "failed",
+          "in" : "query",
+          "description" : "If true, only attempts that did not get in are returned (wrong password, unknown user, refused).",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "name" : "before",
+          "in" : "query",
+          "description" : "Only entries with a smaller number (id) than this are returned, i.e., entries from before that one. With the number of the last entry of an answer, this returns the entries that follow it.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         } ],
         "responses" : {
@@ -6030,6 +6061,17 @@
           "schema" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }, {
+          "name" : "before",
+          "in" : "query",
+          "description" : "Only entries with a smaller number (id) than this are returned, i.e., entries from before that one. With the number of the last entry of an answer, this returns the entries that follow it.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }, {
           "name" : "filter",
@@ -7537,9 +7579,17 @@
           "sessions" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "matching" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "newer" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
-        "required" : [ "attempts", "locks", "total", "maxAttempts", "lockSeconds", "now" ]
+        "required" : [ "attempts", "locks", "total", "maxAttempts", "lockSeconds", "now", "matching", "newer" ]
       },
       "ApiLoginLogoff" : {
         "type" : "object",
@@ -9074,9 +9124,6 @@
           "last" : {
             "type" : "integer",
             "format" : "int64"
-          },
-          "hidden" : {
-            "type" : "boolean"
           }
         },
         "required" : [ "id", "timestamp", "outcome", "address" ]
@@ -9110,9 +9157,13 @@
           "now" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "newer" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
-        "required" : [ "entries", "matching", "total", "accepted", "rejected", "now" ]
+        "required" : [ "entries", "matching", "total", "accepted", "rejected", "now", "newer" ]
       },
       "ApiSubmissionView" : {
         "type" : "object",

@@ -43,6 +43,17 @@ describe('what the dialog says about a submission', () => {
     expect(describeView(two)).toContain('a red car');
   });
 
+  it('where the server has nothing to show, it describes what the client has sent', () => {
+    const empty = view({ answerSet: { id: '', status: 'INDETERMINATE', taskId: '', answers: [] } });
+    expect(describeView(empty, ['no_such_video · 0:00.000 – 0:01.000'])).toBe('no_such_video · 0:00.000 – 0:01.000');
+    expect(describeView(empty, ['first', '', '  ', 'second'])).toBe('first; second');
+    expect(describeView(empty, [])).toBe('Empty submission');
+    expect(describeView(empty, undefined)).toBe('Empty submission');
+    /* What the server can show goes first. */
+    expect(describeView(view(), ['something else'])).toContain('v_00123');
+    expect(describeView(view(), ['something else'])).not.toContain('something else');
+  });
+
   it('calls the verdicts as administrators do, and has a colour for each', () => {
     expect(verdictOf({ verdict: 'CORRECT' })).toBe('Correct');
     expect(verdictOf({ verdict: 'WRONG' })).toBe('Wrong');
@@ -68,6 +79,32 @@ describe('SubmissionViewDialogComponent', () => {
     component.ngOnInit();
     return component;
   }
+
+  it('says so when there is nothing to play, and lists what the client has sent', () => {
+    const empty = view({ answerSet: { id: '', status: 'INDETERMINATE', taskId: '', answers: [] }, verdict: undefined, waiting: false, note: 'This attempt was rejected: Task is not running. The server knows no media item named \'no_such_video\', so there is nothing to show for it.' });
+    const source = new Subject<SubmissionView>();
+    const component = open({ load: () => source.asObservable(), sent: ['no_such_video · 0:00.000 – 0:01.000', ' '] });
+    /* Not before the server has answered. */
+    expect(component.nothing).toBeFalse();
+    source.next(empty);
+    expect(component.nothing).toBeTrue();
+    expect(component.sent).toEqual(['no_such_video · 0:00.000 – 0:01.000']);
+    expect(component.what).toBe('no_such_video · 0:00.000 – 0:01.000');
+    expect(component.verdict).toBe('Rejected');
+    expect(component.ratable).toBeFalse();
+    /* An entry that came with nothing at all. */
+    const bare = open({ load: () => of(empty) });
+    expect(bare.nothing).toBeTrue();
+    expect(bare.sent).toEqual([]);
+    expect(bare.what).toBe('Empty submission');
+    /* Something to show: the viewer, not the note. */
+    expect(open({ load: () => of(view()), sent: ['v_00123'] }).nothing).toBeFalse();
+    /* A text is something to show. */
+    const text = open({ load: () => of(view({ answerSet: { id: 's', status: 'INDETERMINATE', taskId: 't', answers: [{ type: 'TEXT', text: 'forty-two' } as any] } })), sent: ['“forty-two”'] });
+    expect(text.nothing).toBeFalse();
+    expect(text.answers.length).toBe(1);
+    expect(text.what).toContain('forty-two');
+  });
 
   it('fetches the submission and hands it to the viewer of the judge view', () => {
     const source = new Subject<SubmissionView>();

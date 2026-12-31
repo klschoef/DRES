@@ -4,20 +4,20 @@
   <div class="ll-spacer"></div>
   <mat-form-field appearance="fill" class="ll-filter" subscriptSizing="dynamic">
     <mat-label>Filter</mat-label>
-    <input matInput type="text" [(ngModel)]="filterValue" (ngModelChange)="applyFilter()" placeholder="User, address, result …" />
-    <button *ngIf="filterValue" matSuffix mat-icon-button aria-label="Clear" (click)="filterValue = ''; applyFilter()">
+    <input matInput type="text" [(ngModel)]="filterValue" (ngModelChange)="filterChanged()" (keyup.enter)="changed()" placeholder="User, address, result …" />
+    <button *ngIf="filterValue" matSuffix mat-icon-button aria-label="Clear" (click)="clearFilter()">
       <mat-icon>close</mat-icon>
     </button>
   </mat-form-field>
-  <mat-slide-toggle class="ll-toggle ll-failed-only" [(ngModel)]="failedOnly" (ngModelChange)="applyFilter()">Failed only</mat-slide-toggle>
-  <mat-slide-toggle class="ll-toggle ll-active-only" [(ngModel)]="activeOnly" (ngModelChange)="refresh(true)" matTooltip="Show only the logins that have not ended: the clients that are logged in at the moment"
+  <mat-slide-toggle class="ll-toggle ll-failed-only" [(ngModel)]="failedOnly" (ngModelChange)="changed()">Failed only</mat-slide-toggle>
+  <mat-slide-toggle class="ll-toggle ll-active-only" [(ngModel)]="activeOnly" (ngModelChange)="changed()" matTooltip="Show only the logins that have not ended: the clients that are logged in at the moment"
     >Logged in only</mat-slide-toggle
   >
   <mat-slide-toggle class="ll-toggle ll-auto" [(ngModel)]="autoRefresh" matTooltip="Fetch the log every five seconds">Auto refresh</mat-slide-toggle>
   <mat-form-field appearance="fill" class="ll-limit" subscriptSizing="dynamic">
     <mat-label>Show</mat-label>
-    <mat-select [(ngModel)]="limit" (ngModelChange)="refresh(true)">
-      <mat-option *ngFor="let n of limits" [value]="n">last {{ n }}</mat-option>
+    <mat-select [(ngModel)]="limit" (ngModelChange)="changed()">
+      <mat-option *ngFor="let n of limits" [value]="n">{{ n }} per page</mat-option>
     </mat-select>
   </mat-form-field>
   <button mat-icon-button aria-label="Refresh" matTooltip="Refresh" (click)="refresh()">
@@ -62,12 +62,14 @@
   <h2>
     Attempts
     <span class="ll-count">
-      {{ rows.length }} shown<ng-container *ngIf="rows.length !== log.attempts.length"> of {{ log.attempts.length }} loaded</ng-container
-      ><ng-container *ngIf="!activeOnly && log.total > log.attempts.length"> ({{ log.total }} kept by the server)</ng-container>, {{ failures }} failed
+      {{ rows.length | number }} shown<ng-container *ngIf="log.matching > rows.length"> of {{ log.matching | number }} {{ filtered ? 'that match' : 'kept by the server' }}</ng-container
+      ><ng-container *ngIf="filtered && log.total > log.matching"> ({{ log.total | number }} kept by the server)</ng-container>, {{ failures | number }} failed
     </span>
     <span class="ll-count ll-sessions" matTooltip="The number of logins that have not ended, administrators, judges and viewers included">
       <mat-icon>devices</mat-icon>{{ log.sessions }} {{ log.sessions === 1 ? 'client' : 'clients' }} logged in
     </span>
+    <span class="ll-spacer"></span>
+    <app-log-pager class="ll-pager ll-pager-top" noun="attempts" [newer]="log.newer || 0" [shown]="rows.length" [matching]="log.matching || 0" [latest]="pages.latest" (older)="older()" (back)="newer()" (toLatest)="latest()"></app-log-pager>
   </h2>
   <table class="ll-table">
     <thead>
@@ -119,4 +121,5 @@
       </tr>
     </tbody>
   </table>
+  <app-log-pager class="ll-pager ll-pager-bottom" noun="attempts" [newer]="log.newer || 0" [shown]="rows.length" [matching]="log.matching || 0" [latest]="pages.latest" (older)="older()" (back)="newer()" (toLatest)="latest()"></app-log-pager>
 </div>

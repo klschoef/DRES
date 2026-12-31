@@ -11,7 +11,7 @@ export interface SubmissionLogAnswer {
 }
 
 /**
- * An attempt to submit. The server leaves out what has its usual value: no answers, one attempt, nothing withheld.
+ * An attempt to submit. The server leaves out what has its usual value: no answers, one attempt.
  */
 export interface SubmissionLogEntry {
   id: number;
@@ -38,8 +38,6 @@ export interface SubmissionLogEntry {
   client?: string;
   repeats?: number;
   last?: number;
-  /** True, if what was submitted is withheld: the task hides its results and is still running. */
-  hidden?: boolean;
 }
 
 /** The submission log as the server hands it out. */
@@ -51,6 +49,8 @@ export interface SubmissionLog {
   accepted: number;
   rejected: number;
   now: number;
+  /** The number of matching entries that are more recent than the entries (0, unless entries before a certain one were asked for). */
+  newer?: number;
 }
 
 /** What the page says for each verdict. */
@@ -127,12 +127,9 @@ export function attemptsOf(entries: SubmissionLogEntry[]): number {
 }
 
 /**
- * True, if there is something to look at for an entry: it names a media item or has a text, and what was submitted is
- * not withheld. (Whether the server knows the item of an attempt that was rejected, it says when asked.)
+ * What the dialog that shows an entry is called until the server has answered: who, for which task, and the first of
+ * what was submitted.
  */
-export function canView(entry: SubmissionLogEntry): boolean {
-  if (entry == null || entry.hidden) {
-    return false;
-  }
-  return (entry.answers ?? []).some((answer) => !!answer?.item || (answer?.text ?? '').trim().length > 0);
+export function viewTitle(entry: SubmissionLogEntry): string {
+  return [entry?.user, entry?.task, describeAnswers(entry)[0]].filter((part) => !!part).join(' · ');
 }

@@ -2,15 +2,20 @@ import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
-import { Subscription, timer } from 'rxjs';
+import { Subject, Subscription, timer } from 'rxjs';
+import { debounceTime } from 'rxjs/operators';
 import { AppConfig } from '../../app.config';
+import { LogPages } from '../log-pager/log-pages';
 import { ConfirmationDialogComponent, ConfirmationDialogComponentData } from '../../shared/confirmation-dialog/confirmation-dialog.component';
-import { describeClient, describeSpan, filterAttempts, formatSpan, isFailure, LoginAttempt, LoginLock, LoginLog, logoffQuestion, OUTCOME_LABELS } from './login-log';
+import { describeClient, describeSpan, formatSpan, isFailure, LoginAttempt, LoginLock, LoginLog, logoffQuestion, OUTCOME_LABELS } from './login-log';
 
 /**
  * The login log for administrators: who has tried to log in as whom, from where and with what result, and for which
  * user names logins are refused at the moment because of too many failed attempts. A lock can be lifted here, and a
  * client that is logged in can be logged off.
+ *
+ * The server keeps many more entries than a page should show (fifty thousand), so the filter is applied by the server:
+ * the page shows the most recent entries that match, and the ones before them a page at a time.
  */
 @Component({
   selector: 'app-login-log',
@@ -22,8 +27,14 @@ export class LoginLogComponent implements OnInit, OnDestroy {
   /** How often the log is fetched while the page is open (milliseconds). */
   static readonly REFRESH_MS = 5000;
 
-  /** The numbers of attempts that can be shown. */
+  /** How long the page waits after the last key before it asks the server with a new filter (milliseconds). */
+  static readonly FILTER_DELAY_MS = 300;
+
+  /** The numbers of attempts a page can have. */
   readonly limits = [200, 500, 2000, 5000];
+
+  /** Which page of the log is on display: the most recent entries, or those before a certain one. */
+  readonly pages = new LogPages();
 
   log: LoginLog | null = null;
   /** What went wrong when the log was fetched last, if anything. */
@@ -37,6 +48,9 @@ export class LoginLogComponent implements OnInit, OnDestroy {
   autoRefresh = true;
   limit = 500;
 
+  /** True, if what is shown was asked for with a filter, for failed attempts only or for the clients that are logged in only. */
+  filtered = false;
+
   /** The current time as the server has it (milliseconds); the locks count down against it. */
   now = Date.now();
 
@@ -49,6 +63,8 @@ export class LoginLogComponent implements OnInit, OnDestroy {
   private again = false;
   private refresher: Subscription | null = null;
   private ticker: Subscription | null = null;
+  private typing = new Subject<void>();
+  private typed: Subscription | null = null;
 
   constructor(private http: HttpClient, private config: AppConfig, private snackBar: MatSnackBar, private dialog: MatDialog) {}
 
@@ -58,6 +74,7 @@ export class LoginLogComponent implements OnInit, OnDestroy {
         this.refresh();
       }
     });
+    this.typed = this.typing.pipe(debounceTime(LoginLogComponent.FILTER_DELAY_MS)).subscribe(() => this.changed());
     this.ticker = timer(1000, 1000).subscribe(() => {
       this.now = Date.now() + this.offset;
       /* A lock that has run out is over: the page says so without waiting for the server. */
@@ -70,8 +87,48 @@ export class LoginLogComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.refresher?.unsubscribe();
     this.ticker?.unsubscribe();
+    this.typed?.unsubscribe();
     this.refresher = null;
     this.ticker = null;
+    this.typed = null;
+  }
+
+  /** Called while the filter is being typed: the server is asked once the typing pauses. */
+  filterChanged(): void {
+    this.typing.next();
+  }
+
+  /** Empties the filter. */
+  clearFilter(): void {
+    this.filterValue = '';
+    this.changed();
+  }
+
+  /** Called when what is asked for has changed (the filter, a switch, the size of a page): the most recent entries of that are shown. */
+  changed(): void {
+    this.pages.reset();
+    this.refresh(true);
+  }
+
+  /** Goes on to the entries before those on display. */
+  older(): void {
+    if (this.pages.older(this.rows[this.rows.length - 1]?.id)) {
+      this.refresh(true);
+    }
+  }
+
+  /** Goes back to the page that was on display before. */
+  newer(): void {
+    if (this.pages.newer()) {
+      this.refresh(true);
+    }
+  }
+
+  /** Goes back to the most recent entries. */
+  latest(): void {
+    if (this.pages.reset()) {
+      this.refresh(true);
+    }
   }
 
   /**
@@ -86,18 +143,32 @@ export class LoginLogComponent implements OnInit, OnDestroy {
       return;
     }
     this.loading = true;
+    const filter = this.filterValue.trim();
+    const failedOnly = this.failedOnly;
+    const activeOnly = this.activeOnly;
     let params = new HttpParams().set('limit', String(this.limit));
-    if (this.activeOnly) {
+    if (activeOnly) {
       params = params.set('active', 'true');
+    }
+    if (failedOnly) {
+      params = params.set('failed', 'true');
+    }
+    if (filter.length > 0) {
+      params = params.set('filter', filter);
+    }
+    if (this.pages.before != null) {
+      params = params.set('before', String(this.pages.before));
     }
     this.http.get<LoginLog>(this.config.resolveApiUrl('/login/log'), { params, withCredentials: true }).subscribe({
       next: (log) => {
         this.loading = false;
         this.error = null;
-        this.log = { ...log, attempts: log?.attempts ?? [], locks: log?.locks ?? [], sessions: log?.sessions ?? 0 };
+        const attempts = log?.attempts ?? [];
+        this.log = { ...log, attempts, locks: log?.locks ?? [], sessions: log?.sessions ?? 0, matching: log?.matching ?? attempts.length, newer: log?.newer ?? 0 };
         this.offset = (log?.now ?? Date.now()) - Date.now();
         this.now = Date.now() + this.offset;
-        this.applyFilter();
+        this.rows = attempts;
+        this.filtered = filter.length > 0 || failedOnly || activeOnly;
         this.fetchAgainIfAsked();
       },
       error: (err) => {
@@ -113,11 +184,6 @@ export class LoginLogComponent implements OnInit, OnDestroy {
       this.again = false;
       this.refresh();
     }
-  }
-
-  /** Applies the filter to what was fetched. */
-  applyFilter(): void {
-    this.rows = filterAttempts(this.log?.attempts ?? [], this.filterValue, this.failedOnly);
   }
 
   /** Lifts a lock. */
@@ -197,7 +263,10 @@ export class LoginLogComponent implements OnInit, OnDestroy {
 
   /** What the table says when it has no rows. */
   get emptyText(): string {
-    if ((this.log?.attempts?.length ?? 0) > 0) {
+    if (!this.pages.latest) {
+      return 'There are no earlier attempts (anymore).';
+    }
+    if (this.filterValue.trim().length > 0 || this.failedOnly) {
       return 'No attempt matches the filter.';
     }
     return this.activeOnly ? 'Nobody is logged in.' : 'Nobody has tried to log in since the log was started.';

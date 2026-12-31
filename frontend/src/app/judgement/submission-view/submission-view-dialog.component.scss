@@ -119,6 +119,42 @@
   opacity: 0.7;
 }
 
+/* An entry with nothing that can be played. */
+.sv-nothing {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  margin: 0.75rem 0 0.25rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px dashed rgba(127, 127, 127, 0.6);
+  border-radius: 6px;
+
+  mat-icon {
+    flex: 0 0 auto;
+    opacity: 0.7;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .sv-nothing-title {
+    font-weight: 500;
+  }
+
+  .sv-nothing-sent {
+    margin-top: 0.5rem;
+    opacity: 0.85;
+  }
+
+  ul {
+    margin: 0.2rem 0 0 0;
+    padding-left: 1.2rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* The video takes the height that is left, so that the buttons below it stay in view. */
 .sv-media ::ng-deep .video-player {
   max-height: clamp(200px, calc(96vh - 430px), 70vh);

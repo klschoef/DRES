@@ -45,8 +45,8 @@ enum class ApiLoginOutcome {
  * @param last For [ApiLoginOutcome.LOCKED] with several attempts: the time of the last one (milliseconds).
  * @param by For [ApiLoginOutcome.UNLOCKED] and [ApiLoginOutcome.LOGGED_OFF]: the name of the administrator who has
  * lifted the lock or logged the client off.
- * @param id The number of the entry; later entries have larger numbers. Entries from before there were numbers have
- * none.
+ * @param id The number of the entry; later entries have larger numbers. Entries from before there were numbers get
+ * one when the log is read (below the first number there is).
  * @param note For [ApiLoginOutcome.REPLACED]: what has ended the session.
  * @param active For [ApiLoginOutcome.SUCCESS]: true, if the session of this login still exists, i.e., the client is
  * logged in. Stated when the log is handed out; it is not part of what is kept.
@@ -88,15 +88,20 @@ data class ApiLoginLock(val username: String, val address: String, val failures:
 /**
  * The login log for the administrators.
  *
- * @param attempts The most recent attempts to log in, the latest first.
+ * @param attempts The attempts to log in that match the request, the latest first: the most recent ones or, if the
+ * request asks for entries before a certain one, the most recent ones before that.
  * @param locks The locks that are in place at the moment.
- * @param total The number of attempts the server keeps; [attempts] may be fewer if a limit was requested.
+ * @param total The number of attempts the server keeps.
  * @param maxAttempts The number of failed attempts after which logins are refused; 0 if they never are.
  * @param lockSeconds How long logins are refused then, in seconds.
  * @param now The time of the server (milliseconds), to tell how long a lock still lasts.
  * @param sessions The number of sessions there are at the moment, i.e., of clients that are logged in.
+ * @param matching The number of entries the server keeps that match the request; [attempts] may be fewer because of
+ * the limit of the request.
+ * @param newer The number of matching entries that are more recent than [attempts]: 0, unless the request asks for
+ * entries before a certain one.
  *
- * @version 1.1.0
+ * @version 1.2.0
  */
 @Serializable
 data class ApiLoginLog(
@@ -106,7 +111,9 @@ data class ApiLoginLog(
     val maxAttempts: Int,
     val lockSeconds: Int,
     val now: Long,
-    val sessions: Int = 0
+    val sessions: Int = 0,
+    val matching: Int,
+    val newer: Int
 )
 
 /**

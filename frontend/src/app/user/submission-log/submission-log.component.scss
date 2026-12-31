@@ -18,7 +18,7 @@
   }
 
   .sl-limit {
-    width: 8rem;
+    width: 9.5rem;
   }
 }
 
@@ -36,10 +36,20 @@
 
 h2 {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   margin: 1rem 0 0.4rem 0;
   font-size: 1.15rem;
+
+  .sl-spacer {
+    flex: 1 1 auto;
+  }
+
+  /* The buttons that lead through the pages, in the size of ordinary text. */
+  .sl-pager {
+    font-weight: normal;
+  }
 
   .sl-count {
     font-size: 0.85rem;
@@ -112,8 +122,7 @@ h2 {
     opacity: 0.75;
   }
 
-  .sl-nobody,
-  .sl-hidden {
+  .sl-nobody {
     font-style: italic;
     opacity: 0.7;
   }

@@ -36,6 +36,7 @@ describe('LoginLogComponent', () => {
       ],
       locks: [{ username: 'admin', address: '198.51.100.7', failures: 5, since: T0 + 8000, until: T0 + 308000 }],
       total: 4,
+      matching: 4,
       maxAttempts: 5,
       lockSeconds: 300,
       now: T0 + 36500,
@@ -57,16 +58,20 @@ describe('LoginLogComponent', () => {
       ],
       locks: [],
       total: 7,
+      matching: 7,
       sessions: 3,
       ...overrides,
     });
   }
 
   /** Answers the request for the log that is on its way. */
-  function answer(body: LoginLog, limit = '500', active: string | null = null) {
+  function answer(body: LoginLog, limit = '500', active: string | null = null, more: { filter?: string; failed?: string; before?: string } = {}) {
     const request = http.expectOne((r) => r.method === 'GET' && r.url === 'https://dres.test/api/v2/login/log');
     expect(request.request.params.get('limit')).toBe(limit);
     expect(request.request.params.get('active')).toBe(active);
+    expect(request.request.params.get('filter')).toBe(more.filter ?? null);
+    expect(request.request.params.get('failed')).toBe(more.failed ?? null);
+    expect(request.request.params.get('before')).toBe(more.before ?? null);
     expect(request.request.withCredentials).toBeTrue();
     request.flush(body);
     fixture.detectChanges();
@@ -172,26 +177,88 @@ describe('LoginLogComponent', () => {
     expect(lockRows().length).toBe(1);
   });
 
-  it('filters, and shows failed attempts only if asked to', () => {
-    answer(log());
-    component.filterValue = 'aurora';
-    component.applyFilter();
-    fixture.detectChanges();
+  it('lets the server filter: by text, once the typing pauses, and by failed attempts; the filter stays when the log is fetched again', () => {
+    answer(log({ total: 50000, matching: 50000 }));
+    expect(text(element().querySelector('.ll-count'))).toContain('4 shown of 50,000 kept by the server');
+    component.filterValue = ' aur';
+    component.filterChanged();
+    jasmine.clock().tick(100);
+    component.filterValue = ' aurora ';
+    component.filterChanged();
+    jasmine.clock().tick(LoginLogComponent.FILTER_DELAY_MS - 1);
+    http.expectNone((r) => r.url.endsWith('/login/log'));
+    jasmine.clock().tick(1);
+    answer(log({ attempts: [log().attempts[2]], total: 50000, matching: 1 }), '500', null, { filter: 'aurora' });
     expect(attemptRows().map((r) => text(r.querySelector('.ll-user')))).toEqual(['aurora1']);
-    expect(text(element().querySelector('.ll-count'))).toContain('1 shown of 4 loaded');
+    expect(component.filtered).toBeTrue();
+    expect(text(element().querySelector('.ll-count'))).toContain('1 shown (50,000 kept by the server)');
+
     component.failedOnly = true;
-    component.applyFilter();
-    fixture.detectChanges();
+    component.changed();
+    answer(log({ attempts: [], total: 50000, matching: 0 }), '500', null, { filter: 'aurora', failed: 'true' });
     expect(attemptRows().length).toBe(0);
     expect(text(element().querySelector('.ll-empty'))).toBe('No attempt matches the filter.');
-    component.filterValue = '';
-    component.applyFilter();
-    fixture.detectChanges();
+
+    component.clearFilter();
+    answer(log({ attempts: log().attempts.filter((a) => a.outcome !== 'SUCCESS'), total: 50000, matching: 3 }), '500', null, { failed: 'true' });
     expect(attemptRows().length).toBe(3);
+    expect(text(element().querySelector('.ll-count'))).toContain('3 shown (50,000 kept by the server), 14 failed');
     /* The filter stays when the log is fetched again. */
     jasmine.clock().tick(LoginLogComponent.REFRESH_MS);
-    answer(log());
+    answer(log({ attempts: log().attempts.filter((a) => a.outcome !== 'SUCCESS'), total: 50000, matching: 3 }), '500', null, { failed: 'true' });
     expect(attemptRows().length).toBe(3);
+    component.failedOnly = false;
+    component.changed();
+    answer(log());
+    expect(component.filtered).toBeFalse();
+    expect(text(element().querySelector('.ll-count'))).toContain('4 shown, 14 failed');
+  });
+
+  it('leads through the log a page at a time: the entries before those on display, back again, and to the latest', () => {
+    const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...log().attempts[2], id: from - i }));
+    answer(log({ attempts: page(900, 5), total: 900, matching: 900 }));
+    expect(component.pages.latest).toBeTrue();
+    component.older();
+    answer(log({ attempts: page(895, 5), total: 900, matching: 900, newer: 5 }), '500', null, { before: '896' });
+    expect(component.pages.latest).toBeFalse();
+    component.older();
+    answer(log({ attempts: page(890, 5), total: 902, matching: 902, newer: 12 }), '500', null, { before: '891' });
+    /* The page stays where it is when the log is fetched again. */
+    jasmine.clock().tick(LoginLogComponent.REFRESH_MS);
+    answer(log({ attempts: page(890, 5), total: 903, matching: 903, newer: 13 }), '500', null, { before: '891' });
+    expect(component.log.newer).toBe(13);
+    component.newer();
+    answer(log({ attempts: page(895, 5), total: 903, matching: 903, newer: 8 }), '500', null, { before: '896' });
+    component.latest();
+    answer(log({ attempts: page(903, 5), total: 903, matching: 903 }));
+    expect(component.pages.latest).toBeTrue();
+    component.newer();
+    component.latest();
+    http.expectNone((r) => r.url.endsWith('/login/log'));
+
+    /* What is asked for changes: the most recent entries of that. */
+    component.older();
+    answer(log({ attempts: page(898, 5), total: 903, matching: 903, newer: 5 }), '500', null, { before: '899' });
+    component.limit = 2000;
+    component.changed();
+    answer(log({ attempts: page(903, 5), total: 903, matching: 903 }), '2000');
+    component.older();
+    answer(log({ attempts: page(898, 5), total: 903, matching: 903, newer: 5 }), '2000', null, { before: '899' });
+    component.activeOnly = true;
+    component.changed();
+    answer(log({ attempts: [], total: 903, matching: 0 }), '2000', 'true');
+    expect(component.pages.latest).toBeTrue();
+    expect(text(element().querySelector('.ll-empty'))).toBe('Nobody is logged in.');
+
+    /* An earlier page whose entries the server does not keep anymore says so; an entry without a number cannot be gone on from. */
+    component.activeOnly = false;
+    component.changed();
+    answer(log({ attempts: page(903, 5), total: 903, matching: 903 }), '2000');
+    component.older();
+    answer(log({ attempts: [], total: 903, matching: 903, newer: 903 }), '2000', null, { before: '899' });
+    expect(text(element().querySelector('.ll-empty'))).toBe('There are no earlier attempts (anymore).');
+    component.older();
+    http.expectNone((r) => r.url.endsWith('/login/log'));
   });
 
   it('fetches the log every five seconds, unless that is switched off; the button always works', () => {
@@ -342,17 +409,18 @@ describe('LoginLogComponent', () => {
     it('asks the server for the logins that have not ended only, if that is switched on', () => {
       answer(sessions());
       component.activeOnly = true;
-      component.refresh(true);
+      component.changed();
       const only = sessions();
       only.attempts = only.attempts.filter((a) => a.active);
+      only.matching = 3;
       answer(only, '500', 'true');
       expect(attemptRows().length).toBe(3);
-      expect(text(element().querySelector('.ll-count'))).not.toContain('kept by the server');
+      expect(text(element().querySelector('.ll-count'))).toContain('3 shown (7 kept by the server)');
       jasmine.clock().tick(LoginLogComponent.REFRESH_MS);
-      answer(sessions({ attempts: [], sessions: 0 }), '500', 'true');
+      answer(sessions({ attempts: [], sessions: 0, matching: 0 }), '500', 'true');
       expect(text(element().querySelector('.ll-empty'))).toBe('Nobody is logged in.');
       component.activeOnly = false;
-      component.refresh(true);
+      component.changed();
       answer(sessions());
       expect(attemptRows().length).toBe(7);
     });

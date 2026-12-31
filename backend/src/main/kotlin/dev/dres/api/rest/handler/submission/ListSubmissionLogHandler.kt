@@ -5,12 +5,7 @@ import dev.dres.api.rest.handler.AccessManagedRestHandler
 import dev.dres.api.rest.handler.GetRestHandler
 import dev.dres.api.rest.types.evaluation.submission.ApiSubmissionLog
 import dev.dres.api.rest.types.status.ErrorStatus
-import dev.dres.api.rest.types.template.tasks.options.ApiTaskOption
 import dev.dres.api.rest.types.users.ApiRole
-import dev.dres.data.model.run.RunActionContext
-import dev.dres.run.InteractiveRunManager
-import dev.dres.run.RunExecutor
-import dev.dres.run.RunManager
 import dev.dres.run.audit.SubmissionLog
 import io.javalin.http.Context
 import io.javalin.http.Header
@@ -22,11 +17,15 @@ import io.javalin.security.RouteRole
  * verdict) or rejected (and why), by whom, for which evaluation and task, and from where (see [SubmissionLog]). For
  * administrators only.
  *
- * What was submitted is left out for tasks that hide their results (task option HIDDEN_RESULTS) while they are
- * running: the answers of such a task stay hidden from administrators too until the task has ended, here as in the
- * list of the submissions of a task.
+ * Nothing is left out: what was submitted is part of every entry, also for tasks that hide their results (task option
+ * HIDDEN_RESULTS) and are still running. The log is for administrators only, and they are the ones who have to see
+ * what arrives. (The list of the submissions of a task in the admin view and the video map still hide such
+ * submissions until the task has ended.)
  *
- * @version 1.0.0
+ * The log keeps many more entries than one answer hands out. The filter looks at all of them, and the entries beyond
+ * the most recent ones are reached a page at a time (parameter `before`).
+ *
+ * @version 1.1.0
  */
 class ListSubmissionLogHandler : GetRestHandler<ApiSubmissionLog>, AccessManagedRestHandler {
 
@@ -42,30 +41,6 @@ class ListSubmissionLogHandler : GetRestHandler<ApiSubmissionLog>, AccessManaged
 
         /** The longest text a request can filter by. */
         const val MAX_FILTER = 100
-
-        /**
-         * Returns the IDs of the tasks whose results are hidden at the moment: tasks of a type with the task option
-         * HIDDEN_RESULTS that are running.
-         *
-         * @param managers The [RunManager]s of the evaluations that are known to the server.
-         */
-        fun hiddenTasks(managers: Collection<RunManager> = RunExecutor.managers()): Set<String> {
-            val hidden = HashSet<String>()
-            for (manager in managers) {
-                if (manager !is InteractiveRunManager) continue
-                try {
-                    val types = manager.template.taskTypes.filter { it.taskOptions.contains(ApiTaskOption.HIDDEN_RESULTS) }.map { it.name }.toSet()
-                    if (types.isEmpty()) continue
-                    /* Whether a task is running is only asked for the tasks of these types, since it is looked up. */
-                    for (task in manager.tasks(RunActionContext.INTERNAL)) {
-                        if (task.template.taskType in types && task.isRunning) hidden.add(task.taskId)
-                    }
-                } catch (e: Exception) {
-                    /* An evaluation that cannot be asked right now (e.g., it is just being ended). */
-                }
-            }
-            return hidden
-        }
     }
 
     @OpenApi(
@@ -75,6 +50,7 @@ class ListSubmissionLogHandler : GetRestHandler<ApiSubmissionLog>, AccessManaged
         tags = ["Submission"],
         queryParams = [
             OpenApiParam("limit", Int::class, "The number of entries to return at most (the most recent ones that match), up to 5000. Default: 500.", required = false),
+            OpenApiParam("before", Long::class, "Only entries with a smaller number (id) than this are returned, i.e., entries from before that one. With the number of the last entry of an answer, this returns the entries that follow it.", required = false),
             OpenApiParam("filter", String::class, "Only entries that contain this text are returned: in the names of user, team, evaluation and task, the address, the result, the reason, what was submitted, or the client. Upper and lower case do not matter.", required = false),
             OpenApiParam("rejected", Boolean::class, "If true, only attempts that were rejected are returned.", required = false)
         ],
@@ -90,6 +66,7 @@ class ListSubmissionLogHandler : GetRestHandler<ApiSubmissionLog>, AccessManaged
         val limit = ctx.queryParam("limit")?.toIntOrNull() ?: DEFAULT_LIMIT
         val filter = ctx.queryParam("filter")?.take(MAX_FILTER)
         val rejectedOnly = ctx.queryParam("rejected")?.lowercase() == "true"
-        return SubmissionLog.log(limit, filter, rejectedOnly, hiddenTasks())
+        val before = ctx.queryParam("before")?.toLongOrNull()
+        return SubmissionLog.log(limit, filter, rejectedOnly, before)
     }
 }

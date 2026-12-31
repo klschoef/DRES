@@ -25,9 +25,10 @@ import { SubmissionLogComponent } from './submission-log/submission-log.componen
 import { ChangeLogComponent } from './change-log/change-log.component';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { RouterModule } from '@angular/router';
+import { LogPagerComponent } from './log-pager/log-pager.component';
 
 @NgModule({
-  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent, LoginLogComponent, SubmissionLogComponent, ChangeLogComponent],
+  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent, LoginLogComponent, SubmissionLogComponent, ChangeLogComponent, LogPagerComponent],
   imports: [
     CommonModule,
     MatCardModule,

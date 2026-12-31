@@ -30,7 +30,10 @@ import io.javalin.security.RouteRole
  * logins whose sessions still exist are marked, so that it can be seen which clients are logged in. For
  * administrators only.
  *
- * @version 1.0.0
+ * The log keeps many more entries than one answer hands out. The filter looks at all of them, and the entries beyond
+ * the most recent ones are reached a page at a time (parameter `before`).
+ *
+ * @version 1.1.0
  */
 class ListLoginLogHandler : GetRestHandler<ApiLoginLog>, AccessManagedRestHandler {
 
@@ -43,6 +46,9 @@ class ListLoginLogHandler : GetRestHandler<ApiLoginLog>, AccessManagedRestHandle
     companion object {
         /** The number of attempts that are returned, if the request does not say how many. */
         const val DEFAULT_LIMIT = 500
+
+        /** The longest text a request can filter by. */
+        const val MAX_FILTER = 100
     }
 
     @OpenApi(
@@ -51,8 +57,11 @@ class ListLoginLogHandler : GetRestHandler<ApiLoginLog>, AccessManagedRestHandle
         operationId = OpenApiOperation.AUTO_GENERATE,
         tags = ["User"],
         queryParams = [
-            OpenApiParam("limit", Int::class, "The number of attempts to return at most (the most recent ones). Default: 500.", required = false),
-            OpenApiParam("active", Boolean::class, "If true, only the logins whose sessions still exist are returned, i.e., the clients that are logged in.", required = false)
+            OpenApiParam("limit", Int::class, "The number of attempts to return at most (the most recent ones that match), up to 5000. Default: 500.", required = false),
+            OpenApiParam("active", Boolean::class, "If true, only the logins whose sessions still exist are returned, i.e., the clients that are logged in.", required = false),
+            OpenApiParam("filter", String::class, "Only entries that contain this text are returned: in the user name, the address, the role, the outcome, the client, or the note. Upper and lower case do not matter.", required = false),
+            OpenApiParam("failed", Boolean::class, "If true, only attempts that did not get in are returned (wrong password, unknown user, refused).", required = false),
+            OpenApiParam("before", Long::class, "Only entries with a smaller number (id) than this are returned, i.e., entries from before that one. With the number of the last entry of an answer, this returns the entries that follow it.", required = false)
         ],
         responses = [
             OpenApiResponse("200", [OpenApiContent(ApiLoginLog::class)]),
@@ -65,13 +74,19 @@ class ListLoginLogHandler : GetRestHandler<ApiLoginLog>, AccessManagedRestHandle
         ctx.header(Header.CACHE_CONTROL, "no-store")
         val limit = ctx.queryParam("limit")?.toIntOrNull() ?: DEFAULT_LIMIT
         val activeOnly = ctx.queryParam("active")?.lowercase() == "true"
+        val failedOnly = ctx.queryParam("failed")?.lowercase() == "true"
+        val filter = ctx.queryParam("filter")?.take(MAX_FILTER)
+        val before = ctx.queryParam("before")?.toLongOrNull()
         /* Which logins have not ended, and which one is the login of whoever asks. The sessions themselves are never part of the answer. */
         return LoginGuard.log(
             limit,
             active = AccessManager.activeLogins(),
             own = AccessManager.sessionOf(ctx.sessionToken())?.loginId,
             activeOnly = activeOnly,
-            sessions = AccessManager.currentSessions.size
+            sessions = AccessManager.currentSessions.size,
+            filter = filter,
+            failedOnly = failedOnly,
+            before = before
         )
     }
 }

@@ -153,11 +153,19 @@ DRES> user logins            (the limits, the locks in place, the latest attempt
 DRES> user unlock -u admin   (lifts the locks for a user name; --all for all of them)
 ```
 
-The latest 5,000 attempts are kept; they are written to `logins.jsonl` in the audit folder (`auditLocation`, one
-attempt per line; the file is started anew at 5 MB and the one before it kept as `logins.1.jsonl`) and read again
+The latest 50,000 attempts are kept; they are written to `logins.jsonl` in the audit folder (`auditLocation`, one
+attempt per line; the file is started anew at 32 MB and the one before it kept as `logins.1.jsonl`) and read again
 when DRES starts. Attempts that are refused during a lock make a single entry with their number. A password is never
 written anywhere. What somebody types into the field for the user name is, so a password that ends up there by
 mistake shows as an unknown user name.
+
+The page shows a page of the log at a time (200, 500, 2000 or 5000 attempts; the latest ones first). As soon as there
+is more than one page, buttons above and below the table lead on: _Older_ to the attempts before those on display,
+_Newer_ back, _Latest_ to the most recent ones; between them the page says which attempts are on display
+("Attempts 501 – 1,000 of 50,000"). A page of earlier attempts stays as it is while new ones arrive. The filter (user,
+address, role, result, client, note), _Failed only_ and _Logged in only_ are applied by the server, so they look at
+all attempts that are kept, not only at those on display (`GET /api/v2/login/log` with `filter`, `failed`, `active`,
+`limit` and `before`). A full log takes about 6 MB of memory.
 
 #### Logging a client off, and the number of logins per user
 
@@ -390,23 +398,34 @@ minute apart) makes one entry that counts the attempts, so a tool that keeps try
 different attempts, twenty per minute and user (or, if nobody is logged in, per address) make entries of their own;
 one more entry counts the further ones, so that nobody can push everything else out of the log. The page
 fetches the log every three seconds; the filter (user, team, evaluation, task, item, text, result, reason, address)
-and _Rejected only_ are applied by the server, so they find entries beyond those on display. For a task that hides its
-results (task option `HIDDEN_RESULTS`), what was submitted is withheld while the task is running, as everywhere else
-for administrators. The page is for administrators only (`GET /api/v2/submission/log`).
+and _Rejected only_ are applied by the server, so they find entries beyond those on display. The page is for
+administrators only (`GET /api/v2/submission/log`).
 
-The latest 20,000 entries are kept; they are written to `submissions.jsonl` in the audit folder (`auditLocation`, one
-entry per line, an entry that has changed once more; the file is started anew at 10 MB and the one before it kept as
+**Nothing is withheld in this log.** What was submitted is part of every entry, also for a task that hides its
+results (task option `HIDDEN_RESULTS`) and is still running: the log is for administrators only, and they are the
+ones who have to see what arrives. (The list of the submissions of a task in the admin view of an evaluation and the
+video map still hide such submissions until the task has ended, and so does everything participants, judges and
+viewers get to see.)
+
+The latest 100,000 entries are kept; they are written to `submissions.jsonl` in the audit folder (`auditLocation`, one
+entry per line, an entry that has changed once more; the file is started anew at 128 MB and the one before it kept as
 `submissions.1.jsonl`) and read again when DRES starts. The session of a request is never part of an entry. Writing
 the file never holds up a submission: it is done by a thread of its own. The files of this log and of the login log
-are completed also when DRES is stopped by a signal (e.g., by the service manager) and not with `quit`.
+are completed also when DRES is stopped by a signal (e.g., by the service manager) and not with `quit`. A full log
+takes about 45 MB of memory and adds one to two seconds to the start of DRES.
 
-Each entry that names something that can be shown has a button **View**: it opens what was submitted the way the
-judge view shows a submission, i.e., the segment of the video played in a loop (or the picture, or the text), in a
-frame in the colour of the verdict (green, red, blue for undecided, grey while there is none), with the user, the task
-and, if it has one, its description (`GET /api/v2/submission/log/{id}/view`, for administrators only). For an attempt
-that was rejected, it shows what the client has sent, as far as DRES knows the media item, with the reason. Nothing
-can be rated there. Entries of a task that hides its results have no such button while the task is running, and the
-server hands nothing out for them until the task has ended.
+The page shows a page of the log at a time (200, 500, 2000 or 5000 entries), with the same buttons as the login log
+to go on to the entries before those on display (_Older_), back (_Newer_) and to the most recent ones (_Latest_;
+`GET /api/v2/submission/log` with `before`). The filter looks at all 100,000 entries.
+
+**Every entry has a button _View_**: it opens what was submitted the way the judge view shows a submission, i.e., the
+segment of the video played in a loop (or the picture, or the text, e.g., the answer to a question), in a frame in
+the colour of the verdict (green, red, blue for undecided, grey while there is none), with the user, the task and, if
+it has one, its description (`GET /api/v2/submission/log/{id}/view`, for administrators only). For an attempt that
+was rejected, it shows what the client has sent, with the reason; the same goes for a submission whose evaluation was
+deleted. Where there is nothing that can be played (a video DRES does not know, an attempt that came with nothing, or
+from somebody who was not logged in), the dialog says so and lists what the client has sent. Nothing can be rated
+there.
 
 A request that cannot be read as a submission is now answered with `400` (it used to be `500`).
 

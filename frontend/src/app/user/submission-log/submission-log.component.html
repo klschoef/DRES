@@ -4,17 +4,17 @@
   <div class="sl-spacer"></div>
   <mat-form-field appearance="fill" class="sl-filter" subscriptSizing="dynamic">
     <mat-label>Filter</mat-label>
-    <input matInput type="text" [(ngModel)]="filterValue" (ngModelChange)="filterChanged()" (keyup.enter)="refresh()" placeholder="User, team, task, item, reason …" />
+    <input matInput type="text" [(ngModel)]="filterValue" (ngModelChange)="filterChanged()" (keyup.enter)="changed()" placeholder="User, team, task, item, reason …" />
     <button *ngIf="filterValue" matSuffix mat-icon-button aria-label="Clear" (click)="clearFilter()">
       <mat-icon>close</mat-icon>
     </button>
   </mat-form-field>
-  <mat-slide-toggle class="sl-toggle sl-rejected-only" [(ngModel)]="rejectedOnly" (ngModelChange)="refresh()">Rejected only</mat-slide-toggle>
+  <mat-slide-toggle class="sl-toggle sl-rejected-only" [(ngModel)]="rejectedOnly" (ngModelChange)="changed()">Rejected only</mat-slide-toggle>
   <mat-slide-toggle class="sl-toggle sl-auto" [(ngModel)]="autoRefresh" matTooltip="Fetch the log every three seconds">Auto refresh</mat-slide-toggle>
   <mat-form-field appearance="fill" class="sl-limit" subscriptSizing="dynamic">
     <mat-label>Show</mat-label>
-    <mat-select [(ngModel)]="limit" (ngModelChange)="refresh()">
-      <mat-option *ngFor="let n of limits" [value]="n">last {{ n }}</mat-option>
+    <mat-select [(ngModel)]="limit" (ngModelChange)="changed()">
+      <mat-option *ngFor="let n of limits" [value]="n">{{ n }} per page</mat-option>
     </mat-select>
   </mat-form-field>
   <button mat-icon-button aria-label="Refresh" matTooltip="Refresh" (click)="refresh()">
@@ -25,16 +25,19 @@
 <p class="sl-error" *ngIf="error">{{ error }}</p>
 <p class="sl-rule" *ngIf="log">
   Every attempt to submit, the latest first: the submissions that were taken, with the verdict they got when they arrived, and the attempts that were rejected, with
-  the reason. The server keeps the last {{ log.total }} entries ({{ log.accepted }} submissions taken, {{ log.rejected }} attempts rejected).
+  the reason. The server keeps the last {{ log.total | number }} entries ({{ log.accepted | number }} submissions taken, {{ log.rejected | number }} attempts rejected); the filter
+  looks at all of them.
 </p>
 
 <div class="sl-entries" *ngIf="log">
   <h2>
     Attempts
     <span class="sl-count">
-      {{ rows.length }} shown<ng-container *ngIf="log.matching > rows.length"> of {{ log.matching }} {{ filtered ? 'that match' : 'kept by the server' }}</ng-container
-      ><ng-container *ngIf="attempts !== rows.length">, standing for {{ attempts }} attempts</ng-container>
+      {{ rows.length | number }} shown<ng-container *ngIf="log.matching > rows.length"> of {{ log.matching | number }} {{ filtered ? 'that match' : 'kept by the server' }}</ng-container
+      ><ng-container *ngIf="attempts !== rows.length">, standing for {{ attempts | number }} attempts</ng-container>
     </span>
+    <span class="sl-spacer"></span>
+    <app-log-pager class="sl-pager sl-pager-top" noun="attempts" [newer]="log.newer || 0" [shown]="rows.length" [matching]="log.matching" [latest]="pages.latest" (older)="older()" (back)="newer()" (toLatest)="latest()"></app-log-pager>
   </h2>
   <table class="sl-table">
     <thead>
@@ -64,23 +67,19 @@
           <span class="sl-team" *ngIf="entry.team && entry.team !== entry.user">{{ entry.team }}</span>
         </td>
         <td class="sl-submitted">
-          <span class="sl-hidden" *ngIf="entry.hidden; else submitted" matTooltip="The task hides its results (HIDDEN_RESULTS) until it ends">Hidden until the task ends</span>
-          <ng-template #submitted>
-            <div class="sl-answers">
-              <div class="sl-answer" *ngFor="let line of answers(entry)">{{ line }}</div>
-            </div>
-            <!-- Shows what was submitted: the segment of the video, the picture or the text, as the judge view does. -->
-            <button
-              mat-stroked-button
-              class="sl-view"
-              *ngIf="viewable(entry)"
-              (click)="view(entry)"
-              matTooltip="Shows what was submitted: the segment of the video, the picture or the text"
-              [attr.aria-label]="'View what ' + (entry.user || 'somebody') + ' has submitted'"
-            >
-              <mat-icon>visibility</mat-icon> View
-            </button>
-          </ng-template>
+          <div class="sl-answers">
+            <div class="sl-answer" *ngFor="let line of answers(entry)">{{ line }}</div>
+          </div>
+          <!-- Shows what was submitted: the segment of the video, the picture or the text, as the judge view does. Every entry has it. -->
+          <button
+            mat-stroked-button
+            class="sl-view"
+            (click)="view(entry)"
+            matTooltip="Shows what was submitted: the segment of the video, the picture or the text"
+            [attr.aria-label]="'View what ' + (entry.user || 'somebody') + ' has submitted'"
+          >
+            <mat-icon>visibility</mat-icon> View
+          </button>
         </td>
         <td class="sl-result">
           <span class="sl-chip">{{ label(entry) }}</span>
@@ -99,8 +98,9 @@
         <td class="sl-client" [matTooltip]="entry.client">{{ client(entry) }}</td>
       </tr>
       <tr *ngIf="rows.length === 0" class="sl-empty">
-        <td colspan="8">{{ filtered ? 'No attempt matches.' : 'Nobody has tried to submit since the log was started.' }}</td>
+        <td colspan="8">{{ emptyText }}</td>
       </tr>
     </tbody>
   </table>
+  <app-log-pager class="sl-pager sl-pager-bottom" noun="attempts" [newer]="log.newer || 0" [shown]="rows.length" [matching]="log.matching" [latest]="pages.latest" (older)="older()" (back)="newer()" (toLatest)="latest()"></app-log-pager>
 </div>

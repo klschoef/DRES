@@ -20,8 +20,22 @@
       </p>
       <p class="sv-note" *ngIf="view.note">{{ view.note }}</p>
 
+      <!-- Nothing that could be played: a video the server does not know, or an attempt that came with nothing. -->
+      <div class="sv-nothing" *ngIf="nothing">
+        <mat-icon>visibility_off</mat-icon>
+        <div>
+          <p class="sv-nothing-title">There is nothing to play or show for this entry.</p>
+          <ng-container *ngIf="sent.length > 0">
+            <p class="sv-nothing-sent">What the client has sent:</p>
+            <ul>
+              <li *ngFor="let line of sent">{{ line }}</li>
+            </ul>
+          </ng-container>
+        </div>
+      </div>
+
       <!-- The viewer of the judge view: the segment in a loop, the picture, or the text. -->
-      <div class="sv-media">
+      <div class="sv-media" *ngIf="!nothing">
         <app-judgement-media-viewer *ngFor="let answer of answers; let idx = index" [req]="request" answerIndex="{{ idx }}"></app-judgement-media-viewer>
       </div>
     </ng-container>

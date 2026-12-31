@@ -25,7 +25,7 @@ describe('SubmissionLogComponent', () => {
       entries: [
         { id: 6, timestamp: T0 + 9000, outcome: 'REJECTED', address: '198.51.100.7', evaluationId: 'e-1', evaluation: 'VBS 2027', code: 401, reason: 'Not logged in: the request states no session.', repeats: 37, last: T0 + 40000, client: 'python-requests/2.32' },
         { id: 5, timestamp: T0 + 8000, outcome: 'REJECTED', address: '192.0.2.10', evaluationId: 'e-1', evaluation: 'VBS 2027', taskId: 't-1', task: 'kis-1', user: 'aurora1', team: 'aurora', answers: [{ item: 'video_00017', start: 10000, end: 12000 }], code: 412, reason: 'Duplicate submission received.' },
-        { id: 4, timestamp: T0 + 7000, outcome: 'ACCEPTED', address: '192.0.2.11', evaluationId: 'e-1', evaluation: 'VBS 2027', taskId: 't-2', task: 'avs-1', user: 'borealis2', team: 'borealis', verdict: 'INDETERMINATE', verdictNow: 'CORRECT', verdictChanged: T0 + 30000, submissionId: 's-4', hidden: true },
+        { id: 4, timestamp: T0 + 7000, outcome: 'ACCEPTED', address: '192.0.2.11', evaluationId: 'e-1', evaluation: 'VBS 2027', taskId: 't-2', task: 'avs-1', user: 'borealis2', team: 'borealis', verdict: 'INDETERMINATE', verdictNow: 'CORRECT', verdictChanged: T0 + 30000, submissionId: 's-4', answers: [{ item: 'video_00099', start: 4000, end: 9000 }] },
         { id: 3, timestamp: T0 + 2123, outcome: 'ACCEPTED', address: '192.0.2.10', evaluationId: 'e-1', evaluation: 'VBS 2027', taskId: 't-1', task: 'kis-1', user: 'aurora1', team: 'aurora', answers: [{ item: 'video_00017', start: 10000, end: 12000 }], verdict: 'CORRECT', submissionId: 's-3', client: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0 Safari/537.36' },
         { id: 2, timestamp: T0 + 1000, outcome: 'ACCEPTED', address: '192.0.2.12', evaluationId: 'e-1', evaluation: 'VBS 2027', taskId: 't-1', task: 'kis-1', user: 'solo', team: 'solo', answers: [{ text: 'A red bicycle' }, { text: 'second' }], moreAnswers: 3, verdict: 'UNDECIDABLE', reason: 'Ignored: the user already has a correct submission for this item.', submissionId: 's-2' },
         { id: 1, timestamp: T0, outcome: 'REJECTED', address: '192.0.2.10', evaluationId: 'no-such-evaluation', user: 'aurora1', code: 404, reason: "Evaluation with ID 'no-such-evaluation' could not be found." },
@@ -45,11 +45,12 @@ describe('SubmissionLogComponent', () => {
   }
 
   /** Answers the request for the log that is on its way. */
-  function answer(body: SubmissionLog, expected: { limit?: string; filter?: string | null; rejected?: string | null } = {}) {
+  function answer(body: SubmissionLog, expected: { limit?: string; filter?: string | null; rejected?: string | null; before?: string | null } = {}) {
     const open = request();
     expect(open.request.params.get('limit')).toBe(expected.limit ?? '500');
     expect(open.request.params.get('filter')).toBe(expected.filter ?? null);
     expect(open.request.params.get('rejected')).toBe(expected.rejected ?? null);
+    expect(open.request.params.get('before')).toBe(expected.before ?? null);
     expect(open.request.withCredentials).toBeTrue();
     open.flush(body);
     fixture.detectChanges();
@@ -137,21 +138,26 @@ describe('SubmissionLogComponent', () => {
     expect(rows()[3].querySelector('.sl-now')).toBeNull();
   });
 
-  it('says that what was submitted is hidden while a task with hidden results is running', () => {
+  it('withholds nothing: what was submitted is there for every entry, whatever the task', () => {
     answer(log());
-    expect(text(rows()[2].querySelector('.sl-submitted'))).toBe('Hidden until the task ends');
-    expect(rows()[2].querySelector('.sl-answer')).toBeNull();
-    expect(rows()[3].querySelector('.sl-hidden')).toBeNull();
+    expect(text(rows()[2].querySelector('.sl-answers'))).toBe('video_00099 · 0:04.000 – 0:09.000');
+    expect(element().querySelector('.sl-hidden')).toBeNull();
+    expect(element().textContent).not.toContain('Hidden until');
+    /* Something an older server might still send changes nothing. */
+    component.refresh();
+    answer(log({ entries: [{ ...log().entries[2], hidden: true } as any] }));
+    expect(text(rows()[0].querySelector('.sl-answers'))).toBe('video_00099 · 0:04.000 – 0:09.000');
+    expect(rows()[0].querySelector('button.sl-view')).not.toBeNull();
   });
 
   it('says how many entries are shown, how many attempts they stand for and what the server keeps', () => {
-    answer(log({ matching: 1200, total: 20000, accepted: 18000, rejected: 4100 }));
-    expect(text(element().querySelector('.sl-count'))).toBe('6 shown of 1200 kept by the server, standing for 42 attempts');
-    expect(text(element().querySelector('.sl-rule'))).toContain('The server keeps the last 20000 entries (18000 submissions taken, 4100 attempts rejected).');
+    answer(log({ matching: 1200, total: 100000, accepted: 88000, rejected: 14100 }));
+    expect(text(element().querySelector('.sl-count'))).toBe('6 shown of 1,200 kept by the server, standing for 42 attempts');
+    expect(text(element().querySelector('.sl-rule'))).toContain('The server keeps the last 100,000 entries (88,000 submissions taken, 14,100 attempts rejected); the filter looks at all of them.');
     expect(component.attempts).toBe(42);
 
     component.refresh();
-    answer(log({ entries: log().entries.slice(3, 5), matching: 2, total: 20000 }));
+    answer(log({ entries: log().entries.slice(3, 5), matching: 2, total: 100000 }));
     expect(text(element().querySelector('.sl-count'))).toBe('2 shown');
   });
 
@@ -170,7 +176,7 @@ describe('SubmissionLogComponent', () => {
     expect(component.filtered).toBeTrue();
 
     component.rejectedOnly = true;
-    component.refresh();
+    component.changed();
     answer(log({ entries: [], matching: 0 }), { filter: 'aurora', rejected: 'true' });
     expect(rows().length).toBe(0);
     expect(text(element().querySelector('.sl-empty'))).toBe('No attempt matches.');
@@ -254,20 +260,21 @@ describe('SubmissionLogComponent', () => {
     expect(rows()[0].querySelector('script')).toBeNull();
   });
 
-  it('has a button that shows what was submitted wherever there is something to show', () => {
+  it('has a button that shows what was submitted for every entry, also where nothing can be played', () => {
     const body = log();
     body.entries = [
       { ...body.entries[3], id: 31, answers: [{ item: 'v_00123', start: 10000, end: 12500 }] },
       { ...body.entries[3], id: 32, outcome: 'REJECTED', code: 412, verdict: undefined, answers: [{ item: 'v_00007' }], reason: 'Task is not running.' },
       { ...body.entries[3], id: 33, answers: [{ text: 'a red car' }] },
-      { ...body.entries[3], id: 34, answers: [], hidden: true },
-      { ...body.entries[3], id: 35, outcome: 'REJECTED', code: 400, verdict: undefined, answers: [] },
+      { ...body.entries[3], id: 34, answers: [] },
+      { ...body.entries[3], id: 35, outcome: 'REJECTED', code: 400, verdict: undefined, answers: [], user: undefined },
     ];
     answer(body);
     const buttons = rows().map((row) => row.querySelector('button.sl-view') as HTMLButtonElement | null);
-    expect(buttons.map((b) => b != null)).toEqual([true, true, true, false, false]);
+    expect(buttons.map((b) => b != null)).toEqual([true, true, true, true, true]);
     expect(text(buttons[0])).toBe('visibility View');
     expect(buttons[0].getAttribute('aria-label')).toBe('View what aurora1 has submitted');
+    expect(buttons[4].getAttribute('aria-label')).toBe('View what somebody has submitted');
 
     buttons[1].click();
     expect(dialog.open).toHaveBeenCalledTimes(1);
@@ -277,6 +284,8 @@ describe('SubmissionLogComponent', () => {
     expect(config.data.rate).toBeUndefined();
     expect(config.data.title).toContain('aurora1');
     expect(config.data.title).toContain('v_00007');
+    /* What the client has sent goes along, for the case that the server has nothing to show. */
+    expect(config.data.sent).toEqual(['v_00007']);
     /* The server is asked for the entry by its number when the dialog loads. */
     http.expectNone((r) => r.url.includes('/view'));
     let view: any = null;
@@ -286,10 +295,98 @@ describe('SubmissionLogComponent', () => {
     fetch.flush({ evaluationId: 'e', answerSet: { id: '', status: 'INDETERMINATE', taskId: '', answers: [] }, note: 'This attempt was rejected: Task is not running.' });
     expect(view.note).toBe('This attempt was rejected: Task is not running.');
 
-    /* Where there is nothing to show, nothing is opened. */
-    component.view(body.entries[3]);
-    component.view(body.entries[4]);
-    expect(dialog.open).toHaveBeenCalledTimes(1);
+    /* A text, and an entry with nothing: the dialog opens for them as well. */
+    buttons[2].click();
+    expect((dialog.open.calls.mostRecent().args[1] as any).data.sent).toEqual(['“a red car”']);
+    buttons[4].click();
+    expect(dialog.open).toHaveBeenCalledTimes(3);
+    const last = dialog.open.calls.mostRecent().args[1] as any;
+    expect(last.data.sent).toEqual([]);
+    expect(last.data.title).toBe('kis-1');
+    last.data.load().subscribe();
+    http.expectOne((r) => r.url === 'https://dres.test/api/v2/submission/log/35/view').flush({ evaluationId: '', answerSet: { id: '', status: 'INDETERMINATE', taskId: '', answers: [] } });
+    component.view(null);
+    expect(dialog.open).toHaveBeenCalledTimes(3);
+  });
+
+  it('leads through the log a page at a time: the entries before those on display, back again, and to the latest', () => {
+    const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...log().entries[3], id: from - i, submissionId: 's-' + (from - i) }));
+    answer(log({ entries: page(1000, 6), matching: 1000, total: 1000 }));
+    expect(component.pages.latest).toBeTrue();
+    expect(component.log.newer).toBe(0);
+
+    /* Older: the entries before the last one on display. */
+    component.older();
+    answer(log({ entries: page(994, 6), matching: 1000, total: 1000, newer: 6 }), { before: '995' });
+    expect(component.pages.latest).toBeFalse();
+    expect(cells('.sl-time').length).toBe(6);
+    component.older();
+    answer(log({ entries: page(988, 6), matching: 1002, total: 1002, newer: 14 }), { before: '989' });
+    /* The page stays where it is when the log is fetched again, also while new entries arrive. */
+    jasmine.clock().tick(SubmissionLogComponent.REFRESH_MS);
+    answer(log({ entries: page(988, 6), matching: 1005, total: 1005, newer: 17 }), { before: '989' });
+    expect(component.log.newer).toBe(17);
+
+    /* Newer: the page that was on display before; then the most recent entries. */
+    component.newer();
+    answer(log({ entries: page(994, 6), matching: 1005, total: 1005, newer: 11 }), { before: '995' });
+    component.newer();
+    answer(log({ entries: page(1005, 6), matching: 1005, total: 1005 }));
+    expect(component.pages.latest).toBeTrue();
+    component.newer();
+    component.latest();
+    http.expectNone((r) => r.url.endsWith('/submission/log'));
+
+    /* Latest leads back from anywhere. */
+    component.older();
+    answer(log({ entries: page(999, 6), matching: 1005, total: 1005, newer: 6 }), { before: '1000' });
+    component.older();
+    answer(log({ entries: page(993, 6), matching: 1005, total: 1005, newer: 12 }), { before: '994' });
+    component.latest();
+    answer(log({ entries: page(1005, 6), matching: 1005, total: 1005 }));
+    expect(component.pages.latest).toBeTrue();
+  });
+
+  it('starts with the most recent entries again when what is asked for changes: the filter, rejected only, the size of a page', () => {
+    const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...log().entries[3], id: from - i, submissionId: 's-' + (from - i) }));
+    answer(log({ entries: page(1000, 6), matching: 1000, total: 1000 }));
+    component.older();
+    answer(log({ entries: page(994, 6), matching: 1000, total: 1000, newer: 6 }), { before: '995' });
+
+    component.filterValue = 'aurora';
+    component.filterChanged();
+    jasmine.clock().tick(SubmissionLogComponent.FILTER_DELAY_MS);
+    answer(log({ entries: page(1000, 6), matching: 300, total: 1000 }), { filter: 'aurora' });
+    expect(component.pages.latest).toBeTrue();
+
+    component.older();
+    answer(log({ entries: page(994, 6), matching: 300, total: 1000, newer: 6 }), { filter: 'aurora', before: '995' });
+    component.rejectedOnly = true;
+    component.changed();
+    answer(log({ entries: [], matching: 0, total: 1000 }), { filter: 'aurora', rejected: 'true' });
+    expect(text(element().querySelector('.sl-empty'))).toBe('No attempt matches.');
+
+    component.rejectedOnly = false;
+    component.changed();
+    answer(log({ entries: page(1000, 6), matching: 300, total: 1000 }), { filter: 'aurora' });
+    component.older();
+    answer(log({ entries: page(994, 6), matching: 300, total: 1000, newer: 6 }), { filter: 'aurora', before: '995' });
+    component.limit = 2000;
+    component.changed();
+    answer(log({ entries: page(1000, 6), matching: 300, total: 1000 }), { filter: 'aurora', limit: '2000' });
+    component.older();
+    answer(log({ entries: page(994, 6), matching: 300, total: 1000, newer: 6 }), { filter: 'aurora', limit: '2000', before: '995' });
+    component.clearFilter();
+    answer(log({ entries: page(1000, 6), matching: 1000, total: 1000 }), { limit: '2000' });
+    expect(component.pages.latest).toBeTrue();
+
+    /* An earlier page whose entries the server does not keep anymore says so. */
+    component.older();
+    answer(log({ entries: [], matching: 1000, total: 1000, newer: 1000 }), { limit: '2000', before: '995' });
+    expect(text(element().querySelector('.sl-empty'))).toBe('There are no earlier attempts (anymore).');
+    /* Without an entry to go on from, there is no going on. */
+    component.older();
+    http.expectNone((r) => r.url.endsWith('/submission/log'));
   });
 
   it('stops fetching when the page is left', () => {

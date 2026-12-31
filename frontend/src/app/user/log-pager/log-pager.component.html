@@ -1,0 +1,18 @@
+<nav class="log-pager" *ngIf="visible" [attr.aria-label]="'Pages of the ' + noun">
+  <button mat-stroked-button class="lp-latest" [disabled]="latest" (click)="toLatest.emit()" matTooltip="Back to the most recent {{ noun }}">
+    <mat-icon>first_page</mat-icon> Latest
+  </button>
+  <button mat-stroked-button class="lp-newer" [disabled]="latest" (click)="back.emit()" matTooltip="The page before this one: more recent {{ noun }}">
+    <mat-icon>chevron_left</mat-icon> Newer
+  </button>
+  <span class="lp-range" aria-live="polite"
+    ><span class="lp-noun">{{ noun | titlecase }}</span
+    >&ngsp;{{ range }}</span
+  >
+  <button mat-stroked-button class="lp-older" [disabled]="!more" (click)="older.emit()" matTooltip="The {{ noun }} before these" matTooltipPosition="above">
+    Older <mat-icon iconPositionEnd>chevron_right</mat-icon>
+  </button>
+  <span class="lp-held" *ngIf="!latest" matTooltip="This page begins before a certain entry, so it stays as it is while new {{ noun }} arrive. 'Latest' leads back to them."
+    ><mat-icon>push_pin</mat-icon>&ngsp;earlier {{ noun }}</span
+  >
+</nav>
