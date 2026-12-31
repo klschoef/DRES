@@ -72,6 +72,14 @@
             >
               Winner animation at the end of a task
             </mat-checkbox>
+            <mat-checkbox
+              class="single-login-toggle"
+              [checked]="singleLoginOf(current)"
+              (change)="setSingleLogin($event, singleLoginOf(current))"
+              matTooltip="A user of this evaluation (a member of one of its teams) can be logged in once only: when the user logs in again, from another computer, browser or tool, the earlier login ends and that client has to log in again. A viewer in a browser and a retrieval tool that log in separately with the same user count as two logins. Administrators, judges and viewers are not affected. Switched off, a user can be logged in from any number of clients at the same time. The logins that are ended are listed in the login log."
+            >
+              One login per user (the latest login counts)
+            </mat-checkbox>
           </mat-card-content>
         </mat-card>
       </ng-container>

@@ -142,13 +142,14 @@ is `429 Too Many Requests` with a `Retry-After` header, and the login page says 
 * `"loginMaxAttempts": 0` switches the lock off. The log described next is kept in any case.
 
 Administrators find all attempts under **Login Log** in the menu: time, user name, role, address, result (logged in,
-wrong password, unknown user, refused during a lock, lock lifted) and the client. The page lists the locks that are
+wrong password, unknown user, refused during a lock, lock lifted, and logins that were ended from outside, see below)
+and the client. The page lists the locks that are
 in place with the time that is left, and lifts a lock with *Unlock*. It is for administrators only
 (`GET /api/v2/login/log`, `POST /api/v2/login/unlock`). The same is available in the console, which is the way out
 should the administrators have locked themselves out; restarting DRES lifts all locks as well:
 
 ```
-DRES> user logins            (the limits, the locks in place and the latest attempts; -n for more of them)
+DRES> user logins            (the limits, the locks in place, the latest attempts and who is logged in; -n for more)
 DRES> user unlock -u admin   (lifts the locks for a user name; --all for all of them)
 ```
 
@@ -157,6 +158,38 @@ attempt per line; the file is started anew at 5 MB and the one before it kept as
 when DRES starts. Attempts that are refused during a lock make a single entry with their number. A password is never
 written anywhere. What somebody types into the field for the user name is, so a password that ends up there by
 mistake shows as an unknown user name.
+
+#### Logging a client off, and one login per user
+
+The login log also shows **who is logged in**: a login that has not ended is marked, the page states the number of
+clients that are logged in, and _Logged in only_ lists just those. Each of these rows has a button **Log off**, which,
+after a question that names the user, the address and the client, ends the session of that login
+(`POST /api/v2/login/logoff` with the number of the entry; for administrators only). The client is not logged in
+anymore and has to log in again; until it does, what it sends is refused with `401`, submissions included, and the
+answer says why ("You have been logged off by an administrator..."), which the viewer displays. The user is not
+locked: a new login is possible at once. The log notes who logged whom off (_Logged off_ by ...). The own login cannot
+be ended this way (that is what _Logout_ is for). The sessions themselves are never part of the log or its file.
+
+**One login per user** is a setting of an evaluation: _One login per user (the latest login counts)_, in the dialog
+that creates the evaluation and, for synchronous evaluations, under _Settings_ in the admin view of the evaluation
+(`singleLogin` of the run properties). It is **on unless it is switched off**, also for evaluations that exist already.
+While such an evaluation is going on (from its creation until it is terminated), each of its users, i.e., the members
+of its teams, can be logged in once only:
+
+* When such a user logs in, the earlier logins of that user end: **the most recent login is the one that counts**. A
+  client that was logged in before is told so with its next request (`401`, "You have been logged off, because this
+  user has logged in again elsewhere. Only the latest login of a user counts."); if it logs in again, it takes over
+  in turn. Each login that is ended this way is listed in the login log (_Ended by a new login_, with the address of
+  the new login), and the submission log names the user whose tool keeps submitting with a login that has ended.
+* A login is a login, whatever the client: **a viewer in a browser and a retrieval tool that log in separately with
+  the same user count as two logins**, also on the same computer, and end each other. Tabs of one browser share one
+  login. Where participants are to use their own viewer next to their tool (e.g., in a test run), switch the setting
+  off for that evaluation.
+* Administrators are not affected, nor are judges and viewers (who are no members of teams), so a viewer account can
+  be on several screens. Users who take part in no evaluation that is going on are not restricted either.
+* When the setting takes effect (the evaluation is created, or the setting is switched on), the latest login of each
+  user is kept and the others are ended. A user of several evaluations can be logged in once only as long as one of
+  them asks for it.
 
 ## First Steps
 

@@ -85,6 +85,13 @@ class DbEvaluation(entity: Entity) : PersistentEntity(entity), Evaluation {
      */
     var hideWinnerAnimation by xdBooleanProp()
 
+    /**
+     * Flag indicating that the users of this [DbEvaluation] can be logged in several times at once (see
+     * ApiRunProperties.singleLogin). Stored this way round, so that evaluations without the flag (false) allow one
+     * login per user.
+     */
+    var allowMultipleLogins by xdBooleanProp()
+
     /** Flag indicating that tasks should be shuffled. is only used for asynchronous runs */
     var shuffleTasks by xdBooleanProp()
 

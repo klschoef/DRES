@@ -49,6 +49,9 @@ export class RunAdminViewComponent {
 
   /** Whether the winner animation has been switched on or off on this page; null as long as the setting of the evaluation is shown as loaded. */
   private chosenWinnerAnimation: boolean | null = null;
+
+  /** Whether one login per user has been switched on or off on this page; null as long as the setting of the evaluation is shown as loaded. */
+  private chosenSingleLogin: boolean | null = null;
   runOverview: Observable<RunInfoOverviewTuple>;
   viewers: Observable<ApiViewerInfo[]>;
   refreshSubject: Subject<void> = new Subject();
@@ -260,7 +263,7 @@ export class RunAdminViewComponent {
         switchMap((runId) =>
           this.runService.getApiV2EvaluationByEvaluationIdInfo(runId).pipe(
             switchMap((info) =>
-              this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(runId, { ...info.properties, judgementOverlap: overlap } as ApiRunProperties)
+              this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(runId, { ...info.properties, judgementOverlap: overlap, singleLogin: undefined } as ApiRunProperties)
             )
           )
         )
@@ -306,7 +309,7 @@ export class RunAdminViewComponent {
         switchMap((runId) =>
           this.runService.getApiV2EvaluationByEvaluationIdInfo(runId).pipe(
             switchMap((info) =>
-              this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(runId, { ...info.properties, winnerAnimation: on } as ApiRunProperties)
+              this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(runId, { ...info.properties, winnerAnimation: on, singleLogin: undefined } as ApiRunProperties)
             )
           )
         )
@@ -320,6 +323,57 @@ export class RunAdminViewComponent {
               : 'The viewers do not show the winner animation anymore, from the next task that ends.',
             null,
             { duration: 5000 }
+          );
+        },
+        error: (r) => {
+          change.source.checked = previous; /* The check box shows what is in effect. */
+          this.snackBar.open(`Error: ${r?.error?.description ?? 'The setting could not be changed.'}`, null, { duration: 5000 });
+        },
+      });
+  }
+
+  /**
+   * Whether a user of the given evaluation (a member of one of its teams) can be logged in once only: a later login
+   * ends the earlier one. This is the case unless it has been switched off.
+   */
+  public singleLoginOf(run: CombinedRun): boolean {
+    return this.chosenSingleLogin ?? run?.info?.properties?.singleLogin !== false;
+  }
+
+  /**
+   * Switches one login per user on or off for this evaluation.
+   *
+   * @param change The check box that has been ticked or cleared.
+   * @param previous What has been in effect so far.
+   */
+  public setSingleLogin(change: MatCheckboxChange, previous: boolean) {
+    const on = change.checked;
+    this.runId
+      .pipe(
+        take(1),
+        /* The current properties are loaded first: the request replaces them, and others may have changed in the meantime. */
+        switchMap((runId) =>
+          this.runService.getApiV2EvaluationByEvaluationIdInfo(runId).pipe(
+            switchMap((info) =>
+              this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(runId, {
+                ...info.properties,
+                judgementOverlap: undefined,
+                winnerAnimation: undefined,
+                singleLogin: on,
+              } as ApiRunProperties)
+            )
+          )
+        )
+      )
+      .subscribe({
+        next: () => {
+          this.chosenSingleLogin = on;
+          this.snackBar.open(
+            on
+              ? 'One login per user: of the logins of each user of this evaluation, only the latest one stays.'
+              : 'The users of this evaluation can be logged in from several clients at the same time.',
+            null,
+            { duration: 6000 }
           );
         },
         error: (r) => {

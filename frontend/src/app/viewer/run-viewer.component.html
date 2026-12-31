@@ -16,6 +16,8 @@
     <mat-card-content>
       <ng-container *ngIf="why === 'LOGIN'">
         <p class="viewer-problem-text"><strong>You need to log in again.</strong></p>
+        <!-- The server says why, if the login was ended by an administrator or by a later login of the same user. -->
+        <p class="viewer-problem-hint viewer-login-reason" *ngIf="loginReason">{{ loginReason }}</p>
         <button mat-raised-button color="primary" class="viewer-login-button" (click)="logInAgain()">Log in</button>
       </ng-container>
       <ng-container *ngIf="why === 'OFFLINE'">

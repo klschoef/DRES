@@ -65,6 +65,9 @@
 
 .settings-card mat-card-content {
   padding-top: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .judgement-overlap-label {

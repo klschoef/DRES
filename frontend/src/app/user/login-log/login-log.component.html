@@ -10,10 +10,13 @@
     </button>
   </mat-form-field>
   <mat-slide-toggle class="ll-toggle ll-failed-only" [(ngModel)]="failedOnly" (ngModelChange)="applyFilter()">Failed only</mat-slide-toggle>
+  <mat-slide-toggle class="ll-toggle ll-active-only" [(ngModel)]="activeOnly" (ngModelChange)="refresh(true)" matTooltip="Show only the logins that have not ended: the clients that are logged in at the moment"
+    >Logged in only</mat-slide-toggle
+  >
   <mat-slide-toggle class="ll-toggle ll-auto" [(ngModel)]="autoRefresh" matTooltip="Fetch the log every five seconds">Auto refresh</mat-slide-toggle>
   <mat-form-field appearance="fill" class="ll-limit" subscriptSizing="dynamic">
     <mat-label>Show</mat-label>
-    <mat-select [(ngModel)]="limit" (ngModelChange)="refresh()">
+    <mat-select [(ngModel)]="limit" (ngModelChange)="refresh(true)">
       <mat-option *ngFor="let n of limits" [value]="n">last {{ n }}</mat-option>
     </mat-select>
   </mat-form-field>
@@ -60,7 +63,10 @@
     Attempts
     <span class="ll-count">
       {{ rows.length }} shown<ng-container *ngIf="rows.length !== log.attempts.length"> of {{ log.attempts.length }} loaded</ng-container
-      ><ng-container *ngIf="log.total > log.attempts.length"> ({{ log.total }} kept by the server)</ng-container>, {{ failures }} failed
+      ><ng-container *ngIf="!activeOnly && log.total > log.attempts.length"> ({{ log.total }} kept by the server)</ng-container>, {{ failures }} failed
+    </span>
+    <span class="ll-count ll-sessions" matTooltip="The number of logins that have not ended, administrators, judges and viewers included">
+      <mat-icon>devices</mat-icon>{{ log.sessions }} {{ log.sessions === 1 ? 'client' : 'clients' }} logged in
     </span>
   </h2>
   <table class="ll-table">
@@ -72,10 +78,11 @@
         <th>From address</th>
         <th>Result</th>
         <th>Client</th>
+        <th class="ll-action">Session</th>
       </tr>
     </thead>
     <tbody>
-      <tr *ngFor="let attempt of rows; trackBy: trackAttempt" class="ll-attempt" [ngClass]="'ll-' + attempt.outcome">
+      <tr *ngFor="let attempt of rows; trackBy: trackAttempt" class="ll-attempt" [ngClass]="'ll-' + attempt.outcome" [class.ll-active]="attempt.active">
         <td class="ll-time">{{ attempt.timestamp | date: 'yyyy-MM-dd HH:mm:ss' }}</td>
         <td class="ll-user">{{ attempt.username }}</td>
         <td class="ll-role">{{ attempt.role || '–' }}</td>
@@ -86,11 +93,29 @@
             >× {{ attempt.repeats }}</span
           >
           <span class="ll-by" *ngIf="attempt.by">by {{ attempt.by }}</span>
+          <span class="ll-note" *ngIf="attempt.note">{{ attempt.note }}</span>
         </td>
         <td class="ll-client" [matTooltip]="attempt.client">{{ client(attempt) }}</td>
+        <td class="ll-action ll-session">
+          <!-- A login that has not ended: its client is logged in and can be logged off here. -->
+          <ng-container *ngIf="attempt.active">
+            <span class="ll-own" *ngIf="attempt.own" matTooltip="This is your own login. Use Logout to end it.">you</span>
+            <button
+              mat-stroked-button
+              class="ll-logoff"
+              [disabled]="attempt.own || loggingOff !== null"
+              (click)="logOff(attempt)"
+              [matTooltip]="logOffHint(attempt)"
+              [attr.aria-label]="'Log off ' + attempt.username + ' (' + attempt.address + ')'"
+            >
+              <mat-icon>logout</mat-icon> Log off
+            </button>
+          </ng-container>
+          <span class="ll-ended" *ngIf="!attempt.active && attempt.outcome === 'SUCCESS'" matTooltip="This login has ended: logged out, replaced, logged off, or from before the server was started">ended</span>
+        </td>
       </tr>
       <tr *ngIf="rows.length === 0" class="ll-empty">
-        <td colspan="6">{{ log.attempts.length === 0 ? 'Nobody has tried to log in since the log was started.' : 'No attempt matches the filter.' }}</td>
+        <td colspan="7">{{ emptyText }}</td>
       </tr>
     </tbody>
   </table>

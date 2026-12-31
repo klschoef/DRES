@@ -21,6 +21,7 @@ import dev.dres.data.model.template.task.options.Defaults.VIEWER_TIMEOUT_DEFAULT
 import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.RunManager.Companion.MAXIMUM_RUN_LOOP_ERROR_COUNT
 import dev.dres.run.audit.AuditLogSource
+import dev.dres.mgmt.admin.SingleLogin
 import dev.dres.run.audit.AuditLogger
 import dev.dres.run.audit.SubmissionLog
 import dev.dres.run.eventstream.EventStreamProcessor
@@ -81,7 +82,8 @@ class InteractiveSynchronousRunManager(
             this.evaluation.limitSubmissionPreviews,
             this.evaluation.participantCanSeeHints,
             this.evaluation.judgementOverlap,
-            this.evaluation.winnerAnimation
+            this.evaluation.winnerAnimation,
+            this.evaluation.singleLogin
         )
 
     /** [EvaluationId] of this [InteractiveSynchronousRunManager]. */
@@ -226,9 +228,12 @@ class InteractiveSynchronousRunManager(
             this.evaluation.participantCanSeeHints = properties.participantCanSeeHints
             properties.judgementOverlap?.let { this.evaluation.judgementOverlap = it } /* Left out: unchanged. */
             properties.winnerAnimation?.let { this.evaluation.winnerAnimation = it } /* Left out: unchanged. */
+            properties.singleLogin?.let { this.evaluation.singleLogin = it } /* Left out: unchanged. */
         }
         /* With automatic rating by overlap: rate what is in the queues now; later submissions and verdicts are handled as they arrive. */
         this.judgementValidators.forEach { it.rateOverlapping() }
+        /* With one login per user: of the logins there are now, the latest of each user is kept; later logins are handled as they arrive. */
+        SingleLogin.enforce(this)
     }
 
     /**
@@ -667,6 +672,9 @@ class InteractiveSynchronousRunManager(
                 AccessManager.registerRunManager(this) /* Register the run manager with the access manager. */
             }
         }
+
+        /* With one login per user: of the logins there are now, the latest of each user is kept; later logins are handled as they arrive. */
+        SingleLogin.enforce(this)
 
         /** Add this InteractiveSynchronousRunManager as a listener for changes to the data store. */
         this.store.addListener(this)

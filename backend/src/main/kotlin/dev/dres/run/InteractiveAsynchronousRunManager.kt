@@ -20,6 +20,7 @@ import dev.dres.data.model.template.team.DbTeam
 import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.RunManager.Companion.MAXIMUM_RUN_LOOP_ERROR_COUNT
 import dev.dres.run.audit.AuditLogSource
+import dev.dres.mgmt.admin.SingleLogin
 import dev.dres.run.audit.AuditLogger
 import dev.dres.run.audit.SubmissionLog
 import dev.dres.run.exceptions.IllegalRunStateException
@@ -75,7 +76,8 @@ class InteractiveAsynchronousRunManager(
             this.evaluation.limitSubmissionPreviews,
             this.evaluation.participantCanSeeHints,
             this.evaluation.judgementOverlap,
-            this.evaluation.winnerAnimation
+            this.evaluation.winnerAnimation,
+            this.evaluation.singleLogin
         )
 
     private val teamIds = this.evaluation.template.teams.asSequence().map { it.teamId }.toList()
@@ -675,6 +677,9 @@ class InteractiveAsynchronousRunManager(
                 AccessManager.registerRunManager(this) /* Register the run manager with the access manager. */
             }
         }
+
+        /* With one login per user: of the logins there are now, the latest of each user is kept; later logins are handled as they arrive. */
+        SingleLogin.enforce(this)
 
         /** Add this InteractiveAsynchronousRunManager as a listener for changes to the data store. */
         this.store.addListener(this)

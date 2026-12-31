@@ -64,6 +64,7 @@ object LoginGuard {
     /** User names and descriptions of clients are shortened to this many characters. */
     private const val MAX_NAME = 64
     private const val MAX_CLIENT = 160
+    private const val MAX_NOTE = 200
 
     private const val FILE_NAME = "logins.jsonl"
     private const val PREVIOUS_FILE_NAME = "logins.1.jsonl"
@@ -104,6 +105,9 @@ object LoginGuard {
     /** The log, oldest entry first. Guarded by this. */
     private val attempts = ArrayDeque<Entry>()
 
+    /** The number the next entry of the log gets. Guarded by this. */
+    private var nextId = 1L
+
     /** Whose turn it is: attempts with the same user name from the same address wait for one of these (see [oneAtATime]). */
     private val turns = Array(64) { Any() }
 
@@ -136,6 +140,7 @@ object LoginGuard {
         this.failures.clear()
         this.folder = folder
         this.attempts.clear()
+        this.nextId = 1L
         if (folder != null) {
             /* The attempts that were refused during a lock are one entry; the file has a line for each state of it that was written. */
             val refused = HashMap<String, Entry>()
@@ -162,6 +167,8 @@ object LoginGuard {
                             } else {
                                 this.attempts.addLast(Entry(attempt))
                             }
+                            /* New entries get numbers beyond the ones there are, so that a number never stands for two entries. */
+                            attempt.id?.let { if (it >= this.nextId) this.nextId = it + 1L }
                             while (this.attempts.size > MAX_KEPT) this.attempts.removeFirst()
                         }
                     }
@@ -250,9 +257,10 @@ object LoginGuard {
      * @param outcome How the attempt has ended.
      * @param client What the client says it is (header User-Agent), if it says so.
      * @param role Provides the role of the user with that name, if there is one. Only asked when an entry is added.
+     * @return The number of the entry of the log that stands for the attempt.
      */
     @Synchronized
-    fun record(username: String, address: String, outcome: ApiLoginOutcome, client: String?, now: Long = System.currentTimeMillis(), role: () -> ApiRole? = { null }) {
+    fun record(username: String, address: String, outcome: ApiLoginOutcome, client: String?, now: Long = System.currentTimeMillis(), role: () -> ApiRole? = { null }): Long? {
         if (outcome == ApiLoginOutcome.LOCKED) {
             /* All attempts that are refused while a lock lasts make one entry. */
             val locked = this.failures[key(username, address)]
@@ -265,29 +273,61 @@ object LoginGuard {
                  * a few lines, however often a program tries.
                  */
                 if (repeats and (repeats - 1) == 0) this.settle(locked)
-                return
+                return known.attempt.id
             }
             val entry = this.add(ApiLoginAttempt(now, shorten(username, MAX_NAME), address, outcome, safe(role), shortenOrNull(client, MAX_CLIENT)))
             locked?.refused = entry
-            return
+            return entry.attempt.id
         }
-        this.add(ApiLoginAttempt(now, shorten(username, MAX_NAME), address, outcome, safe(role), shortenOrNull(client, MAX_CLIENT)))
+        return this.add(ApiLoginAttempt(now, shorten(username, MAX_NAME), address, outcome, safe(role), shortenOrNull(client, MAX_CLIENT))).attempt.id
+    }
+
+    /**
+     * Takes note that the session of a login was ended from outside: by an administrator
+     * ([ApiLoginOutcome.LOGGED_OFF]) or by a later login of the same user ([ApiLoginOutcome.REPLACED]). This is not
+     * an attempt to log in and has nothing to do with the locks.
+     *
+     * @param username The name of the user whose session was ended.
+     * @param address The address the session was used from, i.e., the one of the login that started it.
+     * @param outcome [ApiLoginOutcome.LOGGED_OFF] or [ApiLoginOutcome.REPLACED].
+     * @param role The role of the user.
+     * @param client What the client of the session said it is.
+     * @param by The name of the administrator who has ended the session.
+     * @param note What has ended the session otherwise.
+     * @return The number of the entry.
+     */
+    @Synchronized
+    fun ended(username: String, address: String, outcome: ApiLoginOutcome, role: ApiRole?, client: String?, by: String? = null, note: String? = null, now: Long = System.currentTimeMillis()): Long? {
+        require(outcome == ApiLoginOutcome.LOGGED_OFF || outcome == ApiLoginOutcome.REPLACED) { "Not a way a session is ended: $outcome" }
+        return this.add(
+            ApiLoginAttempt(
+                now, shorten(username, MAX_NAME), address, outcome, role, shortenOrNull(client, MAX_CLIENT),
+                by = shortenOrNull(by, MAX_NAME), note = shortenOrNull(note, MAX_NOTE)
+            )
+        ).attempt.id
     }
 
     /**
      * Returns the log for the administrators.
      *
      * @param limit The number of attempts to return at most (the most recent ones).
+     * @param active The numbers of the entries of the logins whose sessions still exist: these are marked as active.
+     * @param own The number of the entry of the login of whoever asks; it is marked as their own.
+     * @param activeOnly True to return only the logins whose sessions still exist.
+     * @param sessions The number of sessions there are at the moment.
      */
     @Synchronized
-    fun log(limit: Int = MAX_KEPT, now: Long = System.currentTimeMillis()): ApiLoginLog {
+    fun log(limit: Int = MAX_KEPT, now: Long = System.currentTimeMillis(), active: Set<Long> = emptySet(), own: Long? = null, activeOnly: Boolean = false, sessions: Int = 0): ApiLoginLog {
         val count = limit.coerceIn(0, MAX_KEPT)
         val recent = ArrayList<ApiLoginAttempt>(minOf(count, this.attempts.size))
         val iterator = this.attempts.listIterator(this.attempts.size)
         while (iterator.hasPrevious() && recent.size < count) {
-            recent.add(iterator.previous().attempt)
+            val attempt = iterator.previous().attempt
+            val isActive = attempt.outcome == ApiLoginOutcome.SUCCESS && attempt.id != null && attempt.id in active
+            if (activeOnly && !isActive) continue
+            recent.add(if (isActive) attempt.copy(active = true, own = attempt.id == own) else attempt)
         }
-        return ApiLoginLog(recent, this.locks(now), this.attempts.size, this.maxAttempts, (this.lockMs / 1000L).toInt(), now)
+        return ApiLoginLog(recent, this.locks(now), this.attempts.size, this.maxAttempts, (this.lockMs / 1000L).toInt(), now, sessions)
     }
 
     /** Returns the locks that are in place at the moment, the one that ends last first. */
@@ -361,6 +401,7 @@ object LoginGuard {
         this.close()
         this.failures.clear()
         this.attempts.clear()
+        this.nextId = 1L
         this.folder = null
         this.maxAttempts = 5
         this.lockMs = 300_000L
@@ -371,12 +412,12 @@ object LoginGuard {
     internal val tracked: Int
         get() = this.failures.size
 
-    /** Adds an entry to the log and writes it to the file. The caller holds the lock. */
+    /** Adds an entry to the log, with a number of its own, and writes it to the file. The caller holds the lock. */
     private fun add(attempt: ApiLoginAttempt): Entry {
-        val entry = Entry(attempt)
+        val entry = Entry(attempt.copy(id = this.nextId++))
         this.attempts.addLast(entry)
         while (this.attempts.size > MAX_KEPT) this.attempts.removeFirst()
-        this.write(attempt)
+        this.write(entry.attempt)
         return entry
     }
 

@@ -212,6 +212,7 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
             this.errorBar?.dismiss();
             this.errorBar = null;
             this.errorText = null;
+            this.loginReason = problem === 'LOGIN' ? RunViewerComponent.reasonOf(err) : null;
             if (this.problem.value !== problem) {
               this.problem.next(problem);
             }
@@ -316,6 +317,22 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
    */
   problem = new BehaviorSubject<'LOGIN' | 'OFFLINE' | null>(null);
 
+  /**
+   * Why the user has to log in again, if the server has said so: it does when the login was ended from outside, by an
+   * administrator or by a later login of the same user (one login per user). Null otherwise.
+   */
+  loginReason: string | null = null;
+
+  /** What the server says about why a request was refused, if it says anything of its own. */
+  static reasonOf(err: any): string | null {
+    const text = err?.error?.description;
+    if (typeof text !== 'string') {
+      return null;
+    }
+    const reason = text.trim();
+    return reason.length === 0 || reason === 'Unauthorized request!' ? null : reason.slice(0, 300);
+  }
+
   /** The message about another error of the state request while it is on display, and its text. */
   private errorBar: MatSnackBarRef<any> | null = null;
   private errorText: string | null = null;
@@ -331,6 +348,7 @@ export class RunViewerComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** The server has answered the state request: whatever was wrong is over. */
   private recovered(): void {
+    this.loginReason = null;
     if (this.problem.value != null) {
       this.problem.next(null);
     }

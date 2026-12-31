@@ -4796,7 +4796,7 @@
     "/api/v2/login/log" : {
       "get" : {
         "tags" : [ "User" ],
-        "summary" : "Returns the login log: the most recent attempts to log in and the locks that are in place after too many failed attempts. This is a method for administrators.",
+        "summary" : "Returns the login log: the most recent attempts to log in, which of the logins have not ended (the clients that are logged in), and the locks that are in place after too many failed attempts. This is a method for administrators.",
         "operationId" : "getApiV2LoginLog",
         "parameters" : [ {
           "name" : "limit",
@@ -4808,6 +4808,16 @@
           "schema" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }, {
+          "name" : "active",
+          "in" : "query",
+          "description" : "If true, only the logins whose sessions still exist are returned, i.e., the clients that are logged in.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "boolean"
           }
         } ],
         "responses" : {
@@ -4823,6 +4833,68 @@
           },
           "401" : {
             "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/login/logoff" : {
+      "post" : {
+        "tags" : [ "User" ],
+        "summary" : "Logs a client off: ends the session of the login with the given number in the login log, so that the client has to log in again. This is a method for administrators.",
+        "operationId" : "postApiV2LoginLogoff",
+        "parameters" : [ ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApiLoginLogoff"
+              }
+            }
+          },
+          "required" : false
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SuccessStatus"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -7135,7 +7207,7 @@
       },
       "ApiLoginOutcome" : {
         "type" : "string",
-        "enum" : [ "SUCCESS", "WRONG_PASSWORD", "UNKNOWN_USER", "LOCKED", "UNLOCKED" ]
+        "enum" : [ "SUCCESS", "WRONG_PASSWORD", "UNKNOWN_USER", "LOCKED", "UNLOCKED", "LOGGED_OFF", "REPLACED" ]
       },
       "ApiLoginAttempt" : {
         "type" : "object",
@@ -7170,6 +7242,19 @@
           },
           "by" : {
             "type" : "string"
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "active" : {
+            "type" : "boolean"
+          },
+          "own" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "timestamp", "username", "address", "outcome" ]
@@ -7230,9 +7315,24 @@
           "now" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "sessions" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
         "required" : [ "attempts", "locks", "total", "maxAttempts", "lockSeconds", "now" ]
+      },
+      "ApiLoginLogoff" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "id" ]
       },
       "ApiLoginUnlock" : {
         "type" : "object",
@@ -9779,6 +9879,9 @@
             "format" : "int32"
           },
           "winnerAnimation" : {
+            "type" : "boolean"
+          },
+          "singleLogin" : {
             "type" : "boolean"
           }
         },

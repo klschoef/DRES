@@ -289,6 +289,125 @@ class LoginGuardTest {
     }
 
     @Test
+    @DisplayName("every entry has a number of its own; the logins that have not ended are marked, and the one of whoever asks")
+    fun numbersAndActiveLogins() {
+        val first = LoginGuard.record("aurora1", home, ApiLoginOutcome.SUCCESS, "tool/1.0", t0) { ApiRole.PARTICIPANT }
+        val failed = LoginGuard.record("aurora1", home, ApiLoginOutcome.WRONG_PASSWORD, "tool/1.0", t0 + 1000) { ApiRole.PARTICIPANT }
+        val second = LoginGuard.record("aurora1", elsewhere, ApiLoginOutcome.SUCCESS, "Mozilla/5.0", t0 + 2000) { ApiRole.PARTICIPANT }
+        val admin = LoginGuard.record("admin", home, ApiLoginOutcome.SUCCESS, null, t0 + 3000) { ApiRole.ADMIN }
+        assertEquals(listOf(1L, 2L, 3L, 4L), listOf(first, failed, second, admin))
+
+        /* Nothing is marked unless it is said which logins have not ended. */
+        var log = LoginGuard.log(now = t0 + 5000)
+        assertEquals(listOf(4L, 3L, 2L, 1L), log.attempts.map { it.id })
+        assertTrue(log.attempts.none { it.active || it.own })
+        assertEquals(0, log.sessions)
+
+        log = LoginGuard.log(now = t0 + 5000, active = setOf(second!!, admin!!, failed!!, 99L), own = admin, sessions = 2)
+        assertEquals(listOf(true, true, false, false), log.attempts.map { it.active })
+        assertEquals(listOf(true, false, false, false), log.attempts.map { it.own })
+        assertEquals(2, log.sessions)
+        /* An entry that is no login is never marked, whatever is said. */
+        assertEquals(ApiLoginOutcome.WRONG_PASSWORD, log.attempts[2].outcome)
+
+        /* Only the logins that have not ended; the limit counts among them. */
+        log = LoginGuard.log(now = t0 + 5000, active = setOf(first!!, second, admin), own = admin, activeOnly = true)
+        assertEquals(listOf(4L, 3L, 1L), log.attempts.map { it.id })
+        assertTrue(log.attempts.all { it.active })
+        assertEquals(4, log.total)
+        log = LoginGuard.log(limit = 2, now = t0 + 5000, active = setOf(first, second, admin), activeOnly = true)
+        assertEquals(listOf(4L, 3L), log.attempts.map { it.id })
+        assertTrue(LoginGuard.log(now = t0 + 5000, activeOnly = true).attempts.isEmpty())
+
+        /* What is marked is not part of what is kept. */
+        assertTrue(LoginGuard.log(now = t0 + 5000).attempts.none { it.active || it.own })
+    }
+
+    @Test
+    @DisplayName("a session that is ended by an administrator or by a later login of the user is noted; it is no attempt and no failure")
+    fun endedSessions() {
+        LoginGuard.record("aurora1", home, ApiLoginOutcome.SUCCESS, "tool/1.0", t0) { ApiRole.PARTICIPANT }
+        val off = LoginGuard.ended("aurora1", home, ApiLoginOutcome.LOGGED_OFF, ApiRole.PARTICIPANT, "tool/1.0", by = "admin", now = t0 + 1000)
+        val replaced = LoginGuard.ended("borealis2", elsewhere, ApiLoginOutcome.REPLACED, ApiRole.PARTICIPANT, null, note = "The user has logged in again, from $home; only the latest login of a user counts.", now = t0 + 2000)
+        assertEquals(listOf(2L, 3L), listOf(off, replaced))
+
+        val log = LoginGuard.log(now = t0 + 3000)
+        val (second, first) = log.attempts
+        assertEquals(ApiLoginOutcome.LOGGED_OFF, first.outcome)
+        assertEquals("aurora1", first.username)
+        assertEquals(home, first.address)
+        assertEquals(ApiRole.PARTICIPANT, first.role)
+        assertEquals("tool/1.0", first.client)
+        assertEquals("admin", first.by)
+        assertNull(first.note)
+        assertEquals(t0 + 1000, first.timestamp)
+        assertEquals(ApiLoginOutcome.REPLACED, second.outcome)
+        assertEquals("borealis2", second.username)
+        assertEquals(elsewhere, second.address)
+        assertEquals("The user has logged in again, from $home; only the latest login of a user counts.", second.note)
+        assertNull(second.by)
+
+        /* Neither counts towards a lock, nor is one of them marked as a login that has not ended. */
+        assertEquals(0L, LoginGuard.lockedFor("aurora1", home, t0 + 3000))
+        assertTrue(LoginGuard.locks(t0 + 3000).isEmpty())
+        assertTrue(LoginGuard.log(now = t0 + 3000, active = setOf(off!!, replaced!!)).attempts.take(2).none { it.active })
+
+        /* Only these two outcomes are ways a session ends; texts are shortened like everything else. */
+        var refused = false
+        try {
+            LoginGuard.ended("aurora1", home, ApiLoginOutcome.SUCCESS, null, null)
+        } catch (e: IllegalArgumentException) {
+            refused = true
+        }
+        assertTrue(refused)
+        LoginGuard.ended("u".repeat(500), home, ApiLoginOutcome.REPLACED, null, "c".repeat(500), by = "b".repeat(500), note = "n".repeat(500) + "\n", now = t0 + 4000)
+        val long = LoginGuard.log(now = t0 + 5000).attempts.first()
+        assertEquals(64, long.username.length)
+        assertEquals(64, long.by!!.length)
+        assertEquals(160, long.client!!.length)
+        assertEquals(200, long.note!!.length)
+        assertFalse(long.note!!.contains('\n'))
+    }
+
+    @Test
+    @DisplayName("after a restart, entries get the numbers that follow, and entries from before there were numbers are read as well")
+    fun numbersAcrossARestart() {
+        val folder = Files.createTempDirectory("dres-login-log")
+        try {
+            /* A file as an earlier version wrote it: entries without numbers. */
+            Files.writeString(
+                folder.resolve("logins.jsonl"),
+                "{\"timestamp\":${t0 - 5000},\"username\":\"old1\",\"address\":\"$home\",\"outcome\":\"SUCCESS\",\"role\":\"PARTICIPANT\"}\n" +
+                    "{\"timestamp\":${t0 - 4000},\"username\":\"old2\",\"address\":\"$home\",\"outcome\":\"WRONG_PASSWORD\"}\n"
+            )
+            LoginGuard.configure(5, 300, folder)
+            assertEquals(listOf<Long?>(null, null), LoginGuard.log().attempts.map { it.id })
+            assertEquals(1L, LoginGuard.record("aurora1", home, ApiLoginOutcome.SUCCESS, null, t0) { ApiRole.PARTICIPANT })
+            assertEquals(2L, LoginGuard.ended("aurora1", home, ApiLoginOutcome.REPLACED, ApiRole.PARTICIPANT, null, note = "why", now = t0 + 10))
+            assertEquals(3L, LoginGuard.record("aurora1", elsewhere, ApiLoginOutcome.SUCCESS, null, t0 + 20) { ApiRole.PARTICIPANT })
+            val before = LoginGuard.log(now = t0)
+
+            LoginGuard.close()
+            val text = Files.readString(folder.resolve("logins.jsonl"))
+            /* Which login has not ended, and whose it is, is never written. */
+            assertFalse(text.contains("active"))
+            assertFalse(text.contains("own"))
+            assertTrue(text.contains("\"note\":\"why\""))
+
+            LoginGuard.configure(5, 300, folder)
+            assertEquals(before, LoginGuard.log(now = t0))
+            assertEquals(listOf(3L, 2L, 1L, null, null), LoginGuard.log().attempts.map { it.id })
+            /* A number never stands for two entries: an old login is not taken for a new one that has not ended. */
+            assertEquals(4L, LoginGuard.record("borealis2", home, ApiLoginOutcome.SUCCESS, null, t0 + 1000) { ApiRole.PARTICIPANT })
+            val log = LoginGuard.log(active = setOf(4L))
+            assertEquals(listOf(true, false, false, false, false, false), log.attempts.map { it.active })
+        } finally {
+            LoginGuard.reset()
+            Files.walk(folder).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+        }
+    }
+
+    @Test
     @DisplayName("what does not belong into the log is left out: control characters, and whatever is too long")
     fun cleanEntries() {
         LoginGuard.record("  eve\n\"}{\u0000name  ", home, ApiLoginOutcome.UNKNOWN_USER, "agent\r\nX-Injected: 1", t0)
@@ -328,7 +447,7 @@ class LoginGuardTest {
             assertEquals(listOf(1, 2, 4, 5), lines.filter { it.contains("\"LOCKED\"") }.map { Regex("\"repeats\":(\\d+)").find(it)?.groupValues?.get(1)?.toInt() ?: 1 })
             assertTrue(lines.all { it.startsWith("{") && it.endsWith("}") })
             /* An entry holds what the log shows, and nothing else (the guard is never given a password). */
-            val allowed = setOf("timestamp", "username", "address", "outcome", "role", "client", "repeats", "last", "by")
+            val allowed = setOf("id", "timestamp", "username", "address", "outcome", "role", "client", "repeats", "last", "by", "note")
             for (line in lines) {
                 @Suppress("UNCHECKED_CAST")
                 val entry = com.fasterxml.jackson.databind.ObjectMapper().readValue(line, Map::class.java) as Map<String, Any?>

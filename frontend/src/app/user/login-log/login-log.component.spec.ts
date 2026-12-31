@@ -4,7 +4,10 @@ import { CommonModule } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatDialog } from '@angular/material/dialog';
+import { of } from 'rxjs';
 import { AppConfig } from '../../app.config';
+import { ConfirmationDialogComponent } from '../../shared/confirmation-dialog/confirmation-dialog.component';
 import { LoginLogComponent } from './login-log.component';
 import { LoginLog } from './login-log';
 
@@ -13,6 +16,9 @@ describe('LoginLogComponent', () => {
   let component: LoginLogComponent;
   let http: HttpTestingController;
   let snackBar: jasmine.SpyObj<MatSnackBar>;
+  let dialog: jasmine.SpyObj<MatDialog>;
+  /** What the administrator answers when asked to confirm. */
+  let confirmed: boolean;
   const T0 = new Date(2027, 0, 5, 9, 0, 0).getTime();
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -37,10 +43,30 @@ describe('LoginLogComponent', () => {
     };
   }
 
+  /** A log with logins that have not ended: of two participants and of the administrator who looks at it. */
+  function sessions(overrides: Partial<LoginLog> = {}): LoginLog {
+    return log({
+      attempts: [
+        { id: 17, timestamp: T0 + 9000, username: 'aurora1', address: '203.0.113.5', outcome: 'REPLACED', role: 'PARTICIPANT', note: 'The user has logged in again, from 192.0.2.10; only the latest login of a user counts.' },
+        { id: 16, timestamp: T0 + 8999, username: 'aurora1', address: '192.0.2.10', outcome: 'SUCCESS', role: 'PARTICIPANT', active: true, client: 'vbs-tool/2.1' },
+        { id: 15, timestamp: T0 + 7000, username: 'root', address: '192.0.2.1', outcome: 'SUCCESS', role: 'ADMIN', active: true, own: true },
+        { id: 14, timestamp: T0 + 6000, username: 'borealis2', address: '192.0.2.11', outcome: 'SUCCESS', role: 'PARTICIPANT', active: true },
+        { id: 13, timestamp: T0 + 5000, username: 'aurora1', address: '203.0.113.5', outcome: 'SUCCESS', role: 'PARTICIPANT' },
+        { id: 12, timestamp: T0 + 4000, username: 'comet1', address: '192.0.2.12', outcome: 'LOGGED_OFF', role: 'PARTICIPANT', by: 'root' },
+        { id: 11, timestamp: T0 + 3000, username: 'comet1', address: '192.0.2.12', outcome: 'WRONG_PASSWORD', role: 'PARTICIPANT' },
+      ],
+      locks: [],
+      total: 7,
+      sessions: 3,
+      ...overrides,
+    });
+  }
+
   /** Answers the request for the log that is on its way. */
-  function answer(body: LoginLog, limit = '500') {
+  function answer(body: LoginLog, limit = '500', active: string | null = null) {
     const request = http.expectOne((r) => r.method === 'GET' && r.url === 'https://dres.test/api/v2/login/log');
     expect(request.request.params.get('limit')).toBe(limit);
+    expect(request.request.params.get('active')).toBe(active);
     expect(request.request.withCredentials).toBeTrue();
     request.flush(body);
     fixture.detectChanges();
@@ -50,6 +76,9 @@ describe('LoginLogComponent', () => {
     jasmine.clock().install();
     jasmine.clock().mockDate(new Date(T0 + 36500));
     snackBar = jasmine.createSpyObj('MatSnackBar', ['open']);
+    confirmed = true;
+    dialog = jasmine.createSpyObj('MatDialog', ['open']);
+    dialog.open.and.callFake(() => ({ afterClosed: () => of(confirmed) } as any));
     TestBed.configureTestingModule({
       declarations: [LoginLogComponent],
       /* The controls of the header are not part of this test: the page is driven through the component. */
@@ -59,6 +88,7 @@ describe('LoginLogComponent', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: MatSnackBar, useValue: snackBar },
+        { provide: MatDialog, useValue: dialog },
         { provide: AppConfig, useValue: { resolveApiUrl: (path: string) => 'https://dres.test/api/v2' + path } },
       ],
     });
@@ -211,5 +241,128 @@ describe('LoginLogComponent', () => {
     answer({ total: 0, maxAttempts: 5, lockSeconds: 300, now: T0 } as any);
     expect(attemptRows().length).toBe(0);
     expect(lockRows().length).toBe(0);
+    expect(text(element().querySelector('.ll-sessions'))).toBe('devices0 clients logged in');
+  });
+
+  describe('the clients that are logged in', () => {
+    const buttons = () => attemptRows().map((r) => r.querySelector('button.ll-logoff') as HTMLButtonElement | null);
+
+    it('a login that has not ended has a button to log its client off; other rows have none', () => {
+      answer(sessions());
+      expect(buttons().map((b) => b != null)).toEqual([false, true, true, true, false, false, false]);
+      expect(attemptRows().map((r) => r.classList.contains('ll-active'))).toEqual([false, true, true, true, false, false, false]);
+      expect(text(buttons()[1])).toBe('logout Log off');
+      expect(buttons()[1].getAttribute('aria-label')).toBe('Log off aurora1 (192.0.2.10)');
+      /* A login that has ended says so; what never was a login that lasts says nothing. */
+      expect(attemptRows().map((r) => text(r.querySelector('.ll-ended')))).toEqual(['', '', '', '', 'ended', '', '']);
+      expect(text(element().querySelector('.ll-sessions'))).toBe('devices3 clients logged in');
+    });
+
+    it('the login of whoever looks at the log is marked, and cannot be logged off here', () => {
+      answer(sessions());
+      expect(attemptRows().map((r) => text(r.querySelector('.ll-own')))).toEqual(['', '', 'you', '', '', '', '']);
+      expect(buttons()[2].disabled).toBeTrue();
+      expect(buttons()[1].disabled).toBeFalse();
+      expect(component.logOffHint(component.rows[2])).toBe('This is your own login. Use Logout to end it.');
+      expect(component.logOffHint(component.rows[1])).toContain('End this login of aurora1 (from 192.0.2.10)');
+      component.logOff(component.rows[2]);
+      expect(dialog.open).not.toHaveBeenCalled();
+      http.expectNone((r) => r.method === 'POST');
+    });
+
+    it('logs a client off once that is confirmed, says what the server says and fetches the log again', () => {
+      answer(sessions());
+      buttons()[1].click();
+      expect(dialog.open).toHaveBeenCalledTimes(1);
+      expect(dialog.open.calls.mostRecent().args[0]).toBe(ConfirmationDialogComponent as any);
+      expect((dialog.open.calls.mostRecent().args[1] as any).data.text).toContain('Log off aurora1 (from 192.0.2.10, vbs-tool/2.1)?');
+      const post = http.expectOne((r) => r.method === 'POST' && r.url === 'https://dres.test/api/v2/login/logoff');
+      expect(post.request.body).toEqual({ id: 16 });
+      expect(post.request.withCredentials).toBeTrue();
+      /* While the request is on its way, no other client can be logged off. */
+      fixture.detectChanges();
+      expect(buttons().filter((b) => b != null).every((b) => b.disabled)).toBeTrue();
+      post.flush({ status: true, description: "'aurora1' was logged off (192.0.2.10)." });
+      expect(snackBar.open).toHaveBeenCalledWith("'aurora1' was logged off (192.0.2.10).", null, { duration: 5000 });
+      const after = sessions({ sessions: 2 });
+      after.attempts[1] = { ...after.attempts[1], active: false };
+      after.attempts.unshift({ id: 18, timestamp: T0 + 9500, username: 'aurora1', address: '192.0.2.10', outcome: 'LOGGED_OFF', role: 'PARTICIPANT', by: 'root' });
+      answer(after);
+      expect(text(attemptRows()[0].querySelector('.ll-chip'))).toBe('Logged off');
+      expect(text(attemptRows()[0].querySelector('.ll-by'))).toBe('by root');
+      expect(buttons().map((b) => b != null)).toEqual([false, false, false, true, true, false, false, false]);
+      expect(text(element().querySelector('.ll-sessions'))).toBe('devices2 clients logged in');
+    });
+
+    it('does nothing if the question is answered with no', () => {
+      answer(sessions());
+      confirmed = false;
+      buttons()[3].click();
+      expect(dialog.open).toHaveBeenCalledTimes(1);
+      http.expectNone((r) => r.method === 'POST');
+      expect(snackBar.open).not.toHaveBeenCalled();
+    });
+
+    it('says so if the client is not logged in anymore, or cannot be logged off, and fetches the log again', () => {
+      answer(sessions());
+      component.logOff(component.rows[3]);
+      http.expectOne((r) => r.method === 'POST').flush({ status: false, description: 'This client is not logged in anymore.' }, { status: 404, statusText: 'Not Found' });
+      expect(snackBar.open.calls.mostRecent().args[0]).toBe("'borealis2' could not be logged off (this client is not logged in anymore).");
+      answer(sessions());
+      component.logOff(component.rows[3]);
+      http.expectOne((r) => r.method === 'POST').flush({ description: 'nope' }, { status: 500, statusText: 'Server Error' });
+      expect(snackBar.open.calls.mostRecent().args[0]).toBe("'borealis2' could not be logged off (nope).");
+      answer(sessions());
+      expect(component.loggingOff).toBeNull();
+    });
+
+    it('fetches the log once more if a client was logged off while an answer was on its way', () => {
+      answer(sessions());
+      jasmine.clock().tick(LoginLogComponent.REFRESH_MS);
+      /* The request of the timer is on its way; its answer is from before the client is logged off. */
+      const stale = http.expectOne((r) => r.method === 'GET');
+      component.logOff(component.rows[1]);
+      http.expectOne((r) => r.method === 'POST').flush({ status: true, description: 'done' });
+      stale.flush(sessions());
+      fixture.detectChanges();
+      answer(sessions({ sessions: 2 }));
+      http.expectNone((r) => r.method === 'GET');
+    });
+
+    it('shows why a login was ended by a later login of the same user', () => {
+      answer(sessions());
+      expect(text(attemptRows()[0].querySelector('.ll-chip'))).toBe('Ended by a new login');
+      expect(attemptRows()[0].classList.contains('ll-REPLACED')).toBeTrue();
+      expect(text(attemptRows()[0].querySelector('.ll-note'))).toBe('The user has logged in again, from 192.0.2.10; only the latest login of a user counts.');
+      expect(attemptRows()[5].classList.contains('ll-LOGGED_OFF')).toBeTrue();
+      /* Neither counts as a failed attempt. */
+      expect(text(element().querySelector('.ll-count'))).toContain('1 failed');
+    });
+
+    it('asks the server for the logins that have not ended only, if that is switched on', () => {
+      answer(sessions());
+      component.activeOnly = true;
+      component.refresh(true);
+      const only = sessions();
+      only.attempts = only.attempts.filter((a) => a.active);
+      answer(only, '500', 'true');
+      expect(attemptRows().length).toBe(3);
+      expect(text(element().querySelector('.ll-count'))).not.toContain('kept by the server');
+      jasmine.clock().tick(LoginLogComponent.REFRESH_MS);
+      answer(sessions({ attempts: [], sessions: 0 }), '500', 'true');
+      expect(text(element().querySelector('.ll-empty'))).toBe('Nobody is logged in.');
+      component.activeOnly = false;
+      component.refresh(true);
+      answer(sessions());
+      expect(attemptRows().length).toBe(7);
+    });
+
+    it('keeps a row apart from every other by the number of its entry', () => {
+      answer(sessions());
+      const same = { timestamp: T0, username: 'aurora1', address: '192.0.2.10', outcome: 'SUCCESS' as const };
+      expect(component.trackAttempt(0, { ...same, id: 5 })).not.toBe(component.trackAttempt(1, { ...same, id: 6 }));
+      /* Entries from before there were numbers are told apart as before. */
+      expect(component.trackAttempt(0, same)).toBe(`${T0}|aurora1|192.0.2.10|SUCCESS`);
+    });
   });
 });

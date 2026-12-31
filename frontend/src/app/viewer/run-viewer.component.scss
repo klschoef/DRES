@@ -108,6 +108,11 @@
   opacity: 0.8;
 }
 
+.viewer-problem-hint.viewer-login-reason {
+  margin: 0 0 0.7rem 0;
+  max-width: 34rem;
+}
+
 /* The buttons of the full-screen mode: in the top right corner, hardly visible until the mouse pointer is on them. */
 .viewer-fullscreen-buttons {
   position: fixed;

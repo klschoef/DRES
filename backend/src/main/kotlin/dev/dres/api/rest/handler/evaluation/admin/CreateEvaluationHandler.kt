@@ -104,6 +104,7 @@ class CreateEvaluationHandler(private val store: TransientEntityStore, private v
                 this.hideHintsFromParticipants = !message.properties.participantCanSeeHints
                 this.judgementOverlap = (message.properties.judgementOverlap ?: 100).coerceIn(ApiRunProperties.MIN_JUDGEMENT_OVERLAP, 100)
                 this.hideWinnerAnimation = message.properties.winnerAnimation == false
+                this.allowMultipleLogins = message.properties.singleLogin == false
                 this.shuffleTasks = message.properties.shuffleTasks
                 this.limitSubmissionPreviews = message.properties.limitSubmissionPreviews
                 initPermutation()

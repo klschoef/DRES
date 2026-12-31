@@ -83,6 +83,45 @@ object AccessManager {
     /** An internal [ConcurrentHashMap] that maps [SessionToken]s to [UserId]s. */
     private val sessionUserMap = HashMap<SessionToken, UserId>()
 
+    /**
+     * What is known about a session: who has logged in with it, when and from where. For the server only; the token of
+     * a session is the key to it and is never handed out with any of this.
+     *
+     * @param userId The ID of the user.
+     * @param username The name of the user.
+     * @param role The role of the user.
+     * @param address The address the login came from.
+     * @param client What the client said it is (header User-Agent).
+     * @param since When the user logged in (milliseconds).
+     * @param order The place of the login among all logins since the server was started: a later login has a larger one.
+     * @param loginId The number of the entry of the login in the login log, if it has one.
+     */
+    class Session(val userId: UserId, val username: String, val role: ApiRole, val address: String?, val client: String?, val since: Long, val order: Long, val loginId: Long?)
+
+    /** An internal map of what is known about the sessions, by [SessionToken]. */
+    private val sessionInfoMap = HashMap<SessionToken, Session>()
+
+    /** The number of logins since the server was started. */
+    private var logins = 0L
+
+    /**
+     * What is remembered of a session that was ended from outside (by an administrator, or by a later login of the same
+     * user), so that its client can be told why it is not logged in anymore.
+     *
+     * @param username The name of the user whose session it was.
+     * @param message What the client is told.
+     * @param note The same for the logs of the administrators.
+     */
+    class Ended(val username: String, val message: String, val note: String)
+
+    /** The sessions that were ended from outside, the most recent [MAX_ENDED] of them. In memory only. */
+    private val endedSessions = object : LinkedHashMap<SessionToken, Ended>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SessionToken, Ended>?): Boolean = this.size > MAX_ENDED
+    }
+
+    /** The number of sessions that were ended from outside that are remembered. */
+    const val MAX_ENDED = 2000
+
     /** Map keeping track of all [RunManager]s a specific user is eligible for. */
     private val usersToRunMap = HashMap<UserId,MutableSet<RunManager>>()
 
@@ -98,11 +137,16 @@ object AccessManager {
      *
      * @param sessionId The [SessionToken] to register the [DbUser] for.
      * @param user The [DbUser] to register.
+     * @param address The address the login came from, if known.
+     * @param client What the client said it is, if it did.
+     * @param loginId The number of the entry of the login in the login log, if it has one.
      */
-    fun registerUserForSession(sessionId: String, user: ApiUser) = this.locks.write {
+    fun registerUserForSession(sessionId: String, user: ApiUser, address: String? = null, client: String? = null, loginId: Long? = null) = this.locks.write {
         require(user.id != null) { "Can only register user with userId for session. This is a programmer's error!"}
         /* The roles of a session are always replaced: a session must never keep the roles of a user that was logged in before. */
         this.sessionUserMap[sessionId] = user.id
+        this.endedSessions.remove(sessionId)
+        this.sessionInfoMap[sessionId] = Session(user.id, user.username ?: "", user.role ?: ApiRole.VIEWER, address, client, System.currentTimeMillis(), ++this.logins, loginId)
         this.sessionRoleMap[sessionId] = mutableSetOf(*
             when(user.role) {
                 ApiRole.ADMIN -> arrayOf(ApiRole.VIEWER, ApiRole.PARTICIPANT, ApiRole.JUDGE, ApiRole.ADMIN)
@@ -121,7 +165,97 @@ object AccessManager {
      */
     fun deregisterUserSession(sessionId: String) = this.locks.write {
         this.sessionRoleMap.remove(sessionId)
+        this.sessionInfoMap.remove(sessionId)
         this.sessionUserMap.remove(sessionId)
+    }
+
+    /**
+     * Returns what is known about the session with the given [SessionToken].
+     *
+     * @param sessionId The [SessionToken] to query.
+     * @return The [Session]; null if nobody is logged in with it (or nothing was noted when they did).
+     */
+    fun sessionOf(sessionId: String?): Session? = this.locks.read {
+        this.sessionInfoMap[sessionId]
+    }
+
+    /** The numbers of the entries of the login log whose sessions exist, i.e., of the logins that have not ended. */
+    fun activeLogins(): Set<Long> = this.locks.read {
+        this.sessionInfoMap.values.mapNotNullTo(HashSet()) { it.loginId }
+    }
+
+    /**
+     * Why the session with the given [SessionToken] does not exist anymore, if it was ended from outside: by an
+     * administrator, or by a later login of the same user.
+     *
+     * @param sessionId The [SessionToken] to query.
+     * @return What is remembered of the session; null, if it exists, never existed, was ended by its own client (logout)
+     * or is from before the server was started.
+     */
+    fun whyEnded(sessionId: String?): Ended? = this.locks.read {
+        if (sessionId == null) null else this.endedSessions[sessionId]
+    }
+
+    /**
+     * Ends the session of the login with the given number in the login log: the client is logged off and has to log
+     * in again.
+     *
+     * @param loginId The number of the entry of the login in the login log.
+     * @param unless A [SessionToken] whose session is not ended (the one of whoever asks).
+     * @param why What the client is told when it uses the session again, and the same for the logs; null for nothing.
+     * @return The token and the [Session] that was ended; null, if there is no such session, or if it is the one that
+     * is not to be ended.
+     */
+    fun endSessionOfLogin(loginId: Long, unless: SessionToken? = null, why: Pair<String, String>? = null): Pair<SessionToken, Session>? = this.locks.write {
+        val found = this.sessionInfoMap.entries.firstOrNull { it.value.loginId == loginId } ?: return@write null
+        if (found.key == unless) return@write null
+        val ended = found.key to found.value
+        this.end(found.key, why)
+        ended
+    }
+
+    /**
+     * Ends the sessions of a user that are older than the given one: the most recent login is the one that counts.
+     * Logins that came after the given one are left alone (it is theirs to end this one).
+     *
+     * @param userId The ID of the user.
+     * @param sessionId The [SessionToken] of the session that stays.
+     * @param why What the clients are told when they use their sessions again, and the same for the logs; null for nothing.
+     * @return The tokens and [Session]s that were ended.
+     */
+    fun endOlderSessions(userId: UserId, sessionId: SessionToken, why: Pair<String, String>? = null): List<Pair<SessionToken, Session>> = this.locks.write {
+        /* The session that stays is one of that user; with any other, nothing is ended. */
+        val order = this.sessionInfoMap[sessionId]?.takeIf { it.userId == userId }?.order ?: return@write emptyList()
+        val older = this.sessionInfoMap.entries.filter { it.value.userId == userId && it.value.order < order }.map { it.key to it.value }
+        older.forEach { this.end(it.first, why) }
+        older
+    }
+
+    /**
+     * Ends all sessions of the given users but the most recent one of each. Sessions of administrators are left alone.
+     *
+     * @param userIds The IDs of the users.
+     * @param why What the clients are told when they use their sessions again, and the same for the logs; null for nothing.
+     * @return The tokens and [Session]s that were ended.
+     */
+    fun endAllButLatestSessions(userIds: Set<UserId>, why: Pair<String, String>? = null): List<Pair<SessionToken, Session>> = this.locks.write {
+        val ended = ArrayList<Pair<SessionToken, Session>>()
+        this.sessionInfoMap.entries.filter { it.value.userId in userIds && it.value.role != ApiRole.ADMIN }.groupBy { it.value.userId }.values.forEach { sessions ->
+            val latest = sessions.maxOf { it.value.order }
+            sessions.filter { it.value.order < latest }.forEach { ended.add(it.key to it.value) }
+        }
+        ended.forEach { this.end(it.first, why) }
+        ended
+    }
+
+    /** Removes a session and remembers why (what the client is told, and the same for the logs). The caller holds the lock. */
+    private fun end(sessionId: SessionToken, why: Pair<String, String>?) {
+        this.sessionRoleMap.remove(sessionId)
+        val session = this.sessionInfoMap.remove(sessionId)
+        this.sessionUserMap.remove(sessionId)
+        if (why != null) {
+            this.endedSessions[sessionId] = Ended(session?.username ?: "", why.first, why.second)
+        }
     }
 
     /**

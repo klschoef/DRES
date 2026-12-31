@@ -95,8 +95,14 @@ class SubmissionHandler(private val store: TransientEntityStore) : PostRestHandl
                 attempt.evaluation = RunExecutor.managerForId(evaluationId)?.name
                 val session = ctx.sessionToken()
                 val userId = AccessManager.userIdForSession(session)
+                val ended = if (userId == null) AccessManager.whyEnded(session) else null
                 val reason = when {
                     session == null -> "Not logged in: the request states no session."
+                    ended != null -> {
+                        /* The client of a user who was logged off from outside and keeps submitting with the login that has ended. */
+                        attempt.user = ended.username.takeIf { it.isNotBlank() }
+                        "Not logged in anymore: ${ended.note}."
+                    }
                     userId == null -> "Not logged in: the session of the request is not known to the server (logged out, or from before a restart of the server)."
                     else -> {
                         attempt.user = nameOf(userId)

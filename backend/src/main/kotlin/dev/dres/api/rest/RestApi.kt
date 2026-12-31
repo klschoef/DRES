@@ -26,6 +26,7 @@ import dev.dres.api.rest.handler.system.InfoHandler
 import dev.dres.api.rest.handler.system.ListLoginLogHandler
 import dev.dres.api.rest.handler.system.LoginHandler
 import dev.dres.api.rest.handler.system.LogoutHandler
+import dev.dres.api.rest.handler.system.LogoffLoginHandler
 import dev.dres.api.rest.handler.system.UnlockLoginHandler
 import dev.dres.api.rest.handler.template.*
 import dev.dres.api.rest.handler.users.*
@@ -97,6 +98,7 @@ object RestApi {
             LogoutHandler(),
             ListLoginLogHandler(),
             UnlockLoginHandler(),
+            LogoffLoginHandler(),
             ListUsersHandler(),
             ListActiveUsersHandler(),
             ShowCurrentUserHandler(),
@@ -378,6 +380,12 @@ object RestApi {
                 /* A submission that is refused here is one the administrators want to know about (see the submission log). */
                 SubmissionHandler.refused(ctx)
                 ctx.status(HttpStatus.UNAUTHORIZED)
+                /*
+                 * A client whose login was ended by an administrator or by a later login of the same user is told so:
+                 * it presents the session that was ended, so nobody else learns of it. Every other request that is
+                 * refused here gets the answer without a text, as before.
+                 */
+                AccessManager.whyEnded(ctx.attribute<String>("session"))?.let { ctx.json(ErrorStatus(it.message)) }
                 ctx.skipRemainingHandlers()
             } else if (!config.allowCrossSiteAdministration && AccessManager.isCrossSiteUseOfPrivilegedSession(ctx)) {
                 /* A page of another website tries to use the login of an administrator or judge. */
@@ -431,9 +439,13 @@ object RestApi {
 
 
         }.error(401) {
-            /* The login says itself what is wrong (and how many attempts are left); every other request gets the same answer. */
+            /*
+             * The login says itself what is wrong (and how many attempts are left); every other request gets the same
+             * answer, with one exception: a client whose login was ended by an administrator or by a later login of the
+             * same user is told so (see above).
+             */
             if (it.attribute<Boolean>(OWN_ERROR_MESSAGE) != true) {
-                it.json(ErrorStatus("Unauthorized request!"))
+                it.json(ErrorStatus(AccessManager.whyEnded(it.attribute<String>("session"))?.message ?: "Unauthorized request!"))
             }
         }.exception(Exception::class.java) { e, ctx ->
             ctx.status(500).json(ErrorStatus("Internal server error: ${e.localizedMessage}"))

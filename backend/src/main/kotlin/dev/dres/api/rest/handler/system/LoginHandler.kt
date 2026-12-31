@@ -10,6 +10,7 @@ import dev.dres.api.rest.types.users.ApiLoginOutcome
 import dev.dres.api.rest.types.users.ApiUser
 import dev.dres.data.model.admin.Password
 import dev.dres.mgmt.admin.LoginGuard
+import dev.dres.mgmt.admin.SingleLogin
 import dev.dres.mgmt.admin.UserManager
 import dev.dres.run.audit.AuditLogSource
 import dev.dres.run.audit.AuditLogger
@@ -62,7 +63,7 @@ class LoginHandler() : RestHandler, PostRestHandler<ApiUser> {
         val client = ctx.header(Header.USER_AGENT)
 
         /* Attempts with the same user name from the same address are checked one after the other, so that each of them sees the failed ones before it. */
-        val user = LoginGuard.oneAtATime(username, address) {
+        val (user, loginId) = LoginGuard.oneAtATime(username, address) {
 
             /* After too many failed attempts, nothing is checked until the lock is over (see LoginGuard). */
             val locked = LoginGuard.lockedFor(username, address)
@@ -99,14 +100,17 @@ class LoginHandler() : RestHandler, PostRestHandler<ApiUser> {
             }
 
             LoginGuard.succeeded(username, address)
-            LoginGuard.record(username, address, ApiLoginOutcome.SUCCESS, client) { match.role }
-            match
+            match to LoginGuard.record(username, address, ApiLoginOutcome.SUCCESS, client) { match.role }
         }
 
         val sessionToken = ctx.createSessionToken()
 
-        AccessManager.registerUserForSession(sessionToken, user)
+        /* The session knows the entry of its login in the login log, so that an administrator can log this client off from there. */
+        AccessManager.registerUserForSession(sessionToken, user, address, client, loginId)
         AuditLogger.login(loginRequest.username, AuditLogSource.REST, sessionToken)
+
+        /* One login per user: for the users of an evaluation that is set that way, this login ends the earlier ones of the user. */
+        SingleLogin.afterLogin(user, sessionToken, address)
 
         //explicitly set cookie on login
         ctx.cookie(AccessManager.SESSION_COOKIE_NAME, sessionToken, AccessManager.SESSION_COOKIE_LIFETIME)

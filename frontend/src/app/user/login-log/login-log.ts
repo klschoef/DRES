@@ -1,8 +1,14 @@
-/** How an attempt to log in has ended (as the server reports it). */
-export type LoginOutcome = 'SUCCESS' | 'WRONG_PASSWORD' | 'UNKNOWN_USER' | 'LOCKED' | 'UNLOCKED';
+/**
+ * How an attempt to log in has ended (as the server reports it). Three of them are no attempts: a lock that was lifted,
+ * and a login that was ended from outside, by an administrator (LOGGED_OFF) or by a later login of the same user
+ * (REPLACED).
+ */
+export type LoginOutcome = 'SUCCESS' | 'WRONG_PASSWORD' | 'UNKNOWN_USER' | 'LOCKED' | 'UNLOCKED' | 'LOGGED_OFF' | 'REPLACED';
 
-/** An attempt to log in. The server leaves out what has its usual value: no role, one attempt. */
+/** An attempt to log in. The server leaves out what has its usual value: no role, one attempt, not logged in anymore. */
 export interface LoginAttempt {
+  /** The number of the entry; entries from before there were numbers have none. */
+  id?: number;
   timestamp: number;
   username: string;
   address: string;
@@ -12,6 +18,12 @@ export interface LoginAttempt {
   repeats?: number;
   last?: number;
   by?: string;
+  /** Why a login was ended (REPLACED). */
+  note?: string;
+  /** True for a login that has not ended: its client is logged in and can be logged off. */
+  active?: boolean;
+  /** True for the login of whoever looks at the log. */
+  own?: boolean;
 }
 
 /** A user name for which logins from an address are refused at the moment. */
@@ -31,6 +43,8 @@ export interface LoginLog {
   maxAttempts: number;
   lockSeconds: number;
   now: number;
+  /** The number of clients that are logged in (left out if none). */
+  sessions?: number;
 }
 
 /** What the page says for each outcome. */
@@ -40,6 +54,8 @@ export const OUTCOME_LABELS: { [outcome: string]: string } = {
   UNKNOWN_USER: 'Unknown user',
   LOCKED: 'Refused (locked)',
   UNLOCKED: 'Lock lifted',
+  LOGGED_OFF: 'Logged off',
+  REPLACED: 'Ended by a new login',
 };
 
 /** True for the outcomes of an attempt that did not get in. */
@@ -60,8 +76,20 @@ export function filterAttempts(attempts: LoginAttempt[], filter: string, failedO
     if (needle.length === 0) {
       return true;
     }
-    return [a.username, a.address, a.role, OUTCOME_LABELS[a.outcome] ?? a.outcome, a.client, a.by].some((text) => (text ?? '').toLowerCase().includes(needle));
+    return [a.username, a.address, a.role, OUTCOME_LABELS[a.outcome] ?? a.outcome, a.client, a.by, a.note].some((text) => (text ?? '').toLowerCase().includes(needle));
   });
+}
+
+/**
+ * What the page asks before a client is logged off: whose login it is, from where, and what follows. The table moves
+ * while new entries arrive, so the question names the row that was clicked.
+ */
+export function logoffQuestion(attempt: LoginAttempt): string {
+  const client = describeClient(attempt.client);
+  return (
+    `Log off ${attempt.username} (from ${attempt.address}${client ? ', ' + client : ''})? ` +
+    `This client then has to log in again. Until it does, what it sends is refused, submissions included.`
+  );
 }
 
 /** A time span as m:ss (or h:mm:ss); nothing left is 0:00. */

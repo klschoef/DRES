@@ -96,6 +96,14 @@ abstract class AbstractEvaluation(protected val store: TransientEntityStore, eva
         internal set(value) { this.dbEvaluation.hideWinnerAnimation = !value }
 
 
+    /**
+     * Flag indicating that a user of this evaluation can be logged in once only: a new login ends the earlier one (see
+     * ApiRunProperties); true unless switched off.
+     */
+    var singleLogin: Boolean
+        get() = this.store.transactional (true) { !this.dbEvaluation.allowMultipleLogins }
+        internal set(value) { this.dbEvaluation.allowMultipleLogins = !value }
+
     /** Flag indicating that tasks can be repeated.*/
     override var allowRepeatedTasks: Boolean
         get() = this.store.transactional (true) { this.dbEvaluation.allowRepeatedTasks }

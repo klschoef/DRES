@@ -35,7 +35,18 @@ data class ApiRunProperties (
      * The server always states the value. A request that leaves it out does not change it (see [judgementOverlap]);
      * an evaluation that is created without it shows the animation.
      */
-    val winnerAnimation: Boolean? = null
+    val winnerAnimation: Boolean? = null,
+    /**
+     * Whether a user of this evaluation (a member of one of its teams) can be logged in once only. This is the case
+     * unless it is switched off: when such a user logs in, the sessions of the earlier logins of that user are ended,
+     * so that the most recent login is the one that counts, and a client that was logged in before has to log in
+     * again (which in turn ends this one). Administrators are not affected, nor are judges and viewers, who are not
+     * members of teams. Switched off, a user can be logged in from any number of clients at the same time.
+     *
+     * The server always states the value. A request that leaves it out does not change it (see [judgementOverlap]);
+     * an evaluation that is created without it allows one login per user.
+     */
+    val singleLogin: Boolean? = null
 ) {
     companion object {
         /** The smallest overlap (in percent) that can be set for automatic rating. */

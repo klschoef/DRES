@@ -1,4 +1,4 @@
-import { describeClient, describeSpan, filterAttempts, formatSpan, isFailure, LoginAttempt } from './login-log';
+import { describeClient, describeSpan, filterAttempts, formatSpan, isFailure, LoginAttempt, logoffQuestion, OUTCOME_LABELS } from './login-log';
 
 describe('login log (what the page makes of the log)', () => {
   const attempts: LoginAttempt[] = [
@@ -11,6 +11,30 @@ describe('login log (what the page makes of the log)', () => {
 
   it('tells failed attempts from the rest', () => {
     expect(attempts.map((a) => isFailure(a.outcome))).toEqual([true, true, false, true, false]);
+  });
+
+  it('a login that was ended from outside is no attempt that failed, and has a name of its own', () => {
+    expect(isFailure('LOGGED_OFF')).toBeFalse();
+    expect(isFailure('REPLACED')).toBeFalse();
+    expect(OUTCOME_LABELS['LOGGED_OFF']).toBe('Logged off');
+    expect(OUTCOME_LABELS['REPLACED']).toBe('Ended by a new login');
+    const ended: LoginAttempt[] = [
+      { id: 9, timestamp: 9, username: 'aurora1', address: '192.0.2.10', outcome: 'REPLACED', note: 'The user has logged in again, from 203.0.113.5; only the latest login of a user counts.' },
+      { id: 8, timestamp: 8, username: 'borealis2', address: '192.0.2.11', outcome: 'LOGGED_OFF', by: 'root' },
+    ];
+    expect(filterAttempts(ended, '', true)).toEqual([]);
+    /* Found by the reason, by who did it and by what the page calls it. */
+    expect(filterAttempts(ended, '203.0.113.5', false).map((a) => a.id)).toEqual([9]);
+    expect(filterAttempts(ended, 'root', false).map((a) => a.id)).toEqual([8]);
+    expect(filterAttempts(ended, 'new login', false).map((a) => a.id)).toEqual([9]);
+    expect(filterAttempts(ended, 'logged off', false).map((a) => a.id)).toEqual([8]);
+  });
+
+  it('asks before a client is logged off, naming the user, the address and the client', () => {
+    expect(logoffQuestion({ id: 3, timestamp: 1, username: 'aurora1', address: '192.0.2.10', outcome: 'SUCCESS', active: true, client: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' })).toBe(
+      'Log off aurora1 (from 192.0.2.10, Chrome on Windows)? This client then has to log in again. Until it does, what it sends is refused, submissions included.'
+    );
+    expect(logoffQuestion({ id: 4, timestamp: 1, username: 'aurora2', address: '2001:db8::7', outcome: 'SUCCESS', active: true })).toContain('Log off aurora2 (from 2001:db8::7)?');
   });
 
   it('shows everything without a filter', () => {

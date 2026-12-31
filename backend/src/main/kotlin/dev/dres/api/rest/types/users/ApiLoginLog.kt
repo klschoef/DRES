@@ -21,7 +21,14 @@ enum class ApiLoginOutcome {
     LOCKED,
 
     /** Not an attempt: an administrator has lifted the lock. */
-    UNLOCKED
+    UNLOCKED,
+    /** Not an attempt: an administrator has ended the session of a login, i.e., has logged that client off. */
+    LOGGED_OFF,
+    /**
+     * Not an attempt: the session of a login was ended because the same user has logged in again, and the evaluation
+     * the user takes part in allows one login per user (see ApiRunProperties.singleLogin).
+     */
+    REPLACED
 }
 
 /**
@@ -36,9 +43,16 @@ enum class ApiLoginOutcome {
  * @param repeats For [ApiLoginOutcome.LOCKED]: the number of attempts that were refused while the lock lasted; they
  * make one entry. Otherwise 1.
  * @param last For [ApiLoginOutcome.LOCKED] with several attempts: the time of the last one (milliseconds).
- * @param by For [ApiLoginOutcome.UNLOCKED]: the name of the administrator who has lifted the lock.
+ * @param by For [ApiLoginOutcome.UNLOCKED] and [ApiLoginOutcome.LOGGED_OFF]: the name of the administrator who has
+ * lifted the lock or logged the client off.
+ * @param id The number of the entry; later entries have larger numbers. Entries from before there were numbers have
+ * none.
+ * @param note For [ApiLoginOutcome.REPLACED]: what has ended the session.
+ * @param active For [ApiLoginOutcome.SUCCESS]: true, if the session of this login still exists, i.e., the client is
+ * logged in. Stated when the log is handed out; it is not part of what is kept.
+ * @param own True, if this is the login of whoever asks for the log.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 @Serializable
 data class ApiLoginAttempt(
@@ -50,7 +64,11 @@ data class ApiLoginAttempt(
     val client: String? = null,
     val repeats: Int = 1,
     val last: Long? = null,
-    val by: String? = null
+    val by: String? = null,
+    val id: Long? = null,
+    val note: String? = null,
+    val active: Boolean = false,
+    val own: Boolean = false
 )
 
 /**
@@ -76,8 +94,9 @@ data class ApiLoginLock(val username: String, val address: String, val failures:
  * @param maxAttempts The number of failed attempts after which logins are refused; 0 if they never are.
  * @param lockSeconds How long logins are refused then, in seconds.
  * @param now The time of the server (milliseconds), to tell how long a lock still lasts.
+ * @param sessions The number of sessions there are at the moment, i.e., of clients that are logged in.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 @Serializable
 data class ApiLoginLog(
@@ -86,7 +105,8 @@ data class ApiLoginLog(
     val total: Int,
     val maxAttempts: Int,
     val lockSeconds: Int,
-    val now: Long
+    val now: Long,
+    val sessions: Int = 0
 )
 
 /**
@@ -99,3 +119,13 @@ data class ApiLoginLog(
  */
 @Serializable
 data class ApiLoginUnlock(val username: String, val address: String? = null)
+
+/**
+ * The request of an administrator to log a client off: to end the session of a login.
+ *
+ * @param id The number of the entry of the login in the login log (see [ApiLoginAttempt.id]).
+ *
+ * @version 1.0.0
+ */
+@Serializable
+data class ApiLoginLogoff(val id: Long)

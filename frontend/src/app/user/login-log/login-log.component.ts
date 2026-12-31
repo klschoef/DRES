@@ -1,13 +1,16 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatDialog } from '@angular/material/dialog';
 import { Subscription, timer } from 'rxjs';
 import { AppConfig } from '../../app.config';
-import { describeClient, describeSpan, filterAttempts, formatSpan, isFailure, LoginAttempt, LoginLock, LoginLog, OUTCOME_LABELS } from './login-log';
+import { ConfirmationDialogComponent, ConfirmationDialogComponentData } from '../../shared/confirmation-dialog/confirmation-dialog.component';
+import { describeClient, describeSpan, filterAttempts, formatSpan, isFailure, LoginAttempt, LoginLock, LoginLog, logoffQuestion, OUTCOME_LABELS } from './login-log';
 
 /**
  * The login log for administrators: who has tried to log in as whom, from where and with what result, and for which
- * user names logins are refused at the moment because of too many failed attempts. A lock can be lifted here.
+ * user names logins are refused at the moment because of too many failed attempts. A lock can be lifted here, and a
+ * client that is logged in can be logged off.
  */
 @Component({
   selector: 'app-login-log',
@@ -29,18 +32,25 @@ export class LoginLogComponent implements OnInit, OnDestroy {
 
   filterValue = '';
   failedOnly = false;
+  /** Only the logins that have not ended, i.e., the clients that are logged in (the server picks them). */
+  activeOnly = false;
   autoRefresh = true;
   limit = 500;
 
   /** The current time as the server has it (milliseconds); the locks count down against it. */
   now = Date.now();
 
+  /** The number of the login that is being logged off at the moment, if any. */
+  loggingOff: number | null = null;
+
   private offset = 0;
   private loading = false;
+  /** Set when the log is asked for while a request is on its way: it is then fetched once more. */
+  private again = false;
   private refresher: Subscription | null = null;
   private ticker: Subscription | null = null;
 
-  constructor(private http: HttpClient, private config: AppConfig, private snackBar: MatSnackBar) {}
+  constructor(private http: HttpClient, private config: AppConfig, private snackBar: MatSnackBar, private dialog: MatDialog) {}
 
   ngOnInit(): void {
     this.refresher = timer(0, LoginLogComponent.REFRESH_MS).subscribe((n) => {
@@ -64,27 +74,45 @@ export class LoginLogComponent implements OnInit, OnDestroy {
     this.ticker = null;
   }
 
-  /** Fetches the log. */
-  refresh(): void {
+  /**
+   * Fetches the log.
+   *
+   * @param anew True, if what is asked for has changed (a client was logged off, a switch was changed): an answer that is
+   * on its way may be from before that, so the log is fetched once more after it.
+   */
+  refresh(anew = false): void {
     if (this.loading) {
+      this.again = this.again || anew;
       return;
     }
     this.loading = true;
-    const params = new HttpParams().set('limit', String(this.limit));
+    let params = new HttpParams().set('limit', String(this.limit));
+    if (this.activeOnly) {
+      params = params.set('active', 'true');
+    }
     this.http.get<LoginLog>(this.config.resolveApiUrl('/login/log'), { params, withCredentials: true }).subscribe({
       next: (log) => {
         this.loading = false;
         this.error = null;
-        this.log = { ...log, attempts: log?.attempts ?? [], locks: log?.locks ?? [] };
+        this.log = { ...log, attempts: log?.attempts ?? [], locks: log?.locks ?? [], sessions: log?.sessions ?? 0 };
         this.offset = (log?.now ?? Date.now()) - Date.now();
         this.now = Date.now() + this.offset;
         this.applyFilter();
+        this.fetchAgainIfAsked();
       },
       error: (err) => {
         this.loading = false;
         this.error = err?.status === 401 || err?.status === 403 ? 'Only administrators can see the login log.' : `The login log could not be loaded (${err?.error?.description ?? err?.status ?? 'no answer'}).`;
+        this.fetchAgainIfAsked();
       },
     });
+  }
+
+  private fetchAgainIfAsked(): void {
+    if (this.again) {
+      this.again = false;
+      this.refresh();
+    }
   }
 
   /** Applies the filter to what was fetched. */
@@ -100,6 +128,41 @@ export class LoginLogComponent implements OnInit, OnDestroy {
         this.refresh();
       },
       error: (err) => this.snackBar.open(`The lock could not be lifted (${err?.error?.description ?? err?.status ?? 'no answer'}).`, null, { duration: 8000 }),
+    });
+  }
+
+  /**
+   * Logs a client off, once the administrator has confirmed it: the session of that login ends, and the client has to
+   * log in again.
+   */
+  logOff(attempt: LoginAttempt): void {
+    if (attempt?.id == null || !attempt.active || attempt.own || this.loggingOff != null) {
+      return;
+    }
+    this.dialog
+      .open(ConfirmationDialogComponent, { data: { text: logoffQuestion(attempt), color: 'warn' } as ConfirmationDialogComponentData })
+      .afterClosed()
+      .subscribe((confirmed) => {
+        if (confirmed) {
+          this.sendLogOff(attempt);
+        }
+      });
+  }
+
+  private sendLogOff(attempt: LoginAttempt): void {
+    this.loggingOff = attempt.id;
+    this.http.post<{ description?: string }>(this.config.resolveApiUrl('/login/logoff'), { id: attempt.id }, { withCredentials: true }).subscribe({
+      next: (status) => {
+        this.loggingOff = null;
+        this.snackBar.open(status?.description ?? `'${attempt.username}' was logged off.`, null, { duration: 5000 });
+        this.refresh(true);
+      },
+      error: (err) => {
+        this.loggingOff = null;
+        const why = err?.status === 404 ? 'this client is not logged in anymore' : err?.error?.description ?? err?.status ?? 'no answer';
+        this.snackBar.open(`'${attempt.username}' could not be logged off (${why}).`, null, { duration: 8000 });
+        this.refresh(true);
+      },
     });
   }
 
@@ -132,8 +195,23 @@ export class LoginLogComponent implements OnInit, OnDestroy {
     return describeClient(attempt.client);
   }
 
+  /** What the table says when it has no rows. */
+  get emptyText(): string {
+    if ((this.log?.attempts?.length ?? 0) > 0) {
+      return 'No attempt matches the filter.';
+    }
+    return this.activeOnly ? 'Nobody is logged in.' : 'Nobody has tried to log in since the log was started.';
+  }
+
+  /** What the button of a login says when the mouse pointer is on it. */
+  logOffHint(attempt: LoginAttempt): string {
+    return attempt.own
+      ? 'This is your own login. Use Logout to end it.'
+      : `End this login of ${attempt.username} (from ${attempt.address}): the client has to log in again`;
+  }
+
   trackAttempt(index: number, attempt: LoginAttempt): string {
-    return `${attempt.timestamp}|${attempt.username}|${attempt.address}|${attempt.outcome}`;
+    return attempt.id != null ? `#${attempt.id}` : `${attempt.timestamp}|${attempt.username}|${attempt.address}|${attempt.outcome}`;
   }
 
   trackLock(index: number, lock: LoginLock): string {

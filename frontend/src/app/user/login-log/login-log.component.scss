@@ -47,6 +47,20 @@ h2 {
     opacity: 0.75;
     margin-left: 0.5rem;
   }
+
+  .ll-sessions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-left: auto;
+    opacity: 0.9;
+
+    mat-icon {
+      font-size: 1.1rem;
+      width: 1.1rem;
+      height: 1.1rem;
+    }
+  }
 }
 
 .ll-locks {
@@ -61,6 +75,11 @@ h2 {
 .ll-locks,
 .ll-attempts {
   overflow-x: auto;
+}
+
+/* The table of the attempts keeps a width at which its columns can be read: names are not broken to make room. */
+.ll-attempts .ll-table {
+  min-width: 60rem;
 }
 
 .ll-table {
@@ -94,9 +113,11 @@ h2 {
     white-space: nowrap;
   }
 
+  /* A name is kept whole; only what is longer than a name should be (whatever somebody has typed) is broken. */
   .ll-user {
     font-weight: 500;
-    word-break: break-all;
+    max-width: 14rem;
+    overflow-wrap: break-word;
   }
 
   .ll-client {
@@ -109,6 +130,39 @@ h2 {
 
   .ll-action {
     text-align: right;
+    white-space: nowrap;
+  }
+
+  /* The button of a login fits into the row without making it higher. */
+  .ll-logoff {
+    height: 1.5rem;
+    min-width: 0;
+    padding: 0 0.55rem;
+    font-size: 0.8rem;
+    line-height: 1.5rem;
+
+    mat-icon {
+      font-size: 1rem;
+      width: 1rem;
+      height: 1rem;
+      margin-right: 0.2rem;
+    }
+  }
+
+  .ll-own {
+    margin-right: 0.5rem;
+    font-size: 0.8rem;
+    opacity: 0.8;
+  }
+
+  .ll-ended {
+    font-size: 0.8rem;
+    opacity: 0.55;
+  }
+
+  /* A login that has not ended: its client is logged in. */
+  tr.ll-active td:first-child {
+    box-shadow: inset 3px 0 0 #2e7d32;
   }
 
   .ll-empty td {
@@ -147,9 +201,27 @@ h2 {
   background: #1565c0;
 }
 
+.ll-LOGGED_OFF .ll-chip {
+  background: #455a64;
+}
+
+.ll-REPLACED .ll-chip {
+  background: #00695c;
+}
+
 .ll-repeats,
 .ll-by {
   margin-left: 0.4rem;
   font-size: 0.8rem;
   opacity: 0.85;
+}
+
+/* Why a login was ended: below the result, in as many lines as it takes. */
+.ll-note {
+  display: block;
+  margin-top: 0.15rem;
+  max-width: 26rem;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  opacity: 0.8;
 }

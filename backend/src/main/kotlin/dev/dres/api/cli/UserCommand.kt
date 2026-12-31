@@ -8,6 +8,7 @@ import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.*
 import com.github.ajalt.clikt.parameters.types.int
 import com.jakewharton.picnic.table
+import dev.dres.api.rest.AccessManager
 import dev.dres.api.rest.types.users.ApiRole
 import dev.dres.api.rest.types.users.ApiUser
 import dev.dres.api.rest.types.users.ApiUserRequest
@@ -247,7 +248,7 @@ class UserCommand : NoOpCliktCommand(name = "user") {
     inner class Logins: CliktCommand(name = "logins", help = "Shows the most recent attempts to log in and the user names for which logins are refused at the moment") {
         private val count: Int by option("-n", "--count", help = "Number of attempts to show").int().default(20)
         override fun run() {
-            val log = LoginGuard.log(this.count)
+            val log = LoginGuard.log(this.count, active = AccessManager.activeLogins(), sessions = AccessManager.currentSessions.size)
             if (log.maxAttempts > 0) {
                 println("Logins are refused for ${log.lockSeconds} s after ${log.maxAttempts} failed attempts (per user name and address).")
             } else {
@@ -255,10 +256,13 @@ class UserCommand : NoOpCliktCommand(name = "user") {
             }
             println("Locks at the moment: ${log.locks.size}")
             log.locks.forEach { println("  ${it.username} from ${it.address}: ${it.failures} failed attempts, for another ${(it.until - log.now + 999L) / 1000L} s") }
+            println("Clients that are logged in at the moment: ${log.sessions}")
             println("Most recent attempts (${log.attempts.size} of ${log.total}):")
             log.attempts.forEach {
                 val more = if (it.repeats > 1) " x${it.repeats}" else ""
-                println("  ${java.time.Instant.ofEpochMilli(it.timestamp)}  ${it.outcome}$more  ${it.username}  ${it.address}${it.by?.let { by -> "  by $by" } ?: ""}")
+                /* A login that has not ended is marked; a login that was ended from outside says why. */
+                val state = if (it.active) "  (logged in)" else ""
+                println("  ${java.time.Instant.ofEpochMilli(it.timestamp)}  ${it.outcome}$more  ${it.username}  ${it.address}${it.by?.let { by -> "  by $by" } ?: ""}$state${it.note?.let { note -> "  $note" } ?: ""}")
             }
         }
     }
