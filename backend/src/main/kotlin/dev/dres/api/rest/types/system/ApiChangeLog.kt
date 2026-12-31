@@ -26,10 +26,12 @@ enum class ApiChangeAction { CREATED, ADDED, MODIFIED, DELETED, STARTED, STOPPED
  * @param targetId The ID of the template or evaluation.
  * @param target The name of the template or evaluation.
  * @param what What the change was made to, e.g., "Task 'kis-v-3'" or "Evaluation".
- * @param details More about the change, e.g., what of a task was modified. Targets and hints of tasks are only named,
- * never written out.
+ * @param details More about the change in a line, e.g., what of a task was modified. Targets and hints of tasks are
+ * only named here, never written out (the line is part of the list; see [ApiChangeDetails] for what they were and are).
+ * @param detailed True, if the server has kept what was changed in detail (see [ApiChangeDetails]); entries from
+ * before it did have nothing beyond this line.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 @Serializable
 data class ApiChange(
@@ -41,7 +43,42 @@ data class ApiChange(
     val targetId: String? = null,
     val target: String? = null,
     val what: String,
-    val details: String? = null
+    val details: String? = null,
+    val detailed: Boolean = false
+)
+
+/**
+ * One line of the details of a change: something that was changed, with what it was before and what it is after, or
+ * something there is to know about the change.
+ *
+ * @param name What the line is about, e.g., "Duration" or "Target".
+ * @param before What it was before the change; missing for something that was not there (it was added).
+ * @param after What it is after the change; missing for something that is not there anymore (it was deleted).
+ * @param value For a line that says something about the change rather than what was changed (e.g., which task was
+ * started): what it says. Such a line has neither [before] nor [after].
+ *
+ * @version 1.0.0
+ */
+@Serializable
+data class ApiChangeField(
+    val name: String,
+    val before: String? = null,
+    val after: String? = null,
+    val value: String? = null
+)
+
+/**
+ * A change with its details, for an administrator to look at.
+ *
+ * @param change The entry of the change log.
+ * @param fields What was changed, line by line; empty, if the server has kept nothing beyond the entry.
+ *
+ * @version 1.0.0
+ */
+@Serializable
+data class ApiChangeDetails(
+    val change: ApiChange,
+    val fields: List<ApiChangeField>
 )
 
 /**

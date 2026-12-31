@@ -1,5 +1,6 @@
 package dev.dres.run
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
@@ -781,7 +782,11 @@ class InteractiveSynchronousRunManager(
                 if (timeLeft <= 0) {
                     task.end()
                     AuditLogger.taskEnd(this.id, this.evaluation.currentTaskRun!!.taskId, AuditLogSource.INTERNAL, null)
-                    ChangeLog.evaluation(null, ApiChangeAction.STOPPED, this.id, this.name, "Task '${task.template.name}'", "ended: its time is over")
+                    ChangeLog.evaluation(null, ApiChangeAction.STOPPED, this.id, this.name, "Task '${task.template.name}'", "ended: its time is over", fields = ChangeLog.fields {
+                        all(EvaluationChanges.task(this@InteractiveSynchronousRunManager, task.template, task.duration))
+                        fact("How it ended", "Its time was over (ended by the server)")
+                        fact("Submissions", task.getSubmissions().size)
+                    })
                     EventStreamProcessor.event(TaskEndEvent(this.id, task.taskId))
 
 //                    /* Enqueue WS message for sending */

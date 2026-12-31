@@ -1,0 +1,87 @@
+<div class="cv-frame" [ngClass]="'cv-' + change.action">
+  <h2 mat-dialog-title class="cv-title">
+    <span class="cv-chip">{{ action(change) }}</span>
+    <span class="cv-title-text" [title]="change.what">{{ change.what }}</span>
+    <span class="cv-spacer"></span>
+    <button mat-icon-button class="cv-close" aria-label="Close" (click)="close()"><mat-icon>close</mat-icon></button>
+  </h2>
+
+  <mat-dialog-content class="cv-content">
+    <!-- The entry itself: who, when, and what it was made to. -->
+    <dl class="cv-entry">
+      <div class="cv-entry-line cv-when">
+        <dt>Time</dt>
+        <dd>{{ change.timestamp | date: 'yyyy-MM-dd HH:mm:ss' }}</dd>
+      </div>
+      <div class="cv-entry-line cv-who">
+        <dt>User</dt>
+        <dd [class.cv-server]="automatic(change)">{{ automatic(change) ? 'the server, by itself' : user(change) }}</dd>
+      </div>
+      <div class="cv-entry-line cv-where">
+        <dt>{{ kindOf(change) }}</dt>
+        <dd>{{ change.target || '–' }}</dd>
+      </div>
+      <div class="cv-entry-line cv-summary" *ngIf="change.details">
+        <dt>In short</dt>
+        <dd>{{ change.details }}</dd>
+      </div>
+    </dl>
+
+    <p class="cv-loading" *ngIf="fields === null && !failure">Loading …</p>
+    <p class="cv-error" *ngIf="failure" role="alert">{{ failure }}</p>
+
+    <ng-container *ngIf="fields !== null">
+      <p class="cv-nothing" *ngIf="fields.length === 0">
+        The server has kept no further details of this change. (It keeps them for changes made since it was updated to do so.)
+      </p>
+
+      <ng-container *ngIf="fields.length > 0">
+        <p class="cv-caption" *ngIf="caption">{{ caption }}</p>
+
+        <!-- What was modified: before on one side, after on the other. -->
+        <table class="cv-table cv-compare" *ngIf="layout === 'compare'">
+          <thead>
+            <tr>
+              <th class="cv-name">What</th>
+              <th class="cv-before">Before</th>
+              <th class="cv-after">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let field of fields; trackBy: trackField" class="cv-field" [class.cv-fact]="fact(field)">
+              <th scope="row" class="cv-name">{{ field.name }}</th>
+              <ng-container *ngIf="!fact(field); else factCell">
+                <td class="cv-before" [class.cv-none]="field.before == null">
+                  <ng-container *ngIf="field.before != null; else notThere">{{ field.before }}</ng-container>
+                </td>
+                <td class="cv-after" [class.cv-none]="field.after == null">
+                  <ng-container *ngIf="field.after != null; else notThere">{{ field.after }}</ng-container>
+                </td>
+              </ng-container>
+              <ng-template #factCell>
+                <td class="cv-value" colspan="2">{{ field.value }}</td>
+              </ng-template>
+            </tr>
+          </tbody>
+        </table>
+
+        <!-- What was added, created, deleted, started or stopped: a list. -->
+        <table class="cv-table cv-list" *ngIf="layout === 'list'">
+          <tbody>
+            <tr *ngFor="let field of fields; trackBy: trackField" class="cv-field" [class.cv-fact]="fact(field)" [class.cv-added]="field.after != null" [class.cv-removed]="field.before != null">
+              <th scope="row" class="cv-name">{{ field.name }}</th>
+              <td class="cv-value">{{ value(field) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </ng-container>
+    </ng-container>
+
+    <ng-template #notThere><span class="cv-not-there" title="Not there">–</span><span class="cdk-visually-hidden">not there</span></ng-template>
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="cv-actions" align="end">
+    <a mat-button class="cv-open" *ngIf="data.link" [routerLink]="data.link" (click)="close()">Open the template</a>
+    <button mat-button class="cv-close-button" cdkFocusInitial (click)="close()">Close</button>
+  </mat-dialog-actions>
+</div>

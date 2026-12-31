@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.template
 
+import dev.dres.mgmt.MediaCollectionManager
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.mgmt.admin.UserManager
@@ -72,8 +73,16 @@ class UpdateEvaluationTemplateHandler :
         try {
             val user = ChangeLog.userOf(ctx)
             val now = System.currentTimeMillis()
-            TemplateChanges.between(existing, apiValue) { id -> UserManager.get(id = id)?.username }.forEach {
-                ChangeLog.template(user, it.action, apiValue.id, apiValue.name, it.what, it.details, now)
+            /* Names for what the template states as IDs; each is looked up once. */
+            val items = HashMap<String, String?>()
+            val collections = HashMap<String, String?>()
+            TemplateChanges.between(
+                existing, apiValue,
+                userName = { id -> UserManager.get(id = id)?.username },
+                itemName = { id -> items.getOrPut(id) { try { MediaCollectionManager.getMediaItem(id)?.name } catch (e: Exception) { null } } },
+                collectionName = { id -> collections.getOrPut(id) { try { MediaCollectionManager.getCollection(id)?.name } catch (e: Exception) { null } } }
+            ).forEach {
+                ChangeLog.template(user, it.action, apiValue.id, apiValue.name, it.what, it.details, now, it.fields)
             }
         } catch (e: Exception) {
             /* The template is saved; that the change could not be described must not make the request fail. */

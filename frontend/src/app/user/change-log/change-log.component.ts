@@ -1,9 +1,11 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
+import { MatDialog } from '@angular/material/dialog';
 import { Subject, Subscription, timer } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 import { AppConfig } from '../../app.config';
 import { actionLabel, Change, ChangeKind, ChangeLog, isAutomatic, kindLabel, sentence, userOf } from './change-log';
+import { ChangeViewDialogComponent, ChangeViewDialogData } from './change-view-dialog.component';
 
 /**
  * The change log for administrators: who has changed which evaluation template (tasks, teams and so on that were
@@ -12,6 +14,8 @@ import { actionLabel, Change, ChangeKind, ChangeLog, isAutomatic, kindLabel, sen
  *
  * The server keeps many more entries than a page should show, so the filter is applied by the server: the page shows
  * the most recent entries that match.
+ *
+ * Every entry has a button View that opens its details: what was changed, with what it was before and what it is after.
  */
 @Component({
   selector: 'app-change-log',
@@ -50,7 +54,7 @@ export class ChangeLogComponent implements OnInit, OnDestroy {
   private typing = new Subject<void>();
   private typed: Subscription | null = null;
 
-  constructor(private http: HttpClient, private config: AppConfig) {}
+  constructor(private http: HttpClient, private config: AppConfig, private dialog: MatDialog) {}
 
   ngOnInit(): void {
     this.refresher = timer(0, ChangeLogComponent.REFRESH_MS).subscribe((n) => {
@@ -129,6 +133,15 @@ export class ChangeLogComponent implements OnInit, OnDestroy {
   /** The address of the builder of a template; null for what has no page of its own here. */
   link(change: Change): string[] | null {
     return change.kind === 'TEMPLATE' && change.targetId && !(change.action === 'DELETED' && change.what === 'Template') ? ['/template/builder', change.targetId] : null;
+  }
+
+  /**
+   * Opens the details of an entry: what was changed, with what it was before and what it is after. The dialog fetches
+   * them; the list does not have them.
+   */
+  view(change: Change): void {
+    const data: ChangeViewDialogData = { change, link: this.link(change) };
+    this.dialog.open(ChangeViewDialogComponent, { data, width: 'min(1000px, 96vw)', maxWidth: '96vw', maxHeight: '96vh', autoFocus: 'dialog', panelClass: 'change-view-panel' });
   }
 
   trackChange(index: number, change: Change): number {

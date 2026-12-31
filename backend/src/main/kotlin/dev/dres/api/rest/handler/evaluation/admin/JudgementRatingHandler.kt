@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.run.validation.interfaces.JudgedSubmission
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
@@ -95,14 +97,41 @@ class JudgementRatingHandler : AbstractEvaluationAdminHandler(), PostRestHandler
 
         var decided = 0
         var ignored = 0
+        /* For the change log: the selected submissions that wait for a verdict, by task. */
+        val waiting = ArrayList<Pair<String, JudgedSubmission>>()
         for (validator in manager.judgementValidators) {
+            try {
+                validator.overview().filter { it.verdict == null && it.submission.answerSetId in selected }.forEach { waiting.add(validator.taskTemplate.name to it.submission) }
+            } catch (e: Exception) {
+                /* The log has fewer details then. */
+            }
             val result = validator.judgeDirectly(selected, rating.verdict, ctx.userId())
             decided += result.decided
             ignored += result.ignored
             result.tokens.forEach { AuditLogger.judgement(manager.id, validator, it, rating.verdict, AuditLogSource.REST, ctx.sessionToken()) }
         }
         if (decided > 0) {
-            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, manager.id, manager.name, "Verdict", "$decided submission(s) in judgement rated as ${rating.verdict.name} from the judgement overview")
+            ChangeLog.evaluation(
+                ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, manager.id, manager.name, "Verdict", "$decided submission(s) in judgement rated as ${rating.verdict.name} from the judgement overview",
+                fields = ChangeLog.fields {
+                    fact("Verdict", EvaluationChanges.verdict(rating.verdict))
+                    fact("Submissions rated", decided)
+                    if (ignored > 0) fact("Of these, ignored by a rule on the way", "$ignored (they are undecided)")
+                    /* What each of them is now: the verdict, or undecided where a rule has ignored it. */
+                    val now = HashMap<String, ApiVerdictStatus?>()
+                    manager.judgementValidators.forEach { validator -> validator.overview().forEach { now[it.submission.answerSetId] = it.verdict } }
+                    waiting.groupBy({ it.first }, { it.second }).forEach { (task, submissions) ->
+                        fact("Task", task)
+                        submissions.forEach { submission ->
+                            change(
+                                "${submission.user} (${submission.team}): ${EvaluationChanges.answer(submission.item, submission.start, submission.end, submission.text)}",
+                                EvaluationChanges.verdict(null),
+                                EvaluationChanges.verdict(now[submission.answerSetId] ?: rating.verdict)
+                            )
+                        }
+                    }
+                }
+            )
         }
         return SuccessStatus(describe(rating.verdict, selected.size, decided - ignored, ignored))
     }

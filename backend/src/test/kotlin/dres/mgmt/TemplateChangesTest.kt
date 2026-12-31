@@ -4,6 +4,7 @@ import dev.dres.api.rest.types.collection.time.ApiTemporalPoint
 import dev.dres.api.rest.types.collection.time.ApiTemporalRange
 import dev.dres.api.rest.types.collection.time.ApiTemporalUnit
 import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.api.rest.types.system.ApiChangeField
 import dev.dres.api.rest.types.template.ApiEvaluationTemplate
 import dev.dres.api.rest.types.template.tasks.ApiHint
 import dev.dres.api.rest.types.template.tasks.ApiHintType
@@ -69,7 +70,18 @@ class TemplateChangesTest {
 
     private val names = mapOf("id-judge1" to "judge1", "id-judge2" to "judge2", "id-viewer1" to "viewer1")
 
-    private fun changes(old: ApiEvaluationTemplate, new: ApiEvaluationTemplate) = TemplateChanges.between(old, new) { this.names[it] }
+    /** The names of the media items and collections that the templates of these tests state as IDs. */
+    private val items = mapOf("item-1" to "v_00101", "item-2" to "v_00202", "item-secret" to "v_09999")
+    private val collections = mapOf("collection-1" to "V3C1", "collection-2" to "MVK")
+
+    /** The changes as they are listed: what was done to what, and the line that says what of it is different. */
+    private fun changes(old: ApiEvaluationTemplate, new: ApiEvaluationTemplate) = detailed(old, new).map { it.copy(fields = emptyList()) }
+
+    /** The changes with their details. */
+    private fun detailed(old: ApiEvaluationTemplate, new: ApiEvaluationTemplate) =
+        TemplateChanges.between(old, new, userName = { this.names[it] }, itemName = { this.items[it] }, collectionName = { this.collections[it] })
+
+    private fun changed(name: String, before: String?, after: String?) = ApiChangeField(name, before, after)
 
     @Test
     @DisplayName("a template that is saved as it is: nothing has changed")
@@ -244,6 +256,255 @@ class TemplateChangesTest {
         assertEquals(
             listOf(ApiChangeAction.MODIFIED, ApiChangeAction.ADDED, ApiChangeAction.MODIFIED, ApiChangeAction.DELETED, ApiChangeAction.MODIFIED, ApiChangeAction.DELETED, ApiChangeAction.MODIFIED),
             result.map { it.action }
+        )
+    }
+
+    @Test
+    @DisplayName("the details of a modified task: what each thing that is different was before and what it is after")
+    fun detailsOfModifiedTask() {
+        val tasks = template().tasks
+        var result = detailed(template(), template(tasks = listOf(tasks[0].copy(name = "kisv-one", duration = 360, comment = "checked"), tasks[1], tasks[2])))
+        assertEquals(1, result.size)
+        assertEquals(
+            listOf(changed("Name", "kisv-1", "kisv-one"), changed("Duration", "300 s", "360 s"), changed("Comment", "none", "checked")),
+            result[0].fields
+        )
+
+        /* Target and hints: the line of the entry only names them, the details say what they were and are. */
+        result = detailed(template(), template(tasks = listOf(tasks[0], task("t2", "kisv-2", item = "item-secret", text = "Find the secret scene."), tasks[2])))
+        assertEquals("target; hints", result[0].details)
+        assertEquals(
+            listOf(
+                changed("Target", "Media item v_00202, 0:01.000 – 0:09.000", "Media item v_09999, 0:01.000 – 0:09.000"),
+                changed("Hint 1", "Text “Find the red car.”\nshown from the start of the task until the task ends", "Text “Find the secret scene.”\nshown from the start of the task until the task ends"),
+                changed("Hint 2", "Text “Find the red car. It is night.”\nshown from 60 s until the task ends", "Text “Find the secret scene. It is night.”\nshown from 60 s until the task ends")
+            ),
+            result[0].fields
+        )
+
+        /* Only the hint whose time is different is listed, with both times. */
+        val timed = tasks[0].copy(hints = listOf(tasks[0].hints[0].copy(end = 300), tasks[0].hints[1]))
+        assertEquals(
+            listOf(changed("Hint 1", "Text “Find the red car.”\nshown from the start of the task until the task ends", "Text “Find the red car.”\nshown from the start of the task until 300 s")),
+            detailed(template(), template(tasks = listOf(timed, tasks[1], tasks[2])))[0].fields
+        )
+
+        /* A hint that is gone has nothing after, one that is new nothing before. */
+        assertEquals(
+            listOf(changed("Hint 2", "Text “Find the red car. It is night.”\nshown from 60 s until the task ends", null)),
+            detailed(template(), template(tasks = listOf(tasks[0].copy(hints = tasks[0].hints.take(1)), tasks[1], tasks[2])))[0].fields
+        )
+        assertEquals(
+            listOf(changed("Hint 2", null, "Text “Find the red car. It is night.”\nshown from 60 s until the task ends")),
+            detailed(template(tasks = listOf(tasks[0].copy(hints = tasks[0].hints.take(1)), tasks[1], tasks[2])), template())[0].fields
+        )
+
+        /* Group, type, no duration anymore, and the media collection by its name; a collection nobody knows stays an ID. */
+        assertEquals(
+            listOf(changed("Task group", "KIS-V", "AVS"), changed("Task type", "KIS-V", "AVS"), changed("Duration", "300 s", "none"), changed("Media collection", "V3C1", "MVK")),
+            detailed(template(), template(tasks = listOf(tasks[0].copy(taskGroup = "AVS", taskType = "AVS", collectionId = "collection-2", duration = null), tasks[1], tasks[2])))[0].fields
+        )
+        assertEquals(
+            listOf(changed("Media collection", "V3C1", "collection-9")),
+            detailed(template(), template(tasks = listOf(tasks[0].copy(collectionId = "collection-9"), tasks[1], tasks[2])))[0].fields
+        )
+    }
+
+    @Test
+    @DisplayName("the details say what kinds of targets and hints are: items, segments, texts, judges, videos and images")
+    fun detailsOfTargetsAndHints() {
+        val tasks = template().tasks
+        fun fields(task: ApiTaskTemplate) = detailed(template(), template(tasks = listOf(task, tasks[1], tasks[2])))[0].fields
+        val was = "Media item v_00101, 0:01.000 – 0:09.000"
+
+        assertEquals(listOf(changed("Target", was, "Decided by judges")), fields(tasks[0].copy(targets = listOf(ApiTarget(ApiTargetType.JUDGEMENT)))))
+        assertEquals(listOf(changed("Target", was, "Decided by judges, with a vote of the audience")), fields(tasks[0].copy(targets = listOf(ApiTarget(ApiTargetType.JUDGEMENT_WITH_VOTE)))))
+        assertEquals(listOf(changed("Target", was, "Text “a red car”")), fields(tasks[0].copy(targets = listOf(ApiTarget(ApiTargetType.TEXT, "a red car")))))
+        /* An item nobody knows stays an ID; one more target is numbered. */
+        assertEquals(
+            listOf(changed("Target 1", was, "Media item item-7"), changed("Target 2", null, "Media item v_00202, 1:05.500 – 2:00.000")),
+            fields(tasks[0].copy(targets = listOf(ApiTarget(ApiTargetType.MEDIA_ITEM, "item-7"), ApiTarget(ApiTargetType.MEDIA_ITEM_TEMPORAL_RANGE, "item-2", segment(65_500, 120_000)))))
+        )
+        /* Segments in other units. */
+        val seconds = ApiTemporalRange(ApiTemporalPoint("2.5", ApiTemporalUnit.SECONDS), ApiTemporalPoint("70", ApiTemporalUnit.SECONDS))
+        val frames = ApiTemporalRange(ApiTemporalPoint("25", ApiTemporalUnit.FRAME_NUMBER), ApiTemporalPoint("250", ApiTemporalUnit.FRAME_NUMBER))
+        val timecode = ApiTemporalRange(ApiTemporalPoint("00:00:01:00", ApiTemporalUnit.TIMECODE), ApiTemporalPoint("00:00:09:00", ApiTemporalUnit.TIMECODE))
+        assertEquals("Media item v_00101, 0:02.500 – 1:10.000", fields(tasks[0].copy(targets = listOf(ApiTarget(ApiTargetType.MEDIA_ITEM_TEMPORAL_RANGE, "item-1", seconds))))[0].after)
+        assertEquals("Media item v_00101, frame 25 – frame 250", fields(tasks[0].copy(targets = listOf(ApiTarget(ApiTargetType.MEDIA_ITEM_TEMPORAL_RANGE, "item-1", frames))))[0].after)
+        assertEquals("Media item v_00101, 00:00:01:00 – 00:00:09:00", fields(tasks[0].copy(targets = listOf(ApiTarget(ApiTargetType.MEDIA_ITEM_TEMPORAL_RANGE, "item-1", timecode))))[0].after)
+
+        /* Hints: an external video with its segment, an external image, nothing. */
+        val hints = listOf(
+            ApiHint(ApiHintType.VIDEO, 0, 120, null, "clips/query.mp4", "video/mp4", null, segment(0, 20_000)),
+            ApiHint(ApiHintType.IMAGE, 30, null, null, "images/query.png", "image/png"),
+            ApiHint(ApiHintType.EMPTY, 90, 100)
+        )
+        assertEquals(
+            listOf(
+                "External video clips/query.mp4, 0:00.000 – 0:20.000\nshown from the start of the task until 120 s",
+                "External image images/query.png\nshown from 30 s until the task ends",
+                "Nothing\nshown from 90 s until 100 s"
+            ),
+            fields(tasks[0].copy(hints = hints)).map { it.after }
+        )
+    }
+
+    @Test
+    @DisplayName("the details of what was added and deleted: everything about it, after or before")
+    fun detailsOfAddedAndDeleted() {
+        val result = detailed(template(), template(tasks = listOf(task("t1", "kisv-1"), task("t3", "avs-1", "AVS", "AVS", 600), task(null, "kisv-3", item = "item-2"))))
+        assertEquals(listOf(ApiChangeAction.ADDED, ApiChangeAction.DELETED), result.map { it.action })
+        assertEquals(
+            listOf(
+                changed("Name", null, "kisv-3"), changed("Task group", null, "KIS-V"), changed("Task type", null, "KIS-V"), changed("Duration", null, "300 s"),
+                changed("Media collection", null, "V3C1"), changed("Target", null, "Media item v_00202, 0:01.000 – 0:09.000"),
+                changed("Hint 1", null, "Text “Find the red car.”\nshown from the start of the task until the task ends"),
+                changed("Hint 2", null, "Text “Find the red car. It is night.”\nshown from 60 s until the task ends")
+            ),
+            result[0].fields
+        )
+        /* The deleted task has the same lines, with what it was. */
+        assertEquals(listOf("Name", "Task group", "Task type", "Duration", "Media collection", "Target", "Hint 1", "Hint 2"), result[1].fields.map { it.name })
+        assertTrue(result[1].fields.all { it.before != null && it.after == null })
+        assertEquals("kisv-2", result[1].fields[0].before)
+
+        /* A team: colour and users; a logo is only said to be there. */
+        val teams = detailed(template(), template(teams = template().teams + team(null, "comet", "comet1", "comet2", color = "#00BF00", logo = "data:image/png;base64,AAAA")))
+        assertEquals(listOf(changed("Colour", null, "#00BF00"), changed("Users", null, "comet1, comet2"), changed("Logo", null, "uploaded")), teams[0].fields)
+
+        /* A task type: everything it is made of. */
+        val types = detailed(template(taskTypes = listOf(kis)), template())
+        assertEquals(
+            listOf(
+                changed("Duration", null, "600 s"), changed("Target option", null, "JUDGEMENT"), changed("Scoring", null, "AVS"), changed("Hint options", null, "TEXT"),
+                changed("Submission options", null, "LIMIT_TOTAL_PER_MEMBER, TEMPORAL_SUBMISSION"), changed("Configuration", null, "LIMIT_TOTAL_PER_MEMBER.limit = 30")
+            ),
+            types[0].fields
+        )
+    }
+
+    @Test
+    @DisplayName("the details of task types, teams, team groups, people, the order of tasks and the template itself")
+    fun detailsOfTheRest() {
+        /* A task type: the options before and after, and each setting of the configuration that is different. */
+        val limited = avs.copy(duration = 300, submissionOptions = listOf(ApiSubmissionOption.TEMPORAL_SUBMISSION), configuration = mapOf("LIMIT_TOTAL_PER_MEMBER.limit" to "20", "new" to "1"))
+        assertEquals(
+            listOf(
+                changed("Duration", "600 s", "300 s"),
+                changed("Submission options", "LIMIT_TOTAL_PER_MEMBER, TEMPORAL_SUBMISSION", "TEMPORAL_SUBMISSION"),
+                changed("Configuration: LIMIT_TOTAL_PER_MEMBER.limit", "30", "20"),
+                changed("Configuration: new", null, "1")
+            ),
+            detailed(template(), template(taskTypes = listOf(kis, limited)))[0].fields
+        )
+
+        /* A team: its name, colour and users before and after. */
+        val teams = template().teams
+        assertEquals(
+            listOf(changed("Name", "aurora", "aurora borealis"), changed("Colour", "#BF0000", "#00BFBF"), changed("Users", "aurora1, aurora2", "aurora1, aurora3"), changed("Logo", "the logo before", "a new logo")),
+            detailed(template(), template(teams = listOf(team("team-a", "aurora borealis", "aurora1", "aurora3", color = "#00BFBF", logo = "data:image/png;base64,BBBB"), teams[1])))[0].fields
+        )
+
+        val group = ApiTeamGroup("group-1", "north", teams, ApiTeamAggregatorType.MAX)
+        assertEquals(
+            listOf(changed("Name", "north", "south"), changed("Aggregation", "MAX", "MEAN"), changed("Teams", "aurora, borealis", "aurora")),
+            detailed(template(teamGroups = listOf(group)), template(teamGroups = listOf(ApiTeamGroup("group-1", "south", teams.take(1), ApiTeamAggregatorType.MEAN))))[0].fields
+        )
+
+        /* Judges and viewers: everyone before and everyone after. */
+        val people = detailed(template(), template(judges = listOf("id-judge2", "id-unknown"), viewers = listOf("id-viewer1")))
+        assertEquals(listOf(changed("Judges", "judge1", "id-unknown, judge2")), people[0].fields)
+        assertEquals(listOf(changed("Viewers", "none", "viewer1")), people[1].fields)
+
+        /* The order of the tasks, numbered. */
+        val tasks = template().tasks
+        assertEquals(
+            listOf(changed("Order of the tasks", "1. kisv-1\n2. kisv-2\n3. avs-1", "1. avs-1\n2. kisv-1\n3. kisv-2")),
+            detailed(template(), template(tasks = listOf(tasks[2], tasks[0], tasks[1])))[0].fields
+        )
+
+        /* The template itself: the description as it was and is (the line of the entry only says that it is different). */
+        assertEquals(
+            listOf(changed("Name", "VBS 2027", "VBS 2027 final"), changed("Description", "The evaluation of VBS 2027", "Final")),
+            detailed(template(), template(name = "VBS 2027 final", description = "Final"))[0].fields
+        )
+        assertEquals(listOf(changed("Description", "The evaluation of VBS 2027", "none")), detailed(template(), template(description = null))[0].fields)
+    }
+
+    @Test
+    @DisplayName("many changes of one kind in one entry: its details have a line for each of them")
+    fun detailsOfMany() {
+        val many = (1..50).map { team(null, "team%02d".format(it), "user${it}a", "user${it}b", color = "#0000%02d".format(it)) }
+        val added = detailed(template(teams = emptyList()), template(teams = many))
+        assertEquals(1, added.size)
+        assertEquals(50, added[0].fields.size)
+        assertEquals(changed("Team 'team01'", null, "Colour: #000001\nUsers: user1a, user1b"), added[0].fields[0])
+        assertEquals(changed("Team 'team50'", null, "Colour: #000050\nUsers: user50a, user50b"), added[0].fields[49])
+
+        val deleted = detailed(template(teams = many.mapIndexed { i, t -> t.copy(id = "id-$i") }), template(teams = emptyList()))
+        assertEquals(changed("Team 'team01'", "Colour: #000001\nUsers: user1a, user1b", null), deleted[0].fields[0])
+
+        /* Many tasks that were modified: what is different about each, before and after. */
+        val tasks = (1..12).map { task("t$it", "task%02d".format(it)) }
+        val modified = detailed(template(tasks = tasks), template(tasks = tasks.map { it.copy(duration = 200, comment = "x") }))
+        assertEquals(1, modified.size)
+        assertEquals("12 tasks", modified[0].what)
+        assertEquals(12, modified[0].fields.size)
+        assertEquals(changed("Task 'task01'", "Duration: 300 s\nComment: none", "Duration: 200 s\nComment: x"), modified[0].fields[0])
+    }
+
+    @Test
+    @DisplayName("every change has details, and the line of an entry still never says what a target or a hint is")
+    fun detailsEverywhere() {
+        val tasks = template().tasks
+        val result = detailed(
+            template(),
+            template(
+                name = "New", taskTypes = listOf(kis.copy(duration = 200)), taskGroups = listOf(ApiTaskGroup(null, "KIS-V", "KIS-V"), ApiTaskGroup(null, "QA", "KIS-V")),
+                tasks = listOf(tasks[1], task("t1", "kisv-1", item = "item-secret", text = "Find the secret scene."), task(null, "new-task", text = "Another secret.")),
+                teams = template().teams.take(1) + team(null, "comet", "comet1"), judges = emptyList(), viewers = listOf("id-viewer1")
+            )
+        )
+        assertTrue(result.size >= 10)
+        result.forEach { change ->
+            assertTrue(change.fields.isNotEmpty(), "no details for ${change.what}")
+            assertFalse("${change.what} ${change.details}".contains("secret", ignoreCase = true), "the line of ${change.what} says a secret")
+            assertFalse("${change.what} ${change.details}".contains("v_0"), "the line of ${change.what} names a target")
+        }
+        /* The details do say them: they are for the administrator who opens an entry. */
+        assertTrue(result.flatMap { it.fields }.any { it.after?.contains("Find the secret scene.") == true })
+        assertTrue(result.flatMap { it.fields }.any { it.after?.contains("v_09999") == true })
+    }
+
+    @Test
+    @DisplayName("the overview of a template, for an entry that says it was created, copied, imported or deleted")
+    fun overview() {
+        val group = ApiTeamGroup("group-1", "north", template().teams, ApiTeamAggregatorType.MAX)
+        val fields = TemplateChanges.overview(template(teamGroups = listOf(group), viewers = listOf("id-viewer1")), { this.names[it] })
+        assertEquals(
+            listOf(
+                changed("Name", null, "VBS 2027"),
+                changed("Description", null, "The evaluation of VBS 2027"),
+                changed("Task types", null, "2: KIS-V, AVS"),
+                changed("Task groups", null, "2: KIS-V (KIS-V), AVS (AVS)"),
+                changed("Tasks", null, "3: kisv-1 (KIS-V, 300 s), kisv-2 (KIS-V, 300 s), avs-1 (AVS, 600 s)"),
+                changed("Teams", null, "2: aurora: aurora1, aurora2, borealis: borealis1, borealis2"),
+                changed("Team groups", null, "1: north"),
+                changed("Judges", null, "1: judge1"),
+                changed("Viewers", null, "1: viewer1")
+            ),
+            fields
+        )
+        /* The overview of a task says its group and duration, not its target or hints. */
+        assertFalse(fields.toString().contains("red car"))
+        assertFalse(fields.toString().contains("item-1"))
+
+        /* A deleted template: what was there. An empty one: only what it has. */
+        val deleted = TemplateChanges.overview(template(), { this.names[it] }, deleted = true)
+        assertTrue(deleted.all { it.before != null && it.after == null })
+        assertEquals(
+            listOf(changed("Name", null, "Empty")),
+            TemplateChanges.overview(ApiEvaluationTemplate("template-2", "Empty", null, 1L, 2L, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
         )
     }
 }

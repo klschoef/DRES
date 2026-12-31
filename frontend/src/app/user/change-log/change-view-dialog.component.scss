@@ -1,0 +1,234 @@
+/* A line around the dialog, in the shape of the dialog: in the dark theme it is hardly darker than the page behind it. */
+.cv-frame {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: 92vh;
+  border: 1px solid rgba(127, 127, 127, 0.5);
+  border-radius: var(--mat-dialog-container-shape, 28px);
+}
+
+.cv-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.6rem 0.6rem 0.4rem 1.2rem;
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+
+/* The title of a dialog has a line of its own above it in Material; here the row is the title. */
+.cv-title::before {
+  display: none;
+}
+
+/* What the change was made to; a very long name is cut off rather than pushing the button out. */
+.cv-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-spacer {
+  flex: 1 1 auto;
+}
+
+/* What was done: the chip of the list, white on a colour that is dark enough in both themes. */
+.cv-chip {
+  flex: 0 0 auto;
+  padding: 0 0.6rem;
+  border-radius: 0.8rem;
+  color: #fff;
+  background: #546e7a;
+  font-size: 0.85rem;
+  font-weight: normal;
+  line-height: 1.6rem;
+  white-space: nowrap;
+}
+
+.cv-CREATED .cv-chip,
+.cv-ADDED .cv-chip {
+  background: #2e7d32;
+}
+
+.cv-MODIFIED .cv-chip {
+  background: #1565c0;
+}
+
+.cv-DELETED .cv-chip {
+  background: #c62828;
+}
+
+.cv-STARTED .cv-chip {
+  background: #00695c;
+}
+
+.cv-STOPPED .cv-chip {
+  background: #6a1b9a;
+}
+
+.cv-SWITCHED .cv-chip {
+  background: #455a64;
+}
+
+.cv-content {
+  padding-top: 0.2rem !important;
+}
+
+/* The entry: a label and what it says, line by line. */
+.cv-entry {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.2rem 1rem;
+  margin: 0 0 1rem 0;
+  font-size: 0.95rem;
+
+  .cv-entry-line {
+    display: contents;
+  }
+
+  dt {
+    opacity: 0.7;
+  }
+
+  dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .cv-when dd {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cv-server {
+    font-style: italic;
+    opacity: 0.8;
+  }
+}
+
+.cv-loading,
+.cv-nothing {
+  margin: 0.5rem 0;
+  font-style: italic;
+  opacity: 0.8;
+}
+
+.cv-error {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #c62828;
+  background: rgba(198, 40, 40, 0.12);
+}
+
+.cv-caption {
+  margin: 0 0 0.3rem 0;
+  font-weight: 500;
+}
+
+.cv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  /* The columns keep their widths, however long what is in them. */
+  table-layout: fixed;
+
+  th,
+  td {
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+    text-align: left;
+    vertical-align: top;
+    /* A description or a hint can have several lines, and a long word must not widen the table. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  thead th {
+    font-weight: 500;
+    opacity: 0.8;
+    white-space: nowrap;
+  }
+
+  .cv-name {
+    width: 26%;
+    font-weight: 500;
+  }
+
+  .cv-not-there {
+    opacity: 0.6;
+  }
+}
+
+/* Before and after, each in its tint: what was there is reddish, what is there now is greenish (a tint over the theme, so the text keeps its colour). */
+.cv-compare {
+  tbody td.cv-before {
+    background: rgba(198, 40, 40, 0.13);
+  }
+
+  tbody td.cv-after {
+    background: rgba(46, 125, 50, 0.16);
+  }
+
+  /* Something that was not there, or is not there anymore: no tint. */
+  tbody td.cv-none {
+    background: none;
+  }
+
+  /* A line that says something about the change, across both sides. */
+  .cv-fact td.cv-value {
+    opacity: 0.9;
+  }
+}
+
+.cv-list {
+  .cv-name {
+    width: 32%;
+  }
+
+  .cv-added td.cv-value {
+    background: rgba(46, 125, 50, 0.16);
+  }
+
+  .cv-removed td.cv-value {
+    background: rgba(198, 40, 40, 0.13);
+  }
+}
+
+.cv-actions {
+  padding: 0.4rem 1rem 0.8rem 1rem;
+}
+
+/* In a narrow window, the name of a line stands above what it says. */
+@media (max-width: 640px) {
+  .cv-table,
+  .cv-table tbody,
+  .cv-table tr,
+  .cv-table th,
+  .cv-table td {
+    display: block;
+    width: auto !important;
+  }
+
+  .cv-table thead {
+    display: none;
+  }
+
+  .cv-table tbody th.cv-name {
+    border-bottom: none;
+    padding-bottom: 0.1rem;
+  }
+
+  .cv-compare tbody td.cv-before::before {
+    content: 'Before: ';
+    opacity: 0.7;
+  }
+
+  .cv-compare tbody td.cv-after::before {
+    content: 'After: ';
+    opacity: 0.7;
+  }
+}

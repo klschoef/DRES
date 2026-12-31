@@ -5136,6 +5136,69 @@
         "security" : [ ]
       }
     },
+    "/api/v2/change/log/{id}" : {
+      "get" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Returns an entry of the change log with its details: what was changed, with what it was before and what it is after. This is a method for administrators.",
+        "operationId" : "getApiV2ChangeLogById",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "description" : "The number of the entry of the change log.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiChangeDetails"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/logout" : {
       "get" : {
         "tags" : [ "User" ],
@@ -7655,9 +7718,47 @@
           },
           "details" : {
             "type" : "string"
+          },
+          "detailed" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "id", "timestamp", "kind", "action", "what" ]
+      },
+      "ApiChangeField" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "before" : {
+            "type" : "string"
+          },
+          "after" : {
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ]
+      },
+      "ApiChangeDetails" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "change" : {
+            "$ref" : "#/components/schemas/ApiChange"
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiChangeField"
+            }
+          }
+        },
+        "required" : [ "change", "fields" ]
       },
       "ApiChangeLog" : {
         "type" : "object",

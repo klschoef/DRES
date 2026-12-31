@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import kotlinx.dnq.query.eq
@@ -81,12 +82,13 @@ class OverrideAnswerSetVerdictHandler(private val store: TransientEntityStore): 
         val rac = ctx.runActionContext()
 
         /* The answer set is looked up directly (not by going through all submissions of the evaluation). */
-        val taskId = this.store.transactional(true) {
+        val (taskId, statusBefore) = this.store.transactional(true) {
             val answerSet = DbAnswerSet.query(DbAnswerSet::id eq answerSetId).firstOrNull()
             if (answerSet == null || answerSet.task.evaluation.id != evaluationId) {
                 throw ErrorStatusException(404, "No AnswerSet with Id '$answerSetId' found.", ctx)
             }
-            answerSet.task.id
+            /* The verdict it has before the change is kept for the change log. */
+            answerSet.task.id to try { answerSet.status.toApi() } catch (e: Exception) { null }
         }
 
         /*
@@ -129,7 +131,18 @@ class OverrideAnswerSetVerdictHandler(private val store: TransientEntityStore): 
                 }
                 ChangeLog.evaluation(
                     ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, evaluationManager.id, evaluationManager.name, "Verdict",
-                    "a submission of task '${answerSet.task.template.name}' by '${answerSet.submission.user.username}' set to ${apiVerdictStatus.name}"
+                    "a submission of task '${answerSet.task.template.name}' by '${answerSet.submission.user.username}' set to ${apiVerdictStatus.name}",
+                    fields = ChangeLog.fields {
+                        change("Verdict", EvaluationChanges.verdict(statusBefore), EvaluationChanges.verdict(apiVerdictStatus))
+                        fact("Task", answerSet.task.template.name)
+                        fact("Submitted by", "${answerSet.submission.user.username} (team ${answerSet.submission.team.name})")
+                        fact("Answer", EvaluationChanges.answer(answerSet))
+                        if (outcome != null) {
+                            if (outcome.same > 0) fact("Other submissions with the same verdict", "${outcome.same} (the same segment, or one that overlaps enough)")
+                            if (outcome.ignored > 0) fact("Other submissions ignored by a rule now", outcome.ignored)
+                            if (outcome.returned > 0) fact("Submissions that returned to judgement", outcome.returned)
+                        }
+                    }
                 )
                 SuccessStatus("Set status of AnswerSet '$answerSetId' to '${apiVerdictStatus.name}'$more")
             }

@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
@@ -62,7 +63,12 @@ class StopEvaluationHandler : AbstractEvaluationAdminHandler(), PostRestHandler<
                 AccessManager.userIdForSession(ctx.sessionToken())!!,
                 ctx.sessionToken()
             )
-            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STOPPED, evaluationManager.id, evaluationManager.name, "Evaluation", "terminated")
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STOPPED, evaluationManager.id, evaluationManager.name, "Evaluation", "terminated", fields = ChangeLog.fields {
+                all(EvaluationChanges.evaluation(evaluationManager))
+                val tasks = evaluationManager.tasks(rac)
+                fact("Tasks that were run", if (tasks.isEmpty()) "none" else "${tasks.size}: ${tasks.joinToString(", ") { it.template.name }}")
+                fact("Submissions", tasks.sumOf { it.getSubmissions().size })
+            })
             return SuccessStatus("Evaluation $evaluationId was successfully stopped.")
         } catch (e: IllegalStateException) {
             throw ErrorStatusException(

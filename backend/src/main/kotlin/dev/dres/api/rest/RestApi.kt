@@ -26,6 +26,7 @@ import dev.dres.api.rest.handler.submission.SubmissionHandler
 import dev.dres.api.rest.handler.system.CurrentTimeHandler
 import dev.dres.api.rest.handler.system.InfoHandler
 import dev.dres.api.rest.handler.system.ListChangeLogHandler
+import dev.dres.api.rest.handler.system.ViewChangeLogEntryHandler
 import dev.dres.api.rest.handler.system.ListLoginLogHandler
 import dev.dres.api.rest.handler.system.LoginHandler
 import dev.dres.api.rest.handler.system.LogoutHandler
@@ -103,6 +104,7 @@ object RestApi {
             UnlockLoginHandler(),
             LogoffLoginHandler(),
             ListChangeLogHandler(),
+            ViewChangeLogEntryHandler(),
             ListUsersHandler(),
             ListActiveUsersHandler(),
             ShowCurrentUserHandler(),

@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PatchRestHandler
@@ -59,7 +60,7 @@ class AdjustPropertiesHandler : AbstractEvaluationAdminHandler(), PatchRestHandl
         val before = evaluationManager.runProperties
         evaluationManager.updateProperties(properties)
         describe(before, evaluationManager.runProperties)?.let {
-            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, evaluationManager.id, evaluationManager.name, "Settings", it)
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, evaluationManager.id, evaluationManager.name, "Settings", it, fields = EvaluationChanges.settings(before, evaluationManager.runProperties))
         }
         return SuccessStatus("Properties updated successfully!")
 

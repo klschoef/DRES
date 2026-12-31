@@ -57,7 +57,7 @@ h2 {
 .cl-table {
   width: 100%;
   /* Narrower than this, the columns would be squeezed until names break in the middle; then the table rather scrolls. */
-  min-width: 58rem;
+  min-width: 64rem;
   border-collapse: collapse;
   font-size: 0.9rem;
 
@@ -133,6 +133,28 @@ h2 {
   .cl-empty td {
     font-style: italic;
     opacity: 0.7;
+  }
+
+  /* The button that opens the details of an entry, as small as the one of the submission log. */
+  .cl-view-cell {
+    width: 1%;
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  .cl-view {
+    height: 1.5rem;
+    min-width: 0;
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+    line-height: 1.5rem;
+
+    mat-icon {
+      font-size: 1rem;
+      width: 1rem;
+      height: 1rem;
+      margin-right: 0.2rem;
+    }
   }
 }
 

@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
@@ -51,8 +52,13 @@ class SwitchTaskHandler : AbstractEvaluationAdminHandler(), PostRestHandler<Succ
             getManager(evaluationId) ?: throw ErrorStatusException(404, "Evaluation $evaluationId not found", ctx)
         val rac = ctx.runActionContext()
         try {
+            val from = try { evaluationManager.currentTaskTemplate(rac) } catch (e: Exception) { null }
             evaluationManager.goTo(rac, idx)
-            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.SWITCHED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "task ${idx + 1} of ${evaluationManager.template.tasks.size}")
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.SWITCHED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "task ${idx + 1} of ${evaluationManager.template.tasks.size}", fields = ChangeLog.fields {
+                val to = evaluationManager.currentTaskTemplate(rac)
+                change("Current task", from?.let { EvaluationChanges.named(evaluationManager, it) }, EvaluationChanges.named(evaluationManager, to))
+                all(EvaluationChanges.task(evaluationManager, to))
+            })
             return SuccessStatus(
                 "Task for evaluation $evaluationId was successfully moved to '${
                     evaluationManager.currentTaskTemplate(

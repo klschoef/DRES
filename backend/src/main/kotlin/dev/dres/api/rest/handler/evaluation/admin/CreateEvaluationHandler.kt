@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
@@ -125,7 +126,13 @@ class CreateEvaluationHandler(private val store: TransientEntityStore, private v
         RunExecutor.schedule(manager)
         ChangeLog.evaluation(
             ChangeLog.userOf(ctx), ApiChangeAction.CREATED, manager.id, message.name, "Evaluation",
-            "from template '${manager.template.name}', ${message.type.name.lowercase()}, logins per user: ${manager.runProperties.loginsPerUser?.takeIf { it > 0 } ?: "unlimited"}"
+            "from template '${manager.template.name}', ${message.type.name.lowercase()}, logins per user: ${manager.runProperties.loginsPerUser?.takeIf { it > 0 } ?: "unlimited"}",
+            fields = ChangeLog.fields {
+                fact("Name", message.name)
+                fact("Type", message.type.name.lowercase().replaceFirstChar { it.uppercase() })
+                all(EvaluationChanges.evaluation(manager))
+                all(EvaluationChanges.settings(manager.runProperties))
+            }
         )
         return SuccessStatus("Evaluation '${message.name}' was started and is running with ID ${manager.id}.")
     }

@@ -29,7 +29,8 @@
 <p class="cl-error" *ngIf="error">{{ error }}</p>
 <p class="cl-rule" *ngIf="log">
   Who has changed what, the latest first: evaluation templates (tasks, task types and groups, teams, judges and viewers that were added, modified or deleted) and
-  evaluations (created, started and stopped, tasks started and stopped, settings and verdicts changed). The server keeps the last {{ log.total }} changes.
+  evaluations (created, started and stopped, tasks started and stopped, settings and verdicts changed). <strong>View</strong> shows a change in detail: what it was
+  before and what it is after. The server keeps the last {{ log.total }} changes.
 </p>
 
 <div class="cl-entries" *ngIf="log">
@@ -47,6 +48,7 @@
         <th>Template or evaluation</th>
         <th>Change</th>
         <th>Details</th>
+        <th class="cl-view-head"><span class="cdk-visually-hidden">View</span></th>
       </tr>
     </thead>
     <tbody>
@@ -63,9 +65,21 @@
           <span class="cl-subject">{{ change.what }}</span>
         </td>
         <td class="cl-details">{{ change.details }}</td>
+        <td class="cl-view-cell">
+          <!-- The details of the change: what was changed, with what it was before and what it is after. Every entry has it. -->
+          <button
+            mat-stroked-button
+            class="cl-view"
+            (click)="view(change)"
+            matTooltip="Shows the change in detail: what it was before and what it is after"
+            [attr.aria-label]="'View the details: ' + sentence(change)"
+          >
+            <mat-icon>visibility</mat-icon> View
+          </button>
+        </td>
       </tr>
       <tr *ngIf="rows.length === 0" class="cl-empty">
-        <td colspan="5">{{ filtered ? 'No change matches.' : 'Nothing has been changed since the log was started.' }}</td>
+        <td colspan="6">{{ filtered ? 'No change matches.' : 'Nothing has been changed since the log was started.' }}</td>
       </tr>
     </tbody>
   </table>

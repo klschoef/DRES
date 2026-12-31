@@ -456,19 +456,43 @@ Administrators find under **Change Log** in the menu who has changed what and wh
   what was changed in it: tasks that were added, modified (with what: name, duration, group, type, collection, target,
   hints, when a hint is shown, comment) or deleted, the order of the tasks, task groups and task types, teams (name, colour,
   logo, members) and team groups, judges and viewers, the name and the description of the template. Saving a template
-  without changes notes nothing. What the target or a hint of a task is, is never written to the log, only that it
-  was changed.
+  without changes notes nothing. The line of an entry in the list only says that the target or the hints of a task
+  were changed, not what they are; that is in the details of the entry (see _View_ below).
 * **Evaluations**: created, started, terminated and deleted evaluations, tasks that were started, aborted or
   switched (next, previous, a certain task), the time of a running task that was adjusted, settings that were changed
   (with the old and the new value), and verdicts that an administrator has set or changed. Tasks that end by
   themselves (their time is over, or all teams have their correct submissions) are noted without a user.
 
+Every entry has a button **View** that opens the change in detail:
+
+* What was **modified** is shown side by side, _Before_ and _After_, a line for each thing that is different: of a
+  task its name, group, type, duration, media collection, comment, its target (the media item by name with its
+  segment, the text, or that judges decide) and each hint (the text, video or image and from when until when it is
+  shown); of a team its name, colour and members; of a task type its options and settings; the name and description
+  of the template, the order of the tasks, the judges and viewers; of an evaluation its settings, the duration of a
+  running task, the task it was switched from and to, and a verdict an administrator has changed (with the task, the
+  user and team, and the answer).
+* What was **added**, **created** or **deleted** is listed with everything it is or was (a deleted task with its
+  target and hints, a deleted template with its tasks and teams). When many things of a kind change with one save
+  (e.g., a bulk upload of teams), the details have a line for each of them.
+* What was **started** or **stopped** says which task it was, where it stands among the tasks, how long it lasts, how
+  it ended (aborted, its time was over, all teams had their correct submissions), how long it ran and how many
+  submissions it got.
+
+The details are what an administrator sees in the template builder anyway, and like the change log itself they are
+for administrators only (`GET /api/v2/change/log/{id}`; participants, judges and viewers get 401). The list of the
+log (`GET /api/v2/change/log`) does not contain them. Entries from before this version have no details; _View_ then
+shows the entry and says so.
+
 The page fetches the log every five seconds; _All / Templates / Evaluations_ and the filter (user, name of the
-template or evaluation, what was changed, details) are applied by the server, so they find entries beyond those on
-display. The name of a template leads to the template builder. The page is for administrators only
-(`GET /api/v2/change/log`). The latest 10,000 changes are kept; they are written to `changes.jsonl` in the audit
-folder (`auditLocation`, one change per line; the file is started anew at 5 MB and the one before it kept as
-`changes.1.jsonl`) and read again when DRES starts. Changes that were made before this version are not in the log.
+template or evaluation, what was changed, the line under _Details_) are applied by the server, so they find entries
+beyond those on display. The name of a template leads to the template builder, and so does _Open the template_ in the
+details of a change. The latest 10,000 changes are kept; they are written with their details to `changes.jsonl` in
+the audit folder (`auditLocation`, one change per line; the file is started anew at 32 MB and the one before it kept
+as `changes.1.jsonl`) and read again when DRES starts. Since the details name targets and hints of tasks, this file
+is as confidential as the database of DRES, next to which it lies. The details of an entry are limited to 250 lines
+and 60,000 characters, a single value to 4,000 characters; a logo is only said to be new, the picture is not kept.
+Changes that were made before the change log existed are not in the log.
 
 With seven items, the menu of the administrators shows its labels in full in windows of 1800 px and wider, with
 shorter names (_Templates_, _Users_, _Collections_) from 1440 px, and as icons with tooltips below that.

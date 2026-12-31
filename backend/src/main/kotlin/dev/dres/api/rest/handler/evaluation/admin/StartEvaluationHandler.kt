@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
@@ -62,7 +63,10 @@ class StartEvaluationHandler : AbstractEvaluationAdminHandler(), PostRestHandler
                 AccessManager.userIdForSession(ctx.sessionToken())!!,
                 ctx.sessionToken()
             )
-            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STARTED, evaluationManager.id, evaluationManager.name, "Evaluation")
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STARTED, evaluationManager.id, evaluationManager.name, "Evaluation", fields = ChangeLog.fields {
+                all(EvaluationChanges.evaluation(evaluationManager))
+                all(EvaluationChanges.settings(evaluationManager.runProperties))
+            })
             return SuccessStatus("Evaluation $evaluationId was successfully started.")
         } catch (e: IllegalStateException) {
             throw ErrorStatusException(

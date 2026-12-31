@@ -4,6 +4,8 @@ import dev.dres.api.rest.RestApi
 import dev.dres.api.rest.handler.AccessManagedRestHandler
 import dev.dres.api.rest.handler.GetRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
+import dev.dres.api.rest.types.status.ErrorStatusException
+import dev.dres.api.rest.types.system.ApiChangeDetails
 import dev.dres.api.rest.types.system.ApiChangeKind
 import dev.dres.api.rest.types.system.ApiChangeLog
 import dev.dres.api.rest.types.users.ApiRole
@@ -56,5 +58,40 @@ class ListChangeLogHandler : GetRestHandler<ApiChangeLog>, AccessManagedRestHand
         val filter = ctx.queryParam("filter")?.take(MAX_FILTER)
         val kind = ctx.queryParam("kind")?.uppercase()?.let { name -> ApiChangeKind.entries.find { it.name == name } }
         return ChangeLog.log(limit, filter, kind)
+    }
+}
+
+/**
+ * Returns an entry of the change log with its details: what was changed, line by line, with what it was before and
+ * what it is after (see [ChangeLog.details]). The details of a changed task say what its target and its hints were
+ * and are; like the change log itself, they are for administrators only.
+ *
+ * @version 1.0.0
+ */
+class ViewChangeLogEntryHandler : GetRestHandler<ApiChangeDetails>, AccessManagedRestHandler {
+
+    override val route = "change/log/{id}"
+    override val apiVersion = RestApi.LATEST_API_VERSION
+
+    /** The change log is for administrators only. */
+    override val permittedRoles: Set<RouteRole> = setOf(ApiRole.ADMIN)
+
+    @OpenApi(
+        summary = "Returns an entry of the change log with its details: what was changed, with what it was before and what it is after. This is a method for administrators.",
+        path = "/api/v2/change/log/{id}",
+        operationId = OpenApiOperation.AUTO_GENERATE,
+        pathParams = [OpenApiParam("id", Long::class, "The number of the entry of the change log.", required = true)],
+        tags = ["Evaluation Administrator"],
+        responses = [
+            OpenApiResponse("200", [OpenApiContent(ApiChangeDetails::class)]),
+            OpenApiResponse("400", [OpenApiContent(ErrorStatus::class)]),
+            OpenApiResponse("401", [OpenApiContent(ErrorStatus::class)]),
+            OpenApiResponse("404", [OpenApiContent(ErrorStatus::class)])
+        ],
+        methods = [HttpMethod.GET]
+    )
+    override fun doGet(ctx: Context): ApiChangeDetails {
+        val id = ctx.pathParamMap()["id"]?.toLongOrNull() ?: throw ErrorStatusException(400, "The number of the entry is missing.", ctx)
+        return ChangeLog.details(id) ?: throw ErrorStatusException(404, "The change log has no entry $id (anymore).", ctx)
     }
 }

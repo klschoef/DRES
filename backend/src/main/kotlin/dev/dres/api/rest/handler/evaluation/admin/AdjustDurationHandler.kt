@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PatchRestHandler
@@ -72,6 +73,8 @@ class AdjustDurationHandler : AbstractEvaluationAdminHandler(),
         val rac = ctx.runActionContext()
 
         return try {
+            /* For the change log: how long the task lasts before the change. */
+            val before = try { evaluationManager.currentTask(rac)?.duration } catch (e: Exception) { null }
             try {
                 evaluationManager.adjustDuration(rac, duration)
                 AuditLogger.taskModified(
@@ -81,11 +84,21 @@ class AdjustDurationHandler : AbstractEvaluationAdminHandler(),
                     AuditLogSource.REST,
                     ctx.sessionToken()
                 )
-                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "duration adjusted by ${if (duration >= 0) "+" else ""}$duration s")
+                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "duration adjusted by ${if (duration >= 0) "+" else ""}$duration s", fields = ChangeLog.fields {
+                    val after = evaluationManager.currentTask(rac)?.duration
+                    change("Duration of the running task", before?.let { "$it s" }, after?.let { "$it s" })
+                    fact("Adjusted by", "${if (duration >= 0) "+" else ""}$duration s")
+                    evaluationManager.timeLeft(rac)?.takeIf { it >= 0L }?.let { fact("Time left after the change", EvaluationChanges.span(it)) }
+                    fact("Task", EvaluationChanges.named(evaluationManager, evaluationManager.currentTaskTemplate(rac)))
+                })
                 SuccessStatus("Duration for run $evaluationId was successfully adjusted.")
             } catch (e: IllegalArgumentException) {
                 evaluationManager.abortTask(rac)
-                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STOPPED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "ended: its duration was reduced by ${-duration} s, to nothing")
+                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STOPPED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "ended: its duration was reduced by ${-duration} s, to nothing", fields = ChangeLog.fields {
+                    all(EvaluationChanges.task(evaluationManager, evaluationManager.currentTaskTemplate(rac), before))
+                    fact("How it ended", "Its duration was reduced by ${-duration} s, which is more than the time that was left")
+                    fact("Submissions", evaluationManager.currentTask(rac)?.getSubmissions()?.size)
+                })
                 SuccessStatus("Successfully stopped task since the duration was below zero after adjusting.")
             } catch (e: IllegalAccessError) {
                 throw ErrorStatusException(403, e.message!!, ctx)

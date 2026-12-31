@@ -50,7 +50,10 @@ class DeleteEvaluationHandler : AbstractEvaluationAdminHandler(), DeleteRestHand
                 AccessManager.userIdForSession(ctx.sessionToken())
             }."
         )
-        ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.DELETED, evaluationId, deleted.name, "Evaluation", "with its ${deleted.submissions} submission(s)")
+        ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.DELETED, evaluationId, deleted.name, "Evaluation", "with its ${deleted.submissions} submission(s)", fields = ChangeLog.fields {
+            change("Evaluation", deleted.name, null)
+            change("Submissions", deleted.submissions, null)
+        })
         return SuccessStatus("Evaluation '${deleted.name}' and its ${deleted.submissions} submissions were deleted.")
     }
 }

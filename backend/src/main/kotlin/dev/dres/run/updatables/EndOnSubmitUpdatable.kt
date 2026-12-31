@@ -1,5 +1,6 @@
 package dev.dres.run.updatables
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
@@ -63,9 +64,17 @@ class EndOnSubmitUpdatable(private val manager: InteractiveRunManager) : Updatab
 
                             /* If all teams have reached the limit, end the task. */
                             if (teams.all { it.value >= limit }) {
-                                val task = try { this.manager.currentTaskTemplate(context).name } catch (e: Exception) { "?" }
+                                val template = try { this.manager.currentTaskTemplate(context) } catch (e: Exception) { null }
+                                val task = template?.name ?: "?"
+                                val elapsed = try { this.manager.timeElapsed(context) } catch (e: Exception) { -1L }
                                 this.manager.abortTask(context)
-                                ChangeLog.evaluation(null, ApiChangeAction.STOPPED, this.manager.id, this.manager.name, "Task '$task'", "ended: all teams have their correct submissions")
+                                ChangeLog.evaluation(null, ApiChangeAction.STOPPED, this.manager.id, this.manager.name, "Task '$task'", "ended: all teams have their correct submissions", fields = ChangeLog.fields {
+                                    val run = manager.currentTask(context)
+                                    if (template != null) all(EvaluationChanges.task(manager, template, run?.duration))
+                                    fact("How it ended", "All teams have their correct submissions ($limit per team; ended by the server)")
+                                    if (elapsed >= 0L) fact("It ran for", EvaluationChanges.span(elapsed))
+                                    fact("Submissions", run?.getSubmissions()?.size)
+                                })
                             }
                         }
                     }

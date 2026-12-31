@@ -3,14 +3,17 @@ import { CommonModule } from '@angular/common';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { AppConfig } from '../../app.config';
 import { ChangeLogComponent } from './change-log.component';
 import { ChangeLog } from './change-log';
+import { ChangeViewDialogComponent } from './change-view-dialog.component';
 
 describe('ChangeLogComponent', () => {
   let fixture: ComponentFixture<ChangeLogComponent>;
   let component: ChangeLogComponent;
   let http: HttpTestingController;
+  let dialog: jasmine.SpyObj<MatDialog>;
   const T0 = new Date(2027, 0, 5, 9, 0, 0).getTime();
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -53,12 +56,18 @@ describe('ChangeLogComponent', () => {
   beforeEach(() => {
     jasmine.clock().install();
     jasmine.clock().mockDate(new Date(T0 + 10000));
+    dialog = jasmine.createSpyObj('MatDialog', ['open']);
     TestBed.configureTestingModule({
       declarations: [ChangeLogComponent],
       /* The controls of the header are not part of this test: the page is driven through the component. */
       imports: [CommonModule],
       schemas: [NO_ERRORS_SCHEMA],
-      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: AppConfig, useValue: { resolveApiUrl: (path: string) => 'https://dres.test/api/v2' + path } }],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AppConfig, useValue: { resolveApiUrl: (path: string) => 'https://dres.test/api/v2' + path } },
+        { provide: MatDialog, useValue: dialog },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(ChangeLogComponent);
@@ -187,6 +196,42 @@ describe('ChangeLogComponent', () => {
     component.refresh();
     answer(log());
     expect(element().querySelector('.cl-error')).toBeNull();
+  });
+
+  it('has a button View in every row that opens the details of that entry', () => {
+    const body = log();
+    body.changes[4].detailed = true;
+    answer(body);
+    const buttons = rows().map((row) => row.querySelector('button.cl-view') as HTMLButtonElement);
+    expect(buttons.every((button) => button != null)).toBeTrue();
+    expect(buttons.map((button) => text(button))).toEqual(Array(6).fill('visibility View'));
+    expect(buttons[4].getAttribute('aria-label')).toBe("View the details: admin modified task 'kisv-1' (duration 300 s → 360 s; hints)");
+    /* The header of the column is there for a screen reader. */
+    expect(text(element().querySelector('th.cl-view-head'))).toBe('View');
+
+    buttons[4].click();
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    const [what, config] = dialog.open.calls.mostRecent().args as any[];
+    expect(what).toBe(ChangeViewDialogComponent);
+    expect(config.data.change).toBe(body.changes[4]);
+    /* A change of a template that is still there can be opened from the dialog. */
+    expect(config.data.link).toEqual(['/template/builder', 't1']);
+    expect(config.maxWidth).toBe('96vw');
+    /* The page itself asks for nothing: the dialog fetches the details. */
+    http.expectNone((r) => r.url.includes('/change/log/'));
+
+    /* An entry without details, and one of an evaluation: the dialog opens for them as well. */
+    buttons[0].click();
+    expect(dialog.open).toHaveBeenCalledTimes(2);
+    const last = dialog.open.calls.mostRecent().args[1] as any;
+    expect(last.data.change.id).toBe(6);
+    expect(last.data.link).toBeNull();
+  });
+
+  it('keeps the button View when nothing is listed: the empty line spans the whole table', () => {
+    answer({ changes: [], matching: 0, total: 0, now: T0 });
+    expect(element().querySelector('button.cl-view')).toBeNull();
+    expect(element().querySelector('.cl-empty td').getAttribute('colspan')).toBe(String(element().querySelectorAll('.cl-table thead th').length));
   });
 
   it('shows names and texts as they are, whatever they contain', () => {

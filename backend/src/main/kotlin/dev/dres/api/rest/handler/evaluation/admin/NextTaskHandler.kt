@@ -1,5 +1,6 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.mgmt.EvaluationChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
@@ -73,8 +74,13 @@ class NextTaskHandler : AbstractEvaluationAdminHandler(),
         }
 
         return try {
+            val from = try { evaluationManager.currentTaskTemplate(rac) } catch (e: Exception) { null }
             if (evaluationManager.next(rac)) {
-                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.SWITCHED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "next task")
+                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.SWITCHED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "next task", fields = ChangeLog.fields {
+                    val to = evaluationManager.currentTaskTemplate(rac)
+                    change("Current task", from?.let { EvaluationChanges.named(evaluationManager, it) }, EvaluationChanges.named(evaluationManager, to))
+                    all(EvaluationChanges.task(evaluationManager, to))
+                })
                 SuccessStatus(
                     "Task for evaluation $evaluationId was successfully moved to '${
                         evaluationManager.currentTaskTemplate(

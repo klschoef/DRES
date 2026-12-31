@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.template
 
+import dev.dres.mgmt.admin.UserManager
+import dev.dres.mgmt.TemplateChanges
 import dev.dres.api.rest.types.system.ApiChangeAction
 import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
@@ -42,7 +44,13 @@ class ImportEvaluationTemplateHandler : AbstractEvaluationTemplateHandler(), Pos
 
         return try {
             TemplateManager.importTemplate(template).also {
-                ChangeLog.template(ChangeLog.userOf(ctx), ApiChangeAction.CREATED, it.id, it.name, "Template", "imported from a file, with ${it.tasks.size} task(s) and ${it.teams.size} team(s)")
+                ChangeLog.template(
+                    ChangeLog.userOf(ctx), ApiChangeAction.CREATED, it.id, it.name, "Template", "imported from a file, with ${it.tasks.size} task(s) and ${it.teams.size} team(s)",
+                    fields = ChangeLog.fields {
+                        fact("How", "Imported from a file")
+                        all(TemplateChanges.overview(it, { id -> UserManager.get(id = id)?.username }))
+                    }
+                )
             }
         } catch (e: IllegalArgumentException) {
             throw ErrorStatusException(400, "Could not import template: ${e.message}", ctx)
