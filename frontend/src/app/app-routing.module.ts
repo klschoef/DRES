@@ -5,6 +5,7 @@ import { RunViewerComponent } from './viewer/run-viewer.component';
 import { ProfileComponent } from './user/profile/profile.component';
 import { AdminUserListComponent } from './user/admin-user-list/admin-user-list.component';
 import { LoginLogComponent } from './user/login-log/login-log.component';
+import { SubmissionLogComponent } from './user/submission-log/submission-log.component';
 import { JudgementViewerComponent } from './judgement/judgement-viewer.component';
 import { JudgementOverviewComponent } from './judgement/judgement-overview.component';
 import { JudgementOwnComponent } from './judgement/judgement-own.component';
@@ -119,6 +120,12 @@ const routes: Routes = [
   {
     path: 'user/list',
     component: AdminUserListComponent,
+    canActivate: [canActivateAdministrator]
+  },
+  {
+    /* The submission log: every attempt to submit, whether the submission was taken or rejected. */
+    path: EVALUATION_ROUTE + '/submissions',
+    component: SubmissionLogComponent,
     canActivate: [canActivateAdministrator]
   },
   {

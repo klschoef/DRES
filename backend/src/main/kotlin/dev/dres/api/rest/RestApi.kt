@@ -19,6 +19,7 @@ import dev.dres.api.rest.handler.log.QueryLogHandler
 import dev.dres.api.rest.handler.log.ResultLogHandler
 import dev.dres.api.rest.handler.preview.*
 import dev.dres.api.rest.handler.scores.ListEvaluationScoreHandler
+import dev.dres.api.rest.handler.submission.ListSubmissionLogHandler
 import dev.dres.api.rest.handler.submission.SubmissionHandler
 import dev.dres.api.rest.handler.system.CurrentTimeHandler
 import dev.dres.api.rest.handler.system.InfoHandler
@@ -172,6 +173,7 @@ object RestApi {
 
             // Submission
             SubmissionHandler(store),
+            ListSubmissionLogHandler(),
 
             // Log
             QueryLogHandler(),
@@ -373,6 +375,8 @@ object RestApi {
             /* BeforeMatched handlers are only matched if the request will be matched */
             /* See https://javalin.io/migration-guide-javalin-5-to-6 */
             if (!AccessManager.hasAccess(ctx)) {
+                /* A submission that is refused here is one the administrators want to know about (see the submission log). */
+                SubmissionHandler.refused(ctx)
                 ctx.status(HttpStatus.UNAUTHORIZED)
                 ctx.skipRemainingHandlers()
             } else if (!config.allowCrossSiteAdministration && AccessManager.isCrossSiteUseOfPrivilegedSession(ctx)) {

@@ -1,0 +1,229 @@
+.sl-header {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+
+  h1 {
+    margin: 0;
+  }
+
+  .sl-spacer {
+    flex: 1 1 auto;
+  }
+
+  .sl-filter {
+    width: 18rem;
+  }
+
+  .sl-limit {
+    width: 8rem;
+  }
+}
+
+.sl-rule {
+  margin: 0.75rem 0 1rem 0;
+  opacity: 0.85;
+}
+
+.sl-error {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #c62828;
+  background: rgba(198, 40, 40, 0.12);
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 1rem 0 0.4rem 0;
+  font-size: 1.15rem;
+
+  .sl-count {
+    font-size: 0.85rem;
+    font-weight: normal;
+    opacity: 0.75;
+    margin-left: 0.5rem;
+  }
+}
+
+/* In a narrow window the table scrolls sideways by itself; the page keeps the width of the window. */
+.sl-entries {
+  overflow-x: auto;
+}
+
+.sl-table {
+  width: 100%;
+  /* Narrower than this, the columns would be squeezed until names break in the middle; then the table rather scrolls. */
+  min-width: 66rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+    vertical-align: top;
+  }
+
+  th {
+    font-weight: 500;
+    opacity: 0.8;
+    white-space: nowrap;
+  }
+
+  .sl-time,
+  .sl-address {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .sl-target {
+    min-width: 9rem;
+  }
+
+  .sl-task {
+    font-weight: 500;
+  }
+
+  .sl-unknown {
+    opacity: 0.7;
+    font-style: italic;
+    word-break: break-all;
+  }
+
+  .sl-who {
+    white-space: nowrap;
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sl-user {
+    font-weight: 500;
+  }
+
+  .sl-team {
+    display: block;
+    font-size: 0.8rem;
+    opacity: 0.75;
+  }
+
+  .sl-nobody,
+  .sl-hidden {
+    font-style: italic;
+    opacity: 0.7;
+  }
+
+  .sl-submitted {
+    min-width: 12rem;
+    max-width: 22rem;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sl-result {
+    white-space: nowrap;
+  }
+
+  .sl-reason {
+    min-width: 10rem;
+    max-width: 26rem;
+    overflow-wrap: anywhere;
+  }
+
+  .sl-code {
+    display: inline-block;
+    margin-right: 0.3rem;
+    padding: 0 0.3rem;
+    border: 1px solid rgba(127, 127, 127, 0.6);
+    border-radius: 3px;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+  }
+
+  .sl-client {
+    opacity: 0.8;
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sl-empty td {
+    padding: 1rem 0.6rem;
+    opacity: 0.7;
+  }
+}
+
+.sl-chip {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  background: #616161;
+}
+
+.sl-CORRECT .sl-chip {
+  background: #2e7d32;
+}
+
+.sl-WRONG .sl-chip {
+  background: #c62828;
+}
+
+.sl-INDETERMINATE .sl-chip {
+  background: #1565c0;
+}
+
+.sl-UNDECIDABLE .sl-chip {
+  background: #ad5a00;
+}
+
+.sl-REJECTED .sl-chip {
+  background: #6a1b9a;
+}
+
+.sl-repeats,
+.sl-now {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.sl-repeats {
+  opacity: 0.85;
+}
+
+/*
+ * The verdict a submission has by now, if it is not the one it arrived with: an arrow and a chip in the colour of that
+ * verdict, whatever the colour of the row. Light text on these colours is readable in the light and in the dark theme.
+ */
+.sl-now {
+  white-space: nowrap;
+}
+
+.sl-arrow {
+  opacity: 0.8;
+}
+
+.sl-now.sl-now-CORRECT .sl-chip {
+  background: #2e7d32;
+}
+
+.sl-now.sl-now-WRONG .sl-chip {
+  background: #c62828;
+}
+
+.sl-now.sl-now-UNDECIDABLE .sl-chip {
+  background: #ad5a00;
+}
+
+.sl-now.sl-now-INDETERMINATE .sl-chip {
+  background: #1565c0;
+}

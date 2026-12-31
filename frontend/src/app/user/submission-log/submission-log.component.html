@@ -1,0 +1,93 @@
+<div class="sl-header">
+  <app-back-button></app-back-button>
+  <h1>Submission Log</h1>
+  <div class="sl-spacer"></div>
+  <mat-form-field appearance="fill" class="sl-filter" subscriptSizing="dynamic">
+    <mat-label>Filter</mat-label>
+    <input matInput type="text" [(ngModel)]="filterValue" (ngModelChange)="filterChanged()" (keyup.enter)="refresh()" placeholder="User, team, task, item, reason …" />
+    <button *ngIf="filterValue" matSuffix mat-icon-button aria-label="Clear" (click)="clearFilter()">
+      <mat-icon>close</mat-icon>
+    </button>
+  </mat-form-field>
+  <mat-slide-toggle class="sl-toggle sl-rejected-only" [(ngModel)]="rejectedOnly" (ngModelChange)="refresh()">Rejected only</mat-slide-toggle>
+  <mat-slide-toggle class="sl-toggle sl-auto" [(ngModel)]="autoRefresh" matTooltip="Fetch the log every three seconds">Auto refresh</mat-slide-toggle>
+  <mat-form-field appearance="fill" class="sl-limit" subscriptSizing="dynamic">
+    <mat-label>Show</mat-label>
+    <mat-select [(ngModel)]="limit" (ngModelChange)="refresh()">
+      <mat-option *ngFor="let n of limits" [value]="n">last {{ n }}</mat-option>
+    </mat-select>
+  </mat-form-field>
+  <button mat-icon-button aria-label="Refresh" matTooltip="Refresh" (click)="refresh()">
+    <mat-icon>refresh</mat-icon>
+  </button>
+</div>
+
+<p class="sl-error" *ngIf="error">{{ error }}</p>
+<p class="sl-rule" *ngIf="log">
+  Every attempt to submit, the latest first: the submissions that were taken, with the verdict they got when they arrived, and the attempts that were rejected, with
+  the reason. The server keeps the last {{ log.total }} entries ({{ log.accepted }} submissions taken, {{ log.rejected }} attempts rejected).
+</p>
+
+<div class="sl-entries" *ngIf="log">
+  <h2>
+    Attempts
+    <span class="sl-count">
+      {{ rows.length }} shown<ng-container *ngIf="log.matching > rows.length"> of {{ log.matching }} {{ filtered ? 'that match' : 'kept by the server' }}</ng-container
+      ><ng-container *ngIf="attempts !== rows.length">, standing for {{ attempts }} attempts</ng-container>
+    </span>
+  </h2>
+  <table class="sl-table">
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Evaluation · Task</th>
+        <th>User</th>
+        <th>Submitted</th>
+        <th>Result</th>
+        <th>Reason</th>
+        <th>From address</th>
+        <th>Client</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let entry of rows; trackBy: trackEntry" class="sl-entry" [ngClass]="'sl-' + result(entry)">
+        <td class="sl-time" [matTooltip]="entry.submissionId ? 'Submission ' + entry.submissionId : ''">{{ entry.timestamp | date: 'yyyy-MM-dd HH:mm:ss.SSS' }}</td>
+        <td class="sl-target">
+          <ng-container *ngIf="target(entry) as t">
+            <span class="sl-evaluation" [class.sl-unknown]="!t.known" [matTooltip]="t.known ? '' : 'No evaluation with this ID for the user'">{{ t.evaluation || '–' }}</span
+            ><span class="sl-task" *ngIf="t.task"> · {{ t.task }}</span>
+          </ng-container>
+        </td>
+        <td class="sl-who">
+          <span class="sl-user" *ngIf="entry.user; else nobody" [title]="entry.user">{{ entry.user }}</span>
+          <ng-template #nobody><span class="sl-nobody">not logged in</span></ng-template>
+          <span class="sl-team" *ngIf="entry.team && entry.team !== entry.user">{{ entry.team }}</span>
+        </td>
+        <td class="sl-submitted">
+          <span class="sl-hidden" *ngIf="entry.hidden; else submitted" matTooltip="The task hides its results (HIDDEN_RESULTS) until it ends">Hidden until the task ends</span>
+          <ng-template #submitted>
+            <div class="sl-answer" *ngFor="let line of answers(entry)">{{ line }}</div>
+          </ng-template>
+        </td>
+        <td class="sl-result">
+          <span class="sl-chip">{{ label(entry) }}</span>
+          <span class="sl-repeats" *ngIf="(entry.repeats || 1) > 1" matTooltip="The same attempt was rejected this many times in a row; the last one at {{ entry.last | date: 'HH:mm:ss' }}"
+            >× {{ entry.repeats }}</span
+          >
+          <span class="sl-now" *ngIf="entry.verdictNow" [ngClass]="'sl-now-' + entry.verdictNow" matTooltip="The verdict it has now; it was changed at {{ entry.verdictChanged | date: 'HH:mm:ss' }}"
+            ><span class="sl-arrow">→</span>&ngsp;<span class="sl-chip">{{ verdictLabel(entry.verdictNow) }}</span></span
+          >
+        </td>
+        <td class="sl-reason">
+          <span class="sl-code" *ngIf="entry.code">{{ entry.code }}</span>
+          {{ entry.reason }}
+        </td>
+        <td class="sl-address">{{ entry.address }}</td>
+        <td class="sl-client" [matTooltip]="entry.client">{{ client(entry) }}</td>
+      </tr>
+      <tr *ngIf="rows.length === 0" class="sl-empty">
+        <td colspan="8">{{ filtered ? 'No attempt matches.' : 'Nobody has tried to submit since the log was started.' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</div>

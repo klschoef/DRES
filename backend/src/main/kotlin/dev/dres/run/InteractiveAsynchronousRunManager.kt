@@ -21,6 +21,7 @@ import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.RunManager.Companion.MAXIMUM_RUN_LOOP_ERROR_COUNT
 import dev.dres.run.audit.AuditLogSource
 import dev.dres.run.audit.AuditLogger
+import dev.dres.run.audit.SubmissionLog
 import dev.dres.run.exceptions.IllegalRunStateException
 import dev.dres.run.exceptions.IllegalTeamIdException
 import dev.dres.run.score.scoreboard.Scoreboard
@@ -886,8 +887,11 @@ class InteractiveAsynchronousRunManager(
                 if (c.changeType == EntityChangeType.REMOVE) continue
                 if (c.transientEntity.persistentEntity.type == "DbAnswerSet") {
                     val xdId = c.transientEntity.persistentEntity.id.toString()
-                    val task = DbAnswerSet.findById(xdId).task
+                    val answerSet = DbAnswerSet.findById(xdId)
+                    val task = answerSet.task
                     if (this.evaluation.id == task.evaluation.id) {
+                        /* A verdict that has changed after the submission was taken is noted in the submission log. */
+                        if (c.changeType == EntityChangeType.UPDATE) SubmissionLog.changed(answerSet)
                         val teamId = task.team?.teamId
                         if (teamId != null) {
                             val t = this.evaluation.tasksForTeam(teamId).find { it.taskId == task.id }

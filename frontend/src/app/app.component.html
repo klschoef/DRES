@@ -28,6 +28,17 @@
     *ngIf="isAdmin | async"
     mat-button
     class="nav-item"
+    aria-label="Submission log"
+    matTooltip="Submission log: every attempt to submit, with the verdict of the submissions that were taken and the reason for those that were rejected"
+    routerLink="/evaluation/submissions"
+  >
+    <mat-icon>fact_check</mat-icon> <span class="nav-label">Submission Log</span>
+  </button>
+
+  <button
+    *ngIf="isAdmin | async"
+    mat-button
+    class="nav-item"
     aria-label="Login log"
     matTooltip="Login log: attempts to log in, and user names for which logins are refused after too many failed attempts"
     routerLink="/user/logins"

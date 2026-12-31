@@ -21,9 +21,10 @@ import { SharedModule } from '../shared/shared.module';
 import { MatSortModule } from '@angular/material/sort';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { LoginLogComponent } from './login-log/login-log.component';
+import { SubmissionLogComponent } from './submission-log/submission-log.component';
 
 @NgModule({
-  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent, LoginLogComponent],
+  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent, LoginLogComponent, SubmissionLogComponent],
   imports: [
     CommonModule,
     MatCardModule,

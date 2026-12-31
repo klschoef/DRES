@@ -334,6 +334,39 @@ is offered to everybody who sees the scores of the running task in the viewer; w
 scoreboard and the list of submissions (who, when, correct or wrong) show during the task anyway, also for tasks that
 hide what was submitted.
 
+#### Submission log
+
+Administrators find every attempt to submit under **Submission Log** in the menu, the latest first: the time, the
+evaluation and the task, the user and the team, what was submitted (media item and segment, or the text), the address
+it came from and the client, and what became of it:
+
+* A submission that was taken is listed with the verdict it got when it arrived (correct, wrong, undecidable, awaiting
+  verdict), which is what the client was told. If the verdict changes later (a judge decides, an administrator changes
+  it), the entry shows the verdict it has now next to it.
+* An attempt that was rejected is listed with the reason and the HTTP status of the answer: no task is running, the
+  task has ended, a rule of the task (e.g., a duplicate, the limit of submissions), a media item that does not exist, a
+  request that is no submission, an evaluation the user is not part of. Such attempts are stored nowhere else. This
+  includes attempts that are refused because **nobody is logged in**, e.g., from a tool that still uses its session
+  from before a restart of DRES: the entry says whether the request stated no session or one that DRES does not know,
+  and where it came from.
+
+The same attempt that is rejected again and again (same user and address, same content, same reason, less than a
+minute apart) makes one entry that counts the attempts, so a tool that keeps trying does not flood the log. Of ever
+different attempts, twenty per minute and user (or, if nobody is logged in, per address) make entries of their own;
+one more entry counts the further ones, so that nobody can push everything else out of the log. The page
+fetches the log every three seconds; the filter (user, team, evaluation, task, item, text, result, reason, address)
+and _Rejected only_ are applied by the server, so they find entries beyond those on display. For a task that hides its
+results (task option `HIDDEN_RESULTS`), what was submitted is withheld while the task is running, as everywhere else
+for administrators. The page is for administrators only (`GET /api/v2/submission/log`).
+
+The latest 20,000 entries are kept; they are written to `submissions.jsonl` in the audit folder (`auditLocation`, one
+entry per line, an entry that has changed once more; the file is started anew at 10 MB and the one before it kept as
+`submissions.1.jsonl`) and read again when DRES starts. The session of a request is never part of an entry. Writing
+the file never holds up a submission: it is done by a thread of its own. The files of this log and of the login log
+are completed also when DRES is stopped by a signal (e.g., by the service manager) and not with `quit`.
+
+A request that cannot be read as a submission is now answered with `400` (it used to be `500`).
+
 ## Examples and API Usage
 
 We provide a [bunch of examples](https://github.com/dres-dev/Client-Examples) on how to use the DRES OpenApi specifications for various languages.
