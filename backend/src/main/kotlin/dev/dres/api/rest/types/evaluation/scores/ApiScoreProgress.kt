@@ -5,8 +5,9 @@ import dev.dres.data.model.run.interfaces.TaskId
 import dev.dres.data.model.template.team.TeamId
 
 /**
- * How the scores of a task that has ended developed in the course of the task, for its best users or teams. This is
- * what the viewers show as the winner animation at the end of a task.
+ * How the scores of a task developed in the course of the task, for its best users or teams. This is what the
+ * viewers show as the winner animation: at the end of a task and, on request, for a task that is still running (the
+ * scores as they stand at that moment).
  *
  * @param evaluationId The ID of the evaluation.
  * @param taskId The ID of the task (run).
@@ -15,13 +16,16 @@ import dev.dres.data.model.template.team.TeamId
  * @param enabled False, if the evaluation is set not to show the winner animation; nothing is listed then.
  * @param team True, if the entries are teams (users whose names only differ in their trailing number, scored
  * together); false, if they are the users, i.e., the teams of the evaluation as they are.
- * @param duration The time the task ran for, in milliseconds.
+ * @param duration The time the task ran for, in milliseconds; for a task that is still running, the time it has
+ * been running for.
  * @param pending The number of submissions of the task that have no verdict yet. While there are any, the scores of
  * the task are not final.
  * @param scored The number of users or teams with a score above zero in the task.
  * @param series The best users or teams of the task, the best first; only those with a score above zero.
+ * @param running True, if the task was still running when this was compiled: the scores are those of that moment
+ * and not the result of the task.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 data class ApiScoreProgress(
     val evaluationId: EvaluationId,
@@ -33,7 +37,8 @@ data class ApiScoreProgress(
     val duration: Long,
     val pending: Int,
     val scored: Int,
-    val series: List<ApiScoreProgressSeries>
+    val series: List<ApiScoreProgressSeries>,
+    val running: Boolean = false
 )
 
 /**

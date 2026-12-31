@@ -14,9 +14,9 @@ import kotlin.math.roundToLong
  * task is scored by, and with the verdicts the submissions have now, i.e., as if every submission had been judged the
  * moment it arrived. The last moment is the one at which all submissions had arrived; its scores are those of the task.
  *
- * Used for the winner animation the viewers show at the end of a task.
+ * Used for the winner animation the viewers show at the end of a task and, on request, while a task is running.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 object ScoreProgress {
 
@@ -118,6 +118,34 @@ object ScoreProgress {
             ordered.count { verdict(it) == VerdictStatus.INDETERMINATE },
             ranked.size,
             ranked.take(max(0, limit)).mapIndexed { index, (id, tally) -> Contestant(id, ranks[index], tally.score, tally.steps.toList()) }
+        )
+    }
+
+    /**
+     * Returns where the contestants of a task stand with the given scores, without how they got there: what [trace]
+     * returns without the steps. Much less work than a trace, and enough to tell whether there is anybody to list;
+     * used while a task is running, when the scores are at hand anyway.
+     *
+     * @param submissions The submissions of the task, in any order.
+     * @param contestants The [TeamId]s that are ranked. Contestants with the same score are listed in this order
+     * (a trace lists the one first that has had the score for longer).
+     * @param scores The scores of the contestants.
+     * @param limit The number of contestants to return at most.
+     * @return The [Trace]; its contestants have no steps.
+     */
+    fun standings(submissions: Collection<Submission>, contestants: List<TeamId>, scores: Map<TeamId, Double>, limit: Int): Trace {
+        val ranked = contestants.distinct()
+            .map { it to sane(scores[it]) }
+            .filter { points(it.second) > 0 }
+            .sortedByDescending { points(it.second) }
+        val ranks = ArrayList<Int>(ranked.size)
+        ranked.forEachIndexed { index, entry ->
+            ranks.add(if (index > 0 && points(ranked[index - 1].second) == points(entry.second)) ranks[index - 1] else index + 1)
+        }
+        return Trace(
+            submissions.count { verdict(it) == VerdictStatus.INDETERMINATE },
+            ranked.size,
+            ranked.take(max(0, limit)).mapIndexed { index, (id, score) -> Contestant(id, ranks[index], score, emptyList()) }
         )
     }
 

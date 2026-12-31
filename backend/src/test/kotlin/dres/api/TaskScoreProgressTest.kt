@@ -205,6 +205,75 @@ class TaskScoreProgressTest {
     }
 
     @Test
+    @DisplayName("A task that is still running: the scores so far, the time it has been running for, and the remark that it is running")
+    fun runningTask() {
+        /* Fifty seconds into the task: alpha1, beta1, alpha2, beta1 and alpha2 have submitted. */
+        val now = this.start + 50_000L
+        val soFar = this.submissions.filter { it.timestamp <= now }
+        val progress = TaskScoreProgressHandler.progress(
+            "evaluation1", "task1", "avs-1", "AVS", this.teams, false, soFar, this.start, now, 5, true
+        ) { this.scorer.scoresOf(it, false)!! }
+        assertTrue(progress.running)
+        assertTrue(progress.enabled)
+        assertEquals(50_000L, progress.duration)
+        assertEquals(0, progress.pending)
+        assertEquals(listOf("id-b1", "id-a2", "id-a1"), progress.series.map { it.teamId })
+        assertTrue(progress.series.all { series -> series.steps.all { it.time <= 50_000L } })
+        /* The scores are those the task has at that moment. */
+        val scores = this.scorer.scoresOf(soFar, false)!!
+        progress.series.forEach { assertEquals(scores[it.teamId]!!, it.score, 0.0001) }
+
+        /* An answer for a task that has ended does not say that it is running, and neither does its short form. */
+        assertFalse(progress(false).running)
+        assertFalse(TaskScoreProgressHandler.brief(progress(false)).running)
+        assertTrue(TaskScoreProgressHandler.brief(progress).running)
+    }
+
+    @Test
+    @DisplayName("Where the users or teams stand with the scores the task has now: who is listed, as in the full answer, without the steps")
+    fun standings() {
+        for (teamScores in listOf(false, true)) {
+            val full = progress(teamScores)
+            val standings = TaskScoreProgressHandler.standings(
+                "evaluation1", "task1", "avs-1", "AVS", this.teams, teamScores, this.submissions, this.start, this.end, 5, true,
+                this.scorer.scoresOf(this.submissions, teamScores)!!
+            )
+            assertTrue(standings.running)
+            assertTrue(standings.enabled)
+            assertEquals(teamScores, standings.team)
+            assertEquals(full.duration, standings.duration)
+            assertEquals(full.pending, standings.pending)
+            assertEquals(full.scored, standings.scored)
+            assertTrue(standings.series.all { it.steps.isEmpty() })
+            /* The same users or teams with the same ranks, scores and names; with the same score, the order may differ. */
+            assertEquals(
+                full.series.map { listOf(it.teamId, it.name, it.rank, Math.round(it.score)) }.sortedBy { it.toString() },
+                standings.series.map { listOf(it.teamId, it.name, it.rank, Math.round(it.score)) }.sortedBy { it.toString() }
+            )
+            assertEquals(full.series.map { it.rank }, standings.series.map { it.rank })
+        }
+
+        /* Nobody has scored yet: nobody is listed, which is what tells a viewer that there is nothing to show. */
+        val wrong = listOf(submission("id-g", ApiVerdictStatus.WRONG, 5_000, videos[0]), submission("id-a1", ApiVerdictStatus.INDETERMINATE, 6_000, videos[1]))
+        val nobody = TaskScoreProgressHandler.standings(
+            "evaluation1", "task1", "avs-1", "AVS", this.teams, false, wrong, this.start, this.start + 7_000L, 5, true, this.scorer.scoresOf(wrong, false)!!
+        )
+        assertTrue(nobody.series.isEmpty())
+        assertEquals(0, nobody.scored)
+        assertEquals(1, nobody.pending)
+        assertEquals(7_000L, nobody.duration)
+
+        /* Only teams of the evaluation are listed, and only as many as asked for. */
+        val limited = TaskScoreProgressHandler.standings(
+            "evaluation1", "task1", "avs-1", "AVS", this.teams, false, emptyList(), this.start, this.end, 2, true,
+            mapOf("id-a1" to 10.0, "id-a2" to 30.0, "id-b1" to 20.0, "id-other" to 99.0, "id-g" to 0.4)
+        )
+        assertEquals(listOf("id-a2", "id-b1"), limited.series.map { it.teamId })
+        assertEquals(listOf(1, 2), limited.series.map { it.rank })
+        assertEquals(3, limited.scored)
+    }
+
+    @Test
     @DisplayName("The signature of the submissions changes with a verdict, a submission and the times of the task, but not with the order")
     fun signature() {
         val signature = TaskScoreProgressHandler.signature(this.submissions, this.start, this.end)
@@ -249,6 +318,38 @@ class TaskScoreProgressTest {
         assertEquals(TaskScoreProgressHandler.signature(this.submissions, this.start, this.end), pending.signature)
         assertTrue(TaskScoreProgressHandler.basis(this.submissions.dropLast(1), this.start, this.end).final)
         assertTrue(TaskScoreProgressHandler.basis(emptyList(), this.start, this.end).final)
+
+        /* While the task is running, nothing is final, whatever the verdicts. */
+        assertFalse(TaskScoreProgressHandler.basis(this.submissions.dropLast(1), this.start, this.end, true).final)
+        assertFalse(TaskScoreProgressHandler.basis(emptyList(), this.start, this.end, true).final)
+        assertEquals(
+            TaskScoreProgressHandler.signature(this.submissions, this.start, this.end),
+            TaskScoreProgressHandler.basis(this.submissions, this.start, this.end, true).signature
+        )
+    }
+
+    @Test
+    @DisplayName("While a task is running, its answer is compiled at most every two seconds, however often it is asked for and whatever changes")
+    fun answersForARunningTask() {
+        var compiled = 0
+        var time = 10_000L
+        val answers = TaskScoreProgressHandler.Answers(4, 2000L) { time }
+        /* The basis of a running task changes with every moment and is never final. */
+        fun ask(pending: Int) = answers.get("task1|running", false, { basis(time, false) }) { compiled++; answer(pending) }.pending
+        assertEquals(1, ask(1))
+        for (i in 1..39) {
+            time += 50L
+            assertEquals(1, ask(2))
+        }
+        assertEquals(1, compiled)
+        time = 12_000L
+        assertEquals(3, ask(3))
+        assertEquals(2, compiled)
+        /* The answer of the task once it has ended is another one: it is compiled at once, and kept. */
+        assertEquals(0, answers.get("task1", false, { basis(77L, true) }) { compiled++; answer(0) }.pending)
+        assertEquals(3, compiled)
+        assertEquals(0, answers.get("task1", false, { basis(77L, true) }) { compiled++; answer(9) }.pending)
+        assertEquals(3, compiled)
     }
 
     /** An answer that can be told from others by its number of pending submissions. */

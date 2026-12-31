@@ -5494,7 +5494,7 @@
     "/api/v2/score/evaluation/{evaluationId}/progress/{taskId}" : {
       "get" : {
         "tags" : [ "Evaluation Scores" ],
-        "summary" : "Returns how the scores of a task that has ended developed in the course of the task, for the best users or teams of the task. This is what the viewers show as the winner animation at the end of a task.",
+        "summary" : "Returns how the scores of a task developed in the course of the task, for the best users or teams of the task. This is what the viewers show as the winner animation at the end of a task and, on request, while the task is running (then with the scores as they stand at that moment, see 'running').",
         "operationId" : "getApiV2ScoreEvaluationByEvaluationIdProgressByTaskId",
         "parameters" : [ {
           "name" : "evaluationId",
@@ -8269,6 +8269,9 @@
             "items" : {
               "$ref" : "#/components/schemas/ApiScoreProgressSeries"
             }
+          },
+          "running" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "evaluationId", "taskId", "taskName", "taskGroup", "enabled", "team", "duration", "pending", "scored", "series" ]

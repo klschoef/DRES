@@ -324,6 +324,31 @@ describe('TaskWinnersView', () => {
     expect(rows()[0].classList.contains('tw-first')).toBeTrue();
   });
 
+  it('says that the task is still running when it shows where things stand during the task, and names no winner', () => {
+    view.play(race({ running: true, duration: 100000 }));
+    expect(text('.tw-note')).toBe('Not final: the task is still running');
+    expect(panel().classList.contains('tw-preliminary')).toBeTrue();
+    expect(panel().getAttribute('aria-label')).toBe('Current standings of task kis-7');
+    /* The race is the same as at the end of a task: it runs to the time the task has been running for. */
+    const soFar = new WinnerTimeline(race().entries, 100000);
+    clock.advance(INTRO_MS + soFar.length + 5);
+    expect(panel().classList.contains('tw-final')).toBeTrue();
+    expect(text('.tw-subtitle')).toBe('In the lead: alpha1 · 900 points');
+    expect(text('.tw-clock')).toBe('1:40 / 1:40');
+    expect(rows().map((row) => text('.tw-rank', row))).toEqual(['1', '2', '2']);
+    expect(rows()[0].classList.contains('tw-first')).toBeTrue();
+
+    /* With verdicts missing as well, the note says both. */
+    view.play(race({ running: true, pending: 2 }));
+    expect(text('.tw-note')).toBe('Not final: the task is still running, and 2 submissions are waiting for a verdict');
+
+    /* The result of a task that has ended is not marked like this. */
+    view.play(race());
+    expect(host.querySelector('.tw-note')).toBeNull();
+    expect(panel().classList.contains('tw-preliminary')).toBeFalse();
+    expect(panel().getAttribute('aria-label')).toBe('Result of task kis-7');
+  });
+
   it('shows the result without the race to whoever prefers reduced motion', () => {
     clock.reduced = true;
     const closed = jasmine.createSpy('onClose');

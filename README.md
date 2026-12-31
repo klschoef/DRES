@@ -325,6 +325,15 @@ created, or later under _Settings_ in the admin view of the evaluation, which ta
 On a computer that is set to reduce motion (a setting of the operating system that the browser passes on), the panel
 shows the ranking of the task without the race.
 
+The cup button is there already **while the task is running**, as soon as somebody has points in it (i.e., has submitted
+something correct; in a task with judges, once a submission has been judged correct). A click plays the same animation
+for the task so far: how the scores have developed up to this moment. Since the task is not over, the panel says who is
+in the lead instead of naming a winner, and that the result is not final because the task is still running. During the
+task, nothing is played by itself; when the task ends, the animation of the result is, as described above. The button
+is offered to everybody who sees the scores of the running task in the viewer; what the animation shows is what the
+scoreboard and the list of submissions (who, when, correct or wrong) show during the task anyway, also for tasks that
+hide what was submitted.
+
 ## Examples and API Usage
 
 We provide a [bunch of examples](https://github.com/dres-dev/Client-Examples) on how to use the DRES OpenApi specifications for various languages.

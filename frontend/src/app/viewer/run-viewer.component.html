@@ -52,8 +52,8 @@
           *ngIf="winners.available"
           class="winner-replay-button"
           (click)="winners.replay()"
-          aria-label="Replay the winner animation of the task"
-          matTooltip="Replay how the best of this task competed">
+          [attr.aria-label]="winners.running ? 'Show the animation of how the best of the running task are doing so far' : 'Replay the winner animation of the task'"
+          [matTooltip]="winners.running ? 'Show how the best of this task are doing so far (the task is still running)' : 'Replay how the best of this task competed'">
     <mat-icon>emoji_events</mat-icon>
   </button>
   <button mat-icon-button
@@ -114,8 +114,8 @@
                 class="winner-replay-button"
                 [color]="winners.showing ? 'accent' : undefined"
                 (click)="winners.replay()"
-                aria-label="Replay the winner animation of the task"
-                matTooltip="Replay how the best of this task competed: the bars of the best users or teams and how their scores changed in the course of the task">
+                [attr.aria-label]="winners.running ? 'Show the animation of how the best of the running task are doing so far' : 'Replay the winner animation of the task'"
+                [matTooltip]="winners.running ? 'Show how the best of this task are doing so far: the bars of the best users or teams and how their scores have changed since the start of the task, which is still running' : 'Replay how the best of this task competed: the bars of the best users or teams and how their scores changed in the course of the task'">
           <mat-icon>emoji_events</mat-icon>
         </button>
 

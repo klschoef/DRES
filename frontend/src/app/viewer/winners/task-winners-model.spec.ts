@@ -10,6 +10,7 @@ import {
   easeOut,
   entryStateAt,
   formatClock,
+  isFinal,
   listOf,
   orderAt,
   pendingNote,
@@ -323,6 +324,28 @@ describe('the model of the winner animation', () => {
       expect(pendingNote(data([a], { pending: 3 }))).toBe('Not final: 3 submissions are waiting for a verdict');
       expect(pendingNote(data([a], { pending: 1 }))).toBe('Not final: 1 submission is waiting for a verdict');
       expect(pendingNote(data([a]))).toBeNull();
+    });
+
+    it('does not call anybody a winner while the task is still running, and says why the result is not final', () => {
+      const a = entry('alpha1', 1, [[1, 990, 1, 0]]);
+      const b = entry('beta1', 1, [[2, 990, 1, 0]]);
+      expect(resultLine(data([a], { running: true }))).toBe('In the lead: alpha1 · 990 points');
+      expect(resultLine(data([a, b], { running: true }))).toBe('In the lead: alpha1 and beta1 · 990 points');
+      expect(pendingNote(data([a], { running: true }))).toBe('Not final: the task is still running');
+      expect(pendingNote(data([a], { running: true, pending: 1 }))).toBe('Not final: the task is still running, and 1 submission is waiting for a verdict');
+      expect(pendingNote(data([a], { running: true, pending: 4 }))).toBe('Not final: the task is still running, and 4 submissions are waiting for a verdict');
+      /* A task that has ended is as before. */
+      expect(resultLine(data([a], { running: false }))).toBe('Winner: alpha1 · 990 points');
+      expect(pendingNote(data([a], { running: false }))).toBeNull();
+    });
+
+    it('takes a result as final once the task has ended and every submission has a verdict', () => {
+      const a = entry('alpha1', 1, [[1, 990, 1, 0]]);
+      expect(isFinal(data([a]))).toBeTrue();
+      expect(isFinal(data([a], { running: false }))).toBeTrue();
+      expect(isFinal(data([a], { pending: 1 }))).toBeFalse();
+      expect(isFinal(data([a], { running: true }))).toBeFalse();
+      expect(isFinal(data([a], { running: true, pending: 2 }))).toBeFalse();
     });
   });
 });

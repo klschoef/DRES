@@ -24,16 +24,18 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Returns how the scores of a task that has ended developed in the course of the task, for the best users or teams
- * of the task (see [ScoreProgress]). The viewers show this as the winner animation at the end of a task.
+ * Returns how the scores of a task developed in the course of the task, for the best users or teams of the task (see
+ * [ScoreProgress]). The viewers show this as the winner animation: by themselves at the end of a task, and on
+ * request while the task is still running, with the scores as they stand at that moment.
  *
- * Whoever may see the scores and the submissions of the evaluation in the viewer may ask for it; it says nothing that
- * the submissions of the task, which the viewers list with their times and verdicts once the task has ended, do not.
- * While a task runs, there is no answer: the verdicts of a running task are not always public.
+ * Whoever may see the scores and the submissions of the evaluation in the viewer may ask for it. It says nothing that
+ * the viewers are not told anyway: they list the submissions of the current task with their times and verdicts, and
+ * the scores of the task, also while the task is running (for participants and for tasks with hidden results
+ * without what was submitted, which is not part of this answer either).
  *
  * Only valid for [InteractiveRunManager]s.
  *
- * @version 1.0.0
+ * @version 1.1.0
  */
 class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScoreProgress> {
 
@@ -50,7 +52,7 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
         /**
          * While submissions of a task wait for a verdict, its answer is compiled at most this often (in milliseconds):
          * the viewers ask every two seconds until the last verdict is there, and with many judges at work, the
-         * submissions change all the time.
+         * submissions change all the time. The same goes for a task that is still running, whose answer is never final.
          */
         private const val REFRESH_MS = 2000L
 
@@ -62,8 +64,9 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
          * the teams of the evaluation as they are.
          * @param submissions The submissions of the task.
          * @param start The timestamp of the start of the task.
-         * @param end The timestamp of the end of the task.
+         * @param end The timestamp of the end of the task; for a task that is still running, the present moment.
          * @param limit The number of users or teams to list at most.
+         * @param running True, if the task is still running.
          * @param scores Calculates the scores for the given submissions: the team scores, if [teamScores] is set.
          */
         internal fun progress(
@@ -77,9 +80,9 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
             start: Long,
             end: Long,
             limit: Int,
+            running: Boolean = false,
             scores: (List<Submission>) -> Map<TeamId, Double>
         ): ApiScoreProgress {
-            val names = teams.toMap()
             /* For team scores, the first team of a group stands for the group; every team has the score of its group. */
             val representatives = if (teamScores) TeamGrouping.representatives(teams) else null
             val contestants = teams.map { representatives?.get(it.first) ?: it.first }.distinct()
@@ -92,6 +95,51 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
                 limit,
                 scores = scores
             )
+            return answer(evaluationId, taskId, taskName, taskGroup, teams, teamScores, start, end, running, trace)
+        }
+
+        /**
+         * Compiles where the users or teams of a task stand with the scores the task has at the moment, without how
+         * they got there: what [progress] returns in its short form (see [brief]), with much less work. The viewers
+         * ask for it every other second while a task is running, to learn whether there is anybody to show.
+         *
+         * @param scores The scores of the task as they are now: the team scores, if [teamScores] is set.
+         * @see progress
+         */
+        internal fun standings(
+            evaluationId: EvaluationId,
+            taskId: TaskId,
+            taskName: String,
+            taskGroup: String,
+            teams: List<Pair<TeamId, String>>,
+            teamScores: Boolean,
+            submissions: Collection<Submission>,
+            start: Long,
+            end: Long,
+            limit: Int,
+            running: Boolean,
+            scores: Map<TeamId, Double>
+        ): ApiScoreProgress {
+            val representatives = if (teamScores) TeamGrouping.representatives(teams) else null
+            val contestants = teams.map { representatives?.get(it.first) ?: it.first }.distinct()
+            val trace = ScoreProgress.standings(submissions, contestants, scores, limit)
+            return answer(evaluationId, taskId, taskName, taskGroup, teams, teamScores, start, end, running, trace)
+        }
+
+        /** The answer for the given [ScoreProgress.Trace] of a task. */
+        private fun answer(
+            evaluationId: EvaluationId,
+            taskId: TaskId,
+            taskName: String,
+            taskGroup: String,
+            teams: List<Pair<TeamId, String>>,
+            teamScores: Boolean,
+            start: Long,
+            end: Long,
+            running: Boolean,
+            trace: ScoreProgress.Trace
+        ): ApiScoreProgress {
+            val names = teams.toMap()
             return ApiScoreProgress(
                 evaluationId,
                 taskId,
@@ -111,7 +159,8 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
                         contestant.score,
                         contestant.steps.map { ApiScoreProgressStep(it.time, it.score, it.correct, it.wrong) }
                     )
-                }
+                },
+                running
             )
         }
 
@@ -136,10 +185,13 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
         /** Returns the given answer without the steps of the scores: who is listed, with rank and score. */
         internal fun brief(progress: ApiScoreProgress): ApiScoreProgress = progress.copy(series = progress.series.map { it.copy(steps = emptyList()) })
 
-        /** What an answer would be compiled from now: its [signature], and whether every submission has a verdict. */
-        internal fun basis(submissions: Collection<Submission>, start: Long, end: Long) = Basis(
+        /**
+         * What an answer would be compiled from now: its [signature], and whether it is final, i.e., every submission
+         * has a verdict and the task is not running anymore (while it is, time goes on, whatever the submissions do).
+         */
+        internal fun basis(submissions: Collection<Submission>, start: Long, end: Long, running: Boolean = false) = Basis(
             signature(submissions, start, end),
-            submissions.none { ScoreProgress.verdict(it) == VerdictStatus.INDETERMINATE }
+            !running && submissions.none { ScoreProgress.verdict(it) == VerdictStatus.INDETERMINATE }
         )
 
         /**
@@ -243,7 +295,7 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
     }
 
     @OpenApi(
-        summary = "Returns how the scores of a task that has ended developed in the course of the task, for the best users or teams of the task. This is what the viewers show as the winner animation at the end of a task.",
+        summary = "Returns how the scores of a task developed in the course of the task, for the best users or teams of the task. This is what the viewers show as the winner animation at the end of a task and, on request, while the task is running (then with the scores as they stand at that moment, see 'running').",
         path = "/api/v2/score/evaluation/{evaluationId}/progress/{taskId}",
         operationId = OpenApiOperation.AUTO_GENERATE,
         tags = ["Evaluation Scores"],
@@ -293,36 +345,60 @@ class TaskScoreProgressHandler : AbstractScoreHandler(), GetRestHandler<ApiScore
         }) ?: throw ErrorStatusException(404, "No task $taskId in evaluation ${manager.id}.", ctx)
         val template = task.template
 
-        if (manager.runProperties.winnerAnimation == false) {
-            return ApiScoreProgress(manager.id, task.taskId, template.name, template.taskGroup, false, false, 0L, 0, 0, emptyList())
-        }
         val ended = task.ended
-            ?: throw ErrorStatusException(403, "Access denied; how the scores of a task developed is only available after the task has ended.", ctx)
+        /* A task that is still running is looked at as it is now. One that has not been started has nothing to look at. */
+        val running = ended == null
+        if (manager.runProperties.winnerAnimation == false) {
+            /* Whether the task is running is said all the same: a viewer then knows that it need not ask again before the task has ended. */
+            return ApiScoreProgress(manager.id, task.taskId, template.name, template.taskGroup, false, false, 0L, 0, 0, emptyList(), running && task.isRunning)
+        }
+        if (running && !(task.isRunning && task.hasStarted)) {
+            throw ErrorStatusException(403, "Access denied; how the scores of a task developed is only available once the task is running.", ctx)
+        }
+        val end = ended ?: System.currentTimeMillis()
 
         /* The time of a task starts when the countdown of the viewers is over. */
-        val start = min((task.started ?: ended) + InteractiveRunManager.COUNTDOWN_DURATION, ended)
+        val start = min((task.started ?: end) + InteractiveRunManager.COUNTDOWN_DURATION, end)
         val teamScores = this.teamScope(ctx) && task.scorer.hasTeamScores
         val limit = (ctx.queryParam("limit")?.toIntOrNull() ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
+        val briefly = ctx.queryParam("brief")?.lowercase() == "true"
+        val teams = manager.template.teams.map { it.teamId to (it.name ?: "") }
+
+        if (running && briefly) {
+            /*
+             * The viewers ask this every other second while a task is running, to learn whether there is anybody to
+             * show. For that, the scores the task has now will do; they are at hand, since the scoreboards ask for
+             * them all the time.
+             */
+            val scores = (if (teamScores) task.scorer.teamScoreMap() else task.scorer.scoreMap())
+            return standings(manager.id, task.taskId, template.name, template.taskGroup, teams, teamScores, task.getSubmissions(), start, end, limit, true, scores)
+        }
 
         /* Judges have submissions of the task in their queue: known without reading the submissions, which change with every verdict. */
         val waiting = ((task.validator as? JudgementValidator)?.pending ?: 0) > 0
         /* The submissions are read once, when they are looked at for the first time; the answer is compiled from what was looked at. */
         val submissions by lazy { task.getSubmissions() }
-        val answer = this.answers.get("${manager.id}|${task.taskId}|$teamScores|$limit", waiting, { basis(submissions, start, ended) }) {
+        /*
+         * The answer for a running task is kept apart from the one for the task once it has ended, and it is never
+         * final. So it is compiled at most once per REFRESH_MS, however many viewers ask.
+         */
+        val key = "${manager.id}|${task.taskId}|$teamScores|$limit" + (if (running) "|running" else "")
+        val answer = this.answers.get(key, waiting, { basis(submissions, start, end, running) }) {
             progress(
                 manager.id,
                 task.taskId,
                 template.name,
                 template.taskGroup,
-                manager.template.teams.map { it.teamId to (it.name ?: "") },
+                teams,
                 teamScores,
                 submissions,
                 start,
-                ended,
-                limit
+                end,
+                limit,
+                running
             ) { task.scorer.scoresOf(it, teamScores) ?: emptyMap() }
         }
         /* The viewers ask every two seconds while they wait for the verdicts of a task; all they need to know then is how many are missing. */
-        return if (ctx.queryParam("brief")?.lowercase() == "true") brief(answer) else answer
+        return if (briefly) brief(answer) else answer
     }
 }

@@ -410,6 +410,59 @@ class ScoreProgressTest {
     }
 
     @Test
+    @DisplayName("Standings: who has points with the given scores, ranked like a trace, without steps; pending submissions are counted")
+    fun standings() {
+        val submissions = listOf(
+            submission("a", ApiVerdictStatus.CORRECT, 10_000),
+            submission("b", ApiVerdictStatus.WRONG, 20_000),
+            submission("c", ApiVerdictStatus.INDETERMINATE, 30_000),
+            submission("c", ApiVerdictStatus.INDETERMINATE, 40_000)
+        )
+        val standings = ScoreProgress.standings(submissions, this.teams, mapOf("a" to 700.4, "b" to 700.0, "c" to 0.2), 5)
+        Assertions.assertEquals(2, standings.pending)
+        Assertions.assertEquals(2, standings.scored)
+        /* The same score in whole points: the same rank, in the order of the contestants. c has less than half a point. */
+        Assertions.assertEquals(listOf("a", "b"), standings.contestants.map { it.id })
+        Assertions.assertEquals(listOf(1, 1), standings.contestants.map { it.rank })
+        Assertions.assertEquals(listOf(700.4, 700.0), standings.contestants.map { it.score })
+        Assertions.assertTrue(standings.contestants.all { it.steps.isEmpty() })
+
+        /* The best first, whatever the order of the contestants; ranks as in a trace (1, 2, 2, 4). */
+        val ranked = ScoreProgress.standings(emptyList(), listOf("a", "b", "c", "d"), mapOf("a" to 5.0, "b" to 20.0, "c" to 5.0, "d" to 1.0), 5)
+        Assertions.assertEquals(listOf("b", "a", "c", "d"), ranked.contestants.map { it.id })
+        Assertions.assertEquals(listOf(1, 2, 2, 4), ranked.contestants.map { it.rank })
+        Assertions.assertEquals(0, ranked.pending)
+
+        /* Only as many as asked for; how many have points is stated all the same. */
+        val limited = ScoreProgress.standings(emptyList(), listOf("a", "b", "c", "d"), mapOf("a" to 5.0, "b" to 20.0, "c" to 5.0, "d" to 1.0), 2)
+        Assertions.assertEquals(listOf("b", "a"), limited.contestants.map { it.id })
+        Assertions.assertEquals(4, limited.scored)
+        Assertions.assertTrue(ScoreProgress.standings(emptyList(), this.teams, mapOf("a" to 5.0), 0).contestants.isEmpty())
+
+        /* Nobody has points; scores that are no numbers or negative count as none; a contestant listed twice is listed once. */
+        val nobody = ScoreProgress.standings(submissions, this.teams, mapOf("a" to Double.NaN, "b" to -5.0), 5)
+        Assertions.assertTrue(nobody.contestants.isEmpty())
+        Assertions.assertEquals(0, nobody.scored)
+        Assertions.assertEquals(listOf("a"), ScoreProgress.standings(emptyList(), listOf("a", "a"), mapOf("a" to 3.0, "z" to 9.0), 5).contestants.map { it.id })
+    }
+
+    @Test
+    @DisplayName("Standings and a trace of the same submissions list the same contestants with the same scores")
+    fun standingsLikeTrace() {
+        val submissions = listOf(
+            submission("a", ApiVerdictStatus.WRONG, 5_000),
+            submission("a", ApiVerdictStatus.CORRECT, 60_000),
+            submission("b", ApiVerdictStatus.CORRECT, 30_000),
+            submission("c", ApiVerdictStatus.WRONG, 90_000)
+        )
+        val trace = trace(submissions)
+        val standings = ScoreProgress.standings(submissions, this.teams, this.kis.calculateScores(submissions.asSequence()), 5)
+        Assertions.assertEquals(trace.contestants.map { Triple(it.id, it.rank, it.score) }, standings.contestants.map { Triple(it.id, it.rank, it.score) })
+        Assertions.assertEquals(trace.scored, standings.scored)
+        Assertions.assertEquals(trace.pending, standings.pending)
+    }
+
+    @Test
     @DisplayName("The verdict of a submission with several answers: correct, if one of them is")
     fun verdictOfSubmission() {
         fun withStatuses(vararg statuses: ApiVerdictStatus) = ApiSubmission(

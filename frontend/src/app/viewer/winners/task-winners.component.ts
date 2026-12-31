@@ -17,8 +17,13 @@ import { TaskWinnersView } from './task-winners-view';
  * viewer was opened, it can be played with {@link replay} for as long as the task is the current one; while verdicts
  * are missing, it then says that the result is not final.
  *
+ * While a task is running, the animation never starts by itself. As soon as somebody has points in the task (i.e.,
+ * has submitted something correct), it can be played with {@link replay}: it then shows how the scores have developed
+ * up to that moment, says who is in the lead and that the task is still running. To learn whether somebody has
+ * points, the component asks the server for the short form of its answer every other second, until somebody has.
+ *
  * The server only hands out the data if the evaluation is set to show the animation; so the setting takes effect
- * with the next task that ends, without the viewers being reloaded.
+ * with the next task, without the viewers being reloaded.
  */
 @Component({
   selector: 'app-task-winners',
@@ -45,30 +50,36 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
   @ViewChild('host') host: ElementRef<HTMLElement>;
 
   /**
-   * True, if there is an animation to play: the current task has ended, somebody scored in it and the evaluation is
-   * set to show the animation.
+   * True, if there is an animation to play: the current task is running or has ended, somebody has points in it and
+   * the evaluation is set to show the animation.
    */
   available = false;
 
   /** True, while the animation is on display. */
   showing = false;
 
+  /**
+   * True, while the task the animation is about is still running: what {@link replay} shows is where things stand,
+   * not the result of the task.
+   */
+  running = false;
+
   private view: TaskWinnersView | null = null;
   private subscription: Subscription | null = null;
   private request: Subscription | null = null;
 
-  /** The evaluation and its task that has ended and is the current one; null, if there is none. */
+  /** The evaluation and its task that is running or has ended and is the current one; null, if there is none. */
   private evaluationId: string | null = null;
   private taskId: string | null = null;
+
+  /** True, once the server has said that the evaluation is set not to show the animation: it is not asked again while the task is running. */
+  private disabled = false;
 
   /** True, if the animation is to start by itself for the task, once its result is final. */
   private auto = false;
 
   /** True, once the final result of the task has been on display here; it is not announced a second time. */
   private announced = false;
-
-  /** The state of the evaluation as of the previous poll. */
-  private previous: ApiEvaluationState | null = null;
 
   /** The teams of the evaluation by their IDs (for colours). */
   private colors = new Map<string, string>();
@@ -93,7 +104,10 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
     this.view = null;
   }
 
-  /** Plays the animation of the current task from its start, with what the server says now. */
+  /**
+   * Plays the animation of the current task from its start, with what the server says now: for a task that is still
+   * running, how the scores have developed so far.
+   */
   replay(): void {
     if (this.evaluationId != null && this.taskId != null) {
       this.load(true);
@@ -108,23 +122,42 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
     (info?.teams ?? []).forEach((team) => this.colors.set(team.id, team.color));
 
     /* Only in a synchronous evaluation do all teams work on the same task at the same time. */
-    const ended = info?.type === 'SYNCHRONOUS' && state.taskStatus === 'ENDED' && !!state.taskId;
-    const taskId = ended ? state.taskId : null;
+    const status = info?.type === 'SYNCHRONOUS' && !!state.taskId ? state.taskStatus : null;
+    const running = status === 'RUNNING';
+    const ended = status === 'ENDED';
+    const taskId = running || ended ? state.taskId : null;
+    const due = this.request == null && Date.now() - this.lastRequest >= TaskWinnersComponent.REFRESH_MS - TaskWinnersComponent.TOLERANCE_MS;
     if (taskId !== this.taskId) {
       /* Another task, or the next one is being prepared: whatever is on display is about a task that is not the current one anymore. */
       this.forget();
       this.evaluationId = state.evaluationId;
       this.taskId = taskId;
-      if (taskId != null) {
-        /* The viewer has seen the task end, if it was running a moment ago. A task that had ended before is not announced again. */
-        this.auto = this.previous?.taskId === taskId && this.previous?.taskStatus === 'RUNNING';
+      this.running = running;
+      if (running) {
+        /* Has somebody got points already? For that, the short form of the answer will do. */
+        this.load(false, true);
+      } else if (ended) {
+        /* The task had ended before the viewer got to see it: it is not announced again (unless verdicts are still missing). */
         this.load(false);
       }
-    } else if (taskId != null && this.auto && this.request == null && Date.now() - this.lastRequest >= TaskWinnersComponent.REFRESH_MS - TaskWinnersComponent.TOLERANCE_MS) {
+    } else if (taskId != null && this.running && ended) {
+      /* The viewer has seen the task end: the animation starts by itself, once the result is final. Where things stood during the task makes way for it. */
+      this.request?.unsubscribe();
+      this.request = null;
+      this.view?.close(true);
+      this.running = false;
+      this.disabled = false;
+      this.announced = false;
+      this.failures = 0;
+      this.auto = true;
+      this.load(false);
+    } else if (taskId != null && this.running && due && !this.available && !this.disabled) {
+      /* The task is running and nobody had points when the server was asked last. */
+      this.load(false, true);
+    } else if (taskId != null && !this.running && this.auto && due) {
       /* Waiting for the verdicts of the task: has the last one arrived? For that, the short form of the answer will do. */
       this.load(false, true);
     }
-    this.previous = state;
   }
 
   /**
@@ -155,6 +188,21 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
           }
           const data = this.dataOf(progress);
           this.available = data != null;
+          if (this.running && progress?.enabled !== true) {
+            /* Switched off for the evaluation: there is nothing to ask for while the task is running. */
+            this.disabled = true;
+          }
+          if (progress?.running === true) {
+            /* The task is still running: where things stand is shown when somebody asks for it, never by itself. */
+            if (data != null && play) {
+              if (brief) {
+                this.load(true);
+                return;
+              }
+              this.play(data);
+            }
+            return;
+          }
           if (progress?.enabled === true && progress.pending > 0 && !this.announced) {
             /* Judges are still at work: whoever is watching now has not seen the result yet, and sees it once it is final. */
             this.auto = true;
@@ -180,7 +228,9 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
         error: () => {
           this.request = null;
           if (++this.failures >= TaskWinnersComponent.MAX_FAILURES) {
+            /* The server does not answer (or not to this user): nothing starts by itself, and it is not asked again and again. */
             this.auto = false;
+            this.disabled = true;
           }
         },
       });
@@ -202,6 +252,7 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
       duration: progress.duration,
       pending: progress.pending ?? 0,
       scored: progress.scored ?? progress.series.length,
+      running: progress.running === true,
       entries: progress.series.map((series) => ({
         id: series.teamId,
         name: series.name,
@@ -226,6 +277,8 @@ export class TaskWinnersComponent implements AfterViewInit, OnDestroy {
     this.request = null;
     this.view?.close(true);
     this.available = false;
+    this.running = false;
+    this.disabled = false;
     this.auto = false;
     this.announced = false;
     this.failures = 0;

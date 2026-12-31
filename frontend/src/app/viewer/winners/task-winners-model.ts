@@ -1,6 +1,7 @@
 /**
  * The winner animation of the viewer: when a task has ended, it shows the best users or teams of the task and how
- * their scores developed in the course of the task, as bars that grow, shrink and overtake each other.
+ * their scores developed in the course of the task, as bars that grow, shrink and overtake each other. On request,
+ * it shows the same for a task that is still running, with the scores as they stand at that moment.
  *
  * This file is what the animation shows at which moment; it has no elements and no clock of its own, so that every
  * moment can be calculated and tested. TaskWinnersView (task-winners-view.ts) draws it.
@@ -35,18 +36,20 @@ export interface WinnerEntry {
   logoUrl?: string | null;
 }
 
-/** What the animation is about: a task that has ended and its best users or teams, the best first. */
+/** What the animation is about: a task that has ended (or is still running) and its best users or teams, the best first. */
 export interface WinnerData {
   taskName: string;
   taskGroup: string;
   /** True, if the entries are teams; false, if they are users. */
   team: boolean;
-  /** The time the task ran for, in milliseconds. */
+  /** The time the task ran for (or, if it is still running, has been running for), in milliseconds. */
   duration: number;
   /** The number of submissions of the task that have no verdict yet; with any, the result is not final. */
   pending: number;
   /** The number of users or teams with a score above zero, of which the entries are the best. */
   scored: number;
+  /** True, if the task was still running when the server compiled this: the scores are those of that moment. */
+  running?: boolean;
   entries: WinnerEntry[];
 }
 
@@ -261,9 +264,14 @@ export function raceLine(data: WinnerData): string {
   return data.taskGroup ? `${data.taskGroup} · ${who}` : who;
 }
 
+/** True, if what the animation shows is the result of the task: the task has ended and every submission has a verdict. */
+export function isFinal(data: WinnerData): boolean {
+  return data.running !== true && !(data.pending > 0);
+}
+
 /**
- * The line below the name of the task at the end of the race: who has won the task, or, while submissions are still
- * waiting for a verdict, who is in the lead.
+ * The line below the name of the task at the end of the race: who has won the task, or, while the task is running or
+ * submissions are still waiting for a verdict, who is in the lead.
  */
 export function resultLine(data: WinnerData): string {
   const first = data.entries.filter((entry) => entry.rank === data.entries[0]?.rank);
@@ -272,16 +280,20 @@ export function resultLine(data: WinnerData): string {
   }
   const names = listOf(first.map((entry) => entry.name));
   const score = `${points(first[0].score)} ${points(first[0].score) === 1 ? 'point' : 'points'}`;
-  if (data.pending > 0) {
+  if (!isFinal(data)) {
     return `In the lead: ${names} · ${score}`;
   }
   return `${first.length > 1 ? 'Winners' : 'Winner'}: ${names} · ${score}`;
 }
 
-/** The remark that the result is not final yet; null, if it is. */
+/** The remark that the result is not final yet, and why; null, if it is. */
 export function pendingNote(data: WinnerData): string | null {
-  if (!(data.pending > 0)) {
+  if (isFinal(data)) {
     return null;
   }
-  return data.pending === 1 ? 'Not final: 1 submission is waiting for a verdict' : `Not final: ${data.pending} submissions are waiting for a verdict`;
+  const waiting = !(data.pending > 0) ? null : data.pending === 1 ? '1 submission is waiting for a verdict' : `${data.pending} submissions are waiting for a verdict`;
+  if (data.running === true) {
+    return waiting != null ? `Not final: the task is still running, and ${waiting}` : 'Not final: the task is still running';
+  }
+  return `Not final: ${waiting}`;
 }

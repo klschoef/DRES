@@ -13,6 +13,7 @@ import {
   entryStateAt,
   formatClock,
   orderAt,
+  isFinal,
   pendingNote,
   points,
   raceLine,
@@ -139,9 +140,10 @@ export class TaskWinnersView {
 
     const panel = element('section', 'tw-panel');
     panel.setAttribute('role', 'region');
-    panel.setAttribute('aria-label', `Result of task ${data.taskName}`);
+    panel.setAttribute('aria-label', data.running === true ? `Current standings of task ${data.taskName}` : `Result of task ${data.taskName}`);
     panel.style.setProperty('--tw-rows', String(data.entries.length));
-    if (data.pending > 0) {
+    if (!isFinal(data)) {
+      /* Nobody is shown as the winner while the task is running or verdicts are missing. */
       panel.classList.add('tw-preliminary');
     }
 
