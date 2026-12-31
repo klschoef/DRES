@@ -1,8 +1,23 @@
 /*
- * The menu of an administrator has six items. In a window that is too narrow for their labels, the labels would run
- * into each other, and in a very narrow one the menu would make the page wider than the window. Below that width the
- * items show their icons only; the tooltips name them.
+ * The menu of an administrator has seven items. Their full names fit next to each other in a wide window only. In a
+ * narrower one, the three longest are shortened (the tooltips say the full names); in a window that is too narrow for
+ * that as well, the labels would run into each other and the menu would make the page wider than the window: there
+ * the items show their icons only.
  */
+.nav-short {
+  display: none;
+}
+
+@media (max-width: 1799px) {
+  .admin-menu .nav-long {
+    display: none;
+  }
+
+  .admin-menu .nav-short {
+    display: inline;
+  }
+}
+
 @media (max-width: 1439px) {
   .admin-menu .nav-item {
     min-width: 44px;
@@ -15,5 +30,13 @@
     mat-icon {
       margin: 0;
     }
+  }
+}
+
+/* In a very narrow window, seven icons need to stand closer together to fit. */
+@media (max-width: 799px) {
+  .admin-menu .nav-item {
+    min-width: 34px;
+    padding: 0 5px;
   }
 }

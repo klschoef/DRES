@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.template
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
@@ -39,7 +41,9 @@ class ImportEvaluationTemplateHandler : AbstractEvaluationTemplateHandler(), Pos
         }
 
         return try {
-            TemplateManager.importTemplate(template)
+            TemplateManager.importTemplate(template).also {
+                ChangeLog.template(ChangeLog.userOf(ctx), ApiChangeAction.CREATED, it.id, it.name, "Template", "imported from a file, with ${it.tasks.size} task(s) and ${it.teams.size} team(s)")
+            }
         } catch (e: IllegalArgumentException) {
             throw ErrorStatusException(400, "Could not import template: ${e.message}", ctx)
         }

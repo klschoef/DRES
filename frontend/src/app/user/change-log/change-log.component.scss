@@ -1,0 +1,189 @@
+.cl-header {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+
+  h1 {
+    margin: 0;
+  }
+
+  .cl-spacer {
+    flex: 1 1 auto;
+  }
+
+  .cl-filter {
+    width: 18rem;
+  }
+
+  .cl-limit {
+    width: 8rem;
+  }
+}
+
+.cl-rule {
+  margin: 0.75rem 0 1rem 0;
+  opacity: 0.85;
+}
+
+.cl-error {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #c62828;
+  background: rgba(198, 40, 40, 0.12);
+}
+
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 1rem 0 0.4rem 0;
+  font-size: 1.15rem;
+
+  .cl-count {
+    font-size: 0.85rem;
+    font-weight: normal;
+    opacity: 0.75;
+    margin-left: 0.5rem;
+  }
+}
+
+/* In a narrow window the table scrolls sideways by itself; the page keeps the width of the window. */
+.cl-entries {
+  overflow-x: auto;
+}
+
+.cl-table {
+  width: 100%;
+  /* Narrower than this, the columns would be squeezed until names break in the middle; then the table rather scrolls. */
+  min-width: 58rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+
+  th,
+  td {
+    text-align: left;
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+    vertical-align: top;
+  }
+
+  th {
+    font-weight: 500;
+    opacity: 0.8;
+    white-space: nowrap;
+  }
+
+  .cl-time {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .cl-user {
+    font-weight: 500;
+    white-space: nowrap;
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* What the server did by itself. */
+  .cl-server {
+    font-weight: normal;
+    font-style: italic;
+    opacity: 0.7;
+  }
+
+  .cl-target {
+    min-width: 12rem;
+    white-space: nowrap;
+  }
+
+  /* A very long name is cut off (its whole text is in the tooltip of the browser). */
+  .cl-name {
+    display: inline-block;
+    max-width: 24rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    font-weight: 500;
+    color: inherit;
+  }
+
+  a.cl-name {
+    text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
+  }
+
+  .cl-what {
+    white-space: nowrap;
+  }
+
+  .cl-subject {
+    font-weight: 500;
+  }
+
+  .cl-details {
+    min-width: 14rem;
+    opacity: 0.9;
+    overflow-wrap: anywhere;
+  }
+
+  .cl-empty td {
+    font-style: italic;
+    opacity: 0.7;
+  }
+}
+
+/* Template or evaluation: an outlined mark in front of the name. */
+.cl-kind-chip {
+  display: inline-block;
+  min-width: 5.3rem;
+  margin-right: 0.5rem;
+  padding: 0 0.45rem;
+  border: 1px solid currentColor;
+  border-radius: 0.3rem;
+  font-size: 0.75rem;
+  line-height: 1.35rem;
+  text-align: center;
+  opacity: 0.8;
+}
+
+/* What was done: a filled chip, white on a colour that is dark enough in both themes. */
+.cl-chip {
+  display: inline-block;
+  margin-right: 0.45rem;
+  padding: 0 0.55rem;
+  border-radius: 0.75rem;
+  color: #fff;
+  background: #546e7a;
+  font-size: 0.8rem;
+  line-height: 1.5rem;
+  white-space: nowrap;
+}
+
+.cl-CREATED .cl-chip,
+.cl-ADDED .cl-chip {
+  background: #2e7d32;
+}
+
+.cl-MODIFIED .cl-chip {
+  background: #1565c0;
+}
+
+.cl-DELETED .cl-chip {
+  background: #c62828;
+}
+
+.cl-STARTED .cl-chip {
+  background: #00695c;
+}
+
+.cl-STOPPED .cl-chip {
+  background: #6a1b9a;
+}
+
+.cl-SWITCHED .cl-chip {
+  background: #455a64;
+}

@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PatchRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
@@ -79,9 +81,11 @@ class AdjustDurationHandler : AbstractEvaluationAdminHandler(),
                     AuditLogSource.REST,
                     ctx.sessionToken()
                 )
+                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "duration adjusted by ${if (duration >= 0) "+" else ""}$duration s")
                 SuccessStatus("Duration for run $evaluationId was successfully adjusted.")
             } catch (e: IllegalArgumentException) {
                 evaluationManager.abortTask(rac)
+                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STOPPED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "ended: its duration was reduced by ${-duration} s, to nothing")
                 SuccessStatus("Successfully stopped task since the duration was below zero after adjusting.")
             } catch (e: IllegalAccessError) {
                 throw ErrorStatusException(403, e.message!!, ctx)

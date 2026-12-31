@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.template
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
@@ -40,7 +42,10 @@ class CloneEvaluationTemplateHandler :
 
         return try {
             /* Clone */
-            TemplateManager.copyTemplate(id)
+            val original = TemplateManager.getTemplate(id)?.name
+            TemplateManager.copyTemplate(id).also {
+                ChangeLog.template(ChangeLog.userOf(ctx), ApiChangeAction.CREATED, it.id, it.name, "Template", "as a copy of '${original ?: id}', with ${it.tasks.size} task(s) and ${it.teams.size} team(s)")
+            }
         } catch (e: IllegalArgumentException) {
             throw ErrorStatusException(404, e.message ?: "", ctx)
         }

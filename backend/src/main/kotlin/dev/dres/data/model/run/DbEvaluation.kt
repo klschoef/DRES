@@ -86,9 +86,16 @@ class DbEvaluation(entity: Entity) : PersistentEntity(entity), Evaluation {
     var hideWinnerAnimation by xdBooleanProp()
 
     /**
-     * Flag indicating that the users of this [DbEvaluation] can be logged in several times at once (see
-     * ApiRunProperties.singleLogin). Stored this way round, so that evaluations without the flag (false) allow one
-     * login per user.
+     * The number of logins a user of this [DbEvaluation] can have at the same time (see ApiRunProperties.loginsPerUser):
+     * a positive number is that number, a negative one stands for any number of logins, and 0 for an evaluation the
+     * number was never set for (see [allowMultipleLogins] for those).
+     */
+    var maxLoginsPerUser by xdIntProp()
+
+    /**
+     * From the version in which the number of logins per user was a switch (one login per user, or any number): true,
+     * if the users of this [DbEvaluation] can be logged in any number of times. Only read, and only for evaluations
+     * without [maxLoginsPerUser]; an evaluation with neither allows one login per user.
      */
     var allowMultipleLogins by xdBooleanProp()
 

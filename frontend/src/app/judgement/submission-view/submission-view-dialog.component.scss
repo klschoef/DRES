@@ -1,0 +1,155 @@
+/* The frame of the dialog in the colour of the verdict, as the background of the page is for a judge who looks at a verdict again. */
+.sv-frame {
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+  border: 4px solid rgba(127, 127, 127, 0.45);
+  border-radius: 6px;
+  transition: border-color 0.25s ease, background-color 0.25s ease;
+}
+
+.sv-frame.sv-correct {
+  border-color: #2e9d48;
+  background: rgba(27, 122, 49, 0.16);
+}
+
+.sv-frame.sv-wrong {
+  border-color: #d43a3a;
+  background: rgba(176, 32, 32, 0.16);
+}
+
+.sv-frame.sv-unclear {
+  border-color: #3d6fe0;
+  background: rgba(38, 78, 184, 0.16);
+}
+
+.sv-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.6rem 0.6rem 0.4rem 1.2rem;
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+
+/* The title of a dialog has a line of its own above it in Material; here the row is the title. */
+.sv-title::before {
+  display: none;
+}
+
+/* Who and which task, as one piece of text; a very long one is cut off rather than pushing the verdict out. */
+.sv-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-task-name {
+  font-weight: normal;
+  opacity: 0.85;
+}
+
+.sv-spacer {
+  flex: 1 1 auto;
+}
+
+/* The verdict: white on a colour that is dark enough in both themes. */
+.sv-verdict {
+  padding: 0.1rem 0.7rem;
+  border-radius: 0.9rem;
+  color: #fff;
+  background: #546e7a;
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.sv-correct .sv-verdict {
+  background: #1b7a31;
+}
+
+.sv-wrong .sv-verdict {
+  background: #b02020;
+}
+
+.sv-unclear .sv-verdict {
+  background: #264eb8;
+}
+
+/* The content takes the height the dialog has (Material would limit it to a part of the window). */
+.sv-content {
+  flex: 1 1 auto;
+  max-height: none;
+  padding: 0 1.2rem 0.4rem 1.2rem;
+}
+
+.sv-task {
+  margin: 0.2rem 0 0.4rem 0;
+}
+
+.sv-description {
+  font-size: 1.25rem;
+}
+
+.sv-line,
+.sv-note {
+  margin: 0 0 0.5rem 0;
+  opacity: 0.9;
+}
+
+.sv-what {
+  font-weight: 500;
+}
+
+.sv-note {
+  font-style: italic;
+}
+
+.sv-error {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #c62828;
+  background: rgba(198, 40, 40, 0.12);
+}
+
+.sv-loading {
+  opacity: 0.7;
+}
+
+/* The video takes the height that is left, so that the buttons below it stay in view. */
+.sv-media ::ng-deep .video-player {
+  max-height: clamp(200px, calc(96vh - 430px), 70vh);
+  background: #000;
+}
+
+.sv-actions {
+  padding: 0.4rem 1rem 0.7rem 1.2rem;
+  gap: 0.5rem;
+}
+
+.sv-rate-label {
+  opacity: 0.8;
+}
+
+.sv-rate {
+  color: #fff !important;
+}
+
+.sv-rate-CORRECT {
+  background-color: #1b7a31 !important;
+}
+
+.sv-rate-WRONG {
+  background-color: #b02020 !important;
+}
+
+.sv-rate-UNDECIDABLE {
+  background-color: #264eb8 !important;
+}
+
+.sv-rate[disabled] {
+  opacity: 0.5;
+}

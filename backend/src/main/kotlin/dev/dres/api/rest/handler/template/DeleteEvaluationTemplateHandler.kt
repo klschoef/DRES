@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.template
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.DeleteRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
@@ -38,6 +40,7 @@ class DeleteEvaluationTemplateHandler : AbstractEvaluationTemplateHandler(), Del
     override fun doDelete(ctx: Context): SuccessStatus {
         val template = TemplateManager.deleteTemplate(templateIdFromContext(ctx))
         if (template != null) {
+            ChangeLog.template(ChangeLog.userOf(ctx), ApiChangeAction.DELETED, template.id, template.name, "Template", "with ${template.tasks.size} task(s) and ${template.teams.size} team(s)")
             return SuccessStatus("Evaluation template with ID ${template.id} was deleted successfully.")
         } else {
             throw ErrorStatusException(404, "Template not found", ctx)

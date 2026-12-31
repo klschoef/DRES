@@ -514,6 +514,37 @@ class SubmissionLogTest {
     }
 
     @Test
+    @DisplayName("a line that was cut off (the server was stopped while writing) does not take the next entry with it; an entry is found by its number")
+    fun cutOffLine() {
+        val folder = Files.createTempDirectory("dres-submission-log")
+        try {
+            SubmissionLog.configure(folder)
+            SubmissionLog.accepted(attempt(), "submission-1", ApiVerdictStatus.CORRECT)
+            SubmissionLog.close()
+            val file = folder.resolve("submissions.jsonl")
+            Files.writeString(file, Files.readString(file) + "{\"id\":2,\"timest")
+            SubmissionLog.configure(folder)
+            assertEquals(1, SubmissionLog.log().entries.size)
+            SubmissionLog.accepted(attempt(user = "borealis2", time = t0 + 1000), "submission-2", ApiVerdictStatus.WRONG)
+            SubmissionLog.close()
+            SubmissionLog.configure(folder)
+            val entries = SubmissionLog.log().entries
+            assertEquals(listOf("borealis2", "aurora1"), entries.map { it.user })
+
+            /* An entry by its number, as it is by now; none for a number the log does not have. */
+            assertEquals(entries[0], SubmissionLog.entry(entries[0].id))
+            assertEquals("submission-1", SubmissionLog.entry(entries[1].id)!!.submissionId)
+            SubmissionLog.verdict("submission-1", ApiVerdictStatus.WRONG)
+            assertEquals(ApiVerdictStatus.WRONG, SubmissionLog.entry(entries[1].id)!!.verdictNow)
+            assertEquals(null, SubmissionLog.entry(999_999L))
+            assertEquals(null, SubmissionLog.entry(-1L))
+        } finally {
+            SubmissionLog.configure(null)
+            deleteFolder(folder)
+        }
+    }
+
+    @Test
     @DisplayName("a file that has grown large is started anew; the one before it is kept and read as well")
     fun fileIsStartedAnew() {
         val folder = Files.createTempDirectory("dres-submission-log")

@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
 import dev.dres.api.rest.handler.DeleteRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -48,6 +50,7 @@ class DeleteEvaluationHandler : AbstractEvaluationAdminHandler(), DeleteRestHand
                 AccessManager.userIdForSession(ctx.sessionToken())
             }."
         )
+        ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.DELETED, evaluationId, deleted.name, "Evaluation", "with its ${deleted.submissions} submission(s)")
         return SuccessStatus("Evaluation '${deleted.name}' and its ${deleted.submissions} submissions were deleted.")
     }
 }

@@ -103,37 +103,75 @@ class AccessManagerSessionsTest {
     }
 
     @Test
-    @DisplayName("one login per user: a login ends the earlier logins of that user, and only those")
-    fun laterLoginEndsEarlierOnes() {
+    @DisplayName("one login per user: of the logins of a user, the latest one stays; other users are not affected")
+    fun latestLoginStays() {
         login(aurora, "token-a1", loginId = 61L)
         login(borealis, "token-b1", loginId = 62L)
         login(aurora, "token-a2", "198.51.100.7", 63L)
-        login(aurora, "token-a3", "203.0.113.5", 64L)
 
-        /* The second login ends the first one; the third one came later and is left alone. */
-        var ended = AccessManager.endOlderSessions("user-aurora1", "token-a2")
+        /* The second login ends the first one. */
+        var ended = AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 1))
         assertEquals(listOf("token-a1"), ended.map { it.first })
         assertEquals(listOf(61L), ended.map { it.second.loginId })
         assertFalse(loggedIn("token-a1"))
         assertTrue(loggedIn("token-a2"))
-        assertTrue(loggedIn("token-a3"))
         assertTrue(loggedIn("token-b1"))
 
-        /* The third login ends the second: the most recent login is the one that stays. */
-        ended = AccessManager.endOlderSessions("user-aurora1", "token-a3")
-        assertEquals(listOf("token-a2"), ended.map { it.first })
-        assertTrue(loggedIn("token-a3"))
-        assertTrue(AccessManager.endOlderSessions("user-aurora1", "token-a3").isEmpty())
+        /* Three more logins, and the rule is applied once: the last one stays, the earliest is named first. */
+        login(aurora, "token-a3", "203.0.113.5", 64L)
+        login(aurora, "token-a4", "203.0.113.5", 65L)
+        login(aurora, "token-a5", "203.0.113.5", 66L)
+        ended = AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 1))
+        assertEquals(listOf("token-a2", "token-a3", "token-a4"), ended.map { it.first })
+        assertTrue(loggedIn("token-a5"))
+        assertTrue(AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 1)).isEmpty())
 
-        /* A session that does not exist ends nothing, and a session never ends those of another user. */
-        assertTrue(AccessManager.endOlderSessions("user-aurora1", "token-gone").isEmpty())
-        assertTrue(AccessManager.endOlderSessions("user-borealis2", "token-a3").isEmpty())
+        /* Nobody is named, or somebody who is not logged in: nothing is ended. */
+        assertTrue(AccessManager.endSessionsBeyond(emptyMap()).isEmpty())
+        assertTrue(AccessManager.endSessionsBeyond(mapOf("user-nobody" to 1)).isEmpty())
         assertTrue(loggedIn("token-b1"))
-        assertTrue(loggedIn("token-a3"))
+        assertTrue(loggedIn("token-a5"))
     }
 
     @Test
-    @DisplayName("one login per user for a set of users: the latest login of each stays; administrators and other users are left alone")
+    @DisplayName("a number of logins per user: the latest logins stay, as many as the user can have")
+    fun latestLoginsStay() {
+        (1..6).forEach { login(aurora, "token-a$it", loginId = 80L + it) }
+        (1..3).forEach { login(borealis, "token-b$it") }
+        val told = ArrayList<Int>()
+
+        /* Four logins for one user, two for the other: the earliest two and the earliest one are ended. */
+        var ended = AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 4, "user-borealis2" to 2)) { told.add(it); "told $it" to "noted $it" }
+        assertEquals(listOf("token-a1", "token-a2", "token-b1"), ended.map { it.first }.sorted())
+        assertEquals((1..6).map { it > 2 }, (1..6).map { loggedIn("token-a$it") })
+        assertEquals(listOf(false, true, true), (1..3).map { loggedIn("token-b$it") })
+        /* Each client is told what holds for its user. */
+        assertEquals(setOf(4, 2), told.toSet())
+        assertEquals("told 4", AccessManager.whyEnded("token-a1")!!.message)
+        assertEquals("noted 2", AccessManager.whyEnded("token-b1")!!.note)
+        assertNull(AccessManager.whyEnded("token-a3"))
+
+        /* As many logins as there are, or more: nothing to end. */
+        assertTrue(AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 4, "user-borealis2" to 3)).isEmpty())
+        assertTrue(AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 99)).isEmpty())
+
+        /* The number goes down: the earliest of those that are left go. */
+        ended = AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 2))
+        assertEquals(listOf("token-a3", "token-a4"), ended.map { it.first })
+        assertEquals(listOf("token-a5", "token-a6"), (1..6).map { "token-a$it" }.filter { loggedIn(it) })
+
+        /* A new login with two allowed: the earlier of the two that were left goes. */
+        login(aurora, "token-a7")
+        assertEquals(listOf("token-a5"), AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 2)).map { it.first })
+        assertEquals(listOf("token-a6", "token-a7"), (1..7).map { "token-a$it" }.filter { loggedIn(it) })
+
+        /* A number below one is taken as one: a user is never left without the login just made. */
+        assertEquals(listOf("token-a6"), AccessManager.endSessionsBeyond(mapOf("user-aurora1" to 0)).map { it.first })
+        assertTrue(loggedIn("token-a7"))
+    }
+
+    @Test
+    @DisplayName("the logins of several users at once: the latest of each stay; administrators and other users are left alone")
     fun latestLoginOfEachUserStays() {
         login(aurora, "token-a1")
         login(borealis, "token-b1")
@@ -146,7 +184,7 @@ class AccessManagerSessionsTest {
         login(other, "token-c1")
         login(other, "token-c2")
 
-        val ended = AccessManager.endAllButLatestSessions(setOf("user-aurora1", "user-borealis2", "user-admin", "user-nobody"))
+        val ended = AccessManager.endSessionsBeyond(listOf("user-aurora1", "user-borealis2", "user-admin", "user-nobody").associateWith { 1 })
         assertEquals(setOf("token-a1", "token-a2", "token-b1"), ended.map { it.first }.toSet())
         assertTrue(loggedIn("token-a3"))
         assertTrue(loggedIn("token-b2"))
@@ -158,8 +196,7 @@ class AccessManagerSessionsTest {
         assertTrue(loggedIn("token-c2"))
 
         /* Once more: nothing is left to end. */
-        assertTrue(AccessManager.endAllButLatestSessions(setOf("user-aurora1", "user-borealis2")).isEmpty())
-        assertTrue(AccessManager.endAllButLatestSessions(emptySet()).isEmpty())
+        assertTrue(AccessManager.endSessionsBeyond(listOf("user-aurora1", "user-borealis2").associateWith { 1 }).isEmpty())
     }
 
     @Test
@@ -182,10 +219,10 @@ class AccessManagerSessionsTest {
         assertEquals(off.first, AccessManager.whyEnded("token-a1")!!.message)
         assertEquals(off.second, AccessManager.whyEnded("token-a1")!!.note)
 
-        AccessManager.endOlderSessions("user-borealis2", "token-b2", again)
+        AccessManager.endSessionsBeyond(mapOf("user-borealis2" to 2)) { again }
         assertEquals(again.first, AccessManager.whyEnded("token-b1")!!.message)
         assertEquals("borealis2", AccessManager.whyEnded("token-b1")!!.username)
-        AccessManager.endAllButLatestSessions(setOf("user-borealis2"), again)
+        AccessManager.endSessionsBeyond(mapOf("user-borealis2" to 1)) { again }
         assertEquals(again.second, AccessManager.whyEnded("token-b2")!!.note)
         /* The sessions that stay are not among them. */
         assertNull(AccessManager.whyEnded("token-b3"))
@@ -210,23 +247,24 @@ class AccessManagerSessionsTest {
     }
 
     @Test
-    @DisplayName("logins of the same user at the same moment: exactly one stays, whichever way the others are ended")
+    @DisplayName("logins of the same user at the same moment: exactly as many stay as the user can have")
     fun loginsAtTheSameMoment() {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
         try {
-            for (round in 0 until 50) {
+            for (round in 0 until 60) {
+                val limit = 1 + round % 3
                 val tokens = (0 until 8).map { "token-r$round-$it" }
                 val start = java.util.concurrent.CountDownLatch(1)
                 val done = tokens.map { token ->
                     pool.submit {
                         start.await()
                         login(aurora, token)
-                        AccessManager.endOlderSessions("user-aurora1", token)
+                        AccessManager.endSessionsBeyond(mapOf("user-aurora1" to limit))
                     }
                 }
                 start.countDown()
                 done.forEach { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
-                assertEquals(1, tokens.count { loggedIn(it) }, "round $round")
+                assertEquals(limit, tokens.count { loggedIn(it) }, "round $round")
                 tokens.forEach { AccessManager.deregisterUserSession(it) }
             }
         } finally {

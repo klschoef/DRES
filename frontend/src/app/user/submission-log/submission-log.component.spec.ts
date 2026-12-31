@@ -6,11 +6,13 @@ import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@a
 import { AppConfig } from '../../app.config';
 import { SubmissionLogComponent } from './submission-log.component';
 import { SubmissionLog } from './submission-log';
+import { MatDialog } from '@angular/material/dialog';
 
 describe('SubmissionLogComponent', () => {
   let fixture: ComponentFixture<SubmissionLogComponent>;
   let component: SubmissionLogComponent;
   let http: HttpTestingController;
+  let dialog: jasmine.SpyObj<MatDialog>;
   const T0 = new Date(2027, 0, 5, 9, 0, 0).getTime();
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -54,6 +56,7 @@ describe('SubmissionLogComponent', () => {
   }
 
   beforeEach(() => {
+    dialog = jasmine.createSpyObj('MatDialog', ['open']);
     jasmine.clock().install();
     jasmine.clock().mockDate(new Date(T0 + 36500));
     TestBed.configureTestingModule({
@@ -65,6 +68,7 @@ describe('SubmissionLogComponent', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AppConfig, useValue: { resolveApiUrl: (path: string) => 'https://dres.test/api/v2' + path } },
+        { provide: MatDialog, useValue: dialog },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -104,7 +108,7 @@ describe('SubmissionLogComponent', () => {
       'sl-UNDECIDABLE',
       'sl-REJECTED',
     ]);
-    expect(text(rows()[3].querySelector('.sl-submitted'))).toBe('video_00017 · 0:10.000 – 0:12.000');
+    expect(text(rows()[3].querySelector('.sl-answers'))).toBe('video_00017 · 0:10.000 – 0:12.000');
     expect(Array.from(rows()[4].querySelectorAll('.sl-answer')).map(text)).toEqual(['“A red bicycle”', '“second”', '… and 3 more']);
     expect(cells('.sl-client')).toEqual(['python-requests/2.32', '', '', 'Chrome on Linux', '', '']);
   });
@@ -248,6 +252,44 @@ describe('SubmissionLogComponent', () => {
     expect(rows()[0].querySelector('img')).toBeNull();
     expect(rows()[0].querySelector('b')).toBeNull();
     expect(rows()[0].querySelector('script')).toBeNull();
+  });
+
+  it('has a button that shows what was submitted wherever there is something to show', () => {
+    const body = log();
+    body.entries = [
+      { ...body.entries[3], id: 31, answers: [{ item: 'v_00123', start: 10000, end: 12500 }] },
+      { ...body.entries[3], id: 32, outcome: 'REJECTED', code: 412, verdict: undefined, answers: [{ item: 'v_00007' }], reason: 'Task is not running.' },
+      { ...body.entries[3], id: 33, answers: [{ text: 'a red car' }] },
+      { ...body.entries[3], id: 34, answers: [], hidden: true },
+      { ...body.entries[3], id: 35, outcome: 'REJECTED', code: 400, verdict: undefined, answers: [] },
+    ];
+    answer(body);
+    const buttons = rows().map((row) => row.querySelector('button.sl-view') as HTMLButtonElement | null);
+    expect(buttons.map((b) => b != null)).toEqual([true, true, true, false, false]);
+    expect(text(buttons[0])).toBe('visibility View');
+    expect(buttons[0].getAttribute('aria-label')).toBe('View what aurora1 has submitted');
+
+    buttons[1].click();
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    const [what, config] = dialog.open.calls.mostRecent().args as any[];
+    expect(what.name).toBe('SubmissionViewDialogComponent');
+    /* Looking only: nothing can be rated from the log. */
+    expect(config.data.rate).toBeUndefined();
+    expect(config.data.title).toContain('aurora1');
+    expect(config.data.title).toContain('v_00007');
+    /* The server is asked for the entry by its number when the dialog loads. */
+    http.expectNone((r) => r.url.includes('/view'));
+    let view: any = null;
+    config.data.load().subscribe((v: any) => (view = v));
+    const fetch = http.expectOne((r) => r.method === 'GET' && r.url === 'https://dres.test/api/v2/submission/log/32/view');
+    expect(fetch.request.withCredentials).toBeTrue();
+    fetch.flush({ evaluationId: 'e', answerSet: { id: '', status: 'INDETERMINATE', taskId: '', answers: [] }, note: 'This attempt was rejected: Task is not running.' });
+    expect(view.note).toBe('This attempt was rejected: Task is not running.');
+
+    /* Where there is nothing to show, nothing is opened. */
+    component.view(body.entries[3]);
+    component.view(body.entries[4]);
+    expect(dialog.open).toHaveBeenCalledTimes(1);
   });
 
   it('stops fetching when the page is left', () => {

@@ -26,7 +26,7 @@ enum class ApiLoginOutcome {
     LOGGED_OFF,
     /**
      * Not an attempt: the session of a login was ended because the same user has logged in again, and the evaluation
-     * the user takes part in allows one login per user (see ApiRunProperties.singleLogin).
+     * the user takes part in limits the number of logins per user (see ApiRunProperties.loginsPerUser).
      */
     REPLACED
 }

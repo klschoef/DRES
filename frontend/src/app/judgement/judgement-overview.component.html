@@ -65,6 +65,36 @@
     </ng-container>
   </div>
 
+  <!-- Which submissions are shown, and in which order -->
+  <div class="arrange-bar" *ngIf="loaded && !message && (mode === 'live' || replay)">
+    <mat-form-field class="arrange-filter" subscriptSizing="dynamic">
+      <mat-label>Filter</mat-label>
+      <input matInput type="text" [(ngModel)]="filter" (ngModelChange)="arrange()" placeholder="User, team, item, judge …" aria-label="Filter the submissions" />
+      <button *ngIf="filter" matSuffix mat-icon-button aria-label="Clear the filter" (click)="filter = ''; arrange()">
+        <mat-icon>close</mat-icon>
+      </button>
+    </mat-form-field>
+    <mat-form-field class="arrange-state" subscriptSizing="dynamic">
+      <mat-label>Show</mat-label>
+      <mat-select [(ngModel)]="state" (ngModelChange)="arrange()">
+        <mat-option *ngFor="let s of states" [value]="s.value">{{ s.label }}</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field class="arrange-sort" subscriptSizing="dynamic" [matTooltip]="sortHint()">
+      <mat-label>Sort by</mat-label>
+      <mat-select [(ngModel)]="sort" (ngModelChange)="arrange()">
+        <mat-option *ngFor="let s of sorts" [value]="s.value">{{ s.label }}</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <button mat-icon-button class="arrange-direction" (click)="toggleDirection()" [attr.aria-label]="directionHint" [matTooltip]="directionHint">
+      <mat-icon>{{ descending ? 'arrow_downward' : 'arrow_upward' }}</mat-icon>
+    </button>
+    <span class="arrange-count" *ngIf="tiles.length !== inJudgement"><strong>{{ tiles.length }}</strong> of {{ inJudgement }} shown</span>
+    <button mat-button class="arrange-reset" *ngIf="arranged" (click)="resetArrangement()" matTooltip="Show all submissions again, in the order of their arrival">
+      <mat-icon>restart_alt</mat-icon> Reset
+    </button>
+  </div>
+
   <!-- Live: the administrator selects submissions that wait for their verdict and rates them -->
   <div class="rating-bar" *ngIf="loaded && mode === 'live' && active">
     <button
@@ -72,7 +102,7 @@
       class="select-all"
       (click)="selectAll()"
       [disabled]="rating || selectable === 0 || selected.size === selectable"
-      matTooltip="Selects all submissions that wait for their verdict"
+      [matTooltip]="tiles.length !== inJudgement ? 'Selects all submissions on display that wait for their verdict' : 'Selects all submissions that wait for their verdict'"
     >
       <mat-icon>select_all</mat-icon> Select all
     </button>
@@ -115,7 +145,8 @@
   </div>
 </div>
 
-<p class="overview-empty" *ngIf="loaded && !message && mode === 'live' && tiles.length === 0">No submission is in judgement right now.</p>
+<p class="overview-empty" *ngIf="loaded && !message && mode === 'live' && inJudgement === 0">No submission is in judgement right now.</p>
+<p class="overview-empty overview-no-match" *ngIf="loaded && !message && inJudgement > 0 && tiles.length === 0">None of the {{ inJudgement }} submissions in judgement matches the filter.</p>
 <p class="overview-empty" *ngIf="loaded && mode === 'replay' && tasks.length === 0">
   No judgement has been recorded for this evaluation. The history is recorded for tasks that are judged with this version of DRES or a later one.
 </p>
@@ -152,5 +183,17 @@
     <div class="tile-state tile-result" *ngIf="tile.verdict">
       <span class="tile-verdict">{{ label(tile) }}</span> &middot; {{ note(tile) }}
     </div>
+    <!-- Opens the submission as the judge view shows it; the click does not select the tile. -->
+    <button
+      type="button"
+      class="tile-view"
+      (click)="view(tile, $event)"
+      (keydown.space)="stop($event)"
+      (keydown.enter)="stop($event)"
+      [attr.aria-label]="'View the submission of ' + tile.user + ': ' + what(tile)"
+      title="View this submission as a judge sees it"
+    >
+      <mat-icon aria-hidden="true">visibility</mat-icon> View
+    </button>
   </div>
 </div>

@@ -125,3 +125,14 @@ export function describeTarget(entry: SubmissionLogEntry): { evaluation: string;
 export function attemptsOf(entries: SubmissionLogEntry[]): number {
   return (entries ?? []).reduce((sum, entry) => sum + (entry.repeats ?? 1), 0);
 }
+
+/**
+ * True, if there is something to look at for an entry: it names a media item or has a text, and what was submitted is
+ * not withheld. (Whether the server knows the item of an attempt that was rejected, it says when asked.)
+ */
+export function canView(entry: SubmissionLogEntry): boolean {
+  if (entry == null || entry.hidden) {
+    return false;
+  }
+  return (entry.answers ?? []).some((answer) => !!answer?.item || (answer?.text ?? '').trim().length > 0);
+}

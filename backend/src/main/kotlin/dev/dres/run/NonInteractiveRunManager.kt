@@ -29,7 +29,7 @@ class NonInteractiveRunManager(
             this.evaluation.participantCanSeeHints,
             this.evaluation.judgementOverlap,
             this.evaluation.winnerAnimation,
-            this.evaluation.singleLogin
+            this.evaluation.loginsPerUser
         )
 
     /** A lock for state changes to this [InteractiveSynchronousRunManager]. */

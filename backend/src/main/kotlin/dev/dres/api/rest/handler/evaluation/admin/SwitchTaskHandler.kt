@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.utilities.extensions.evaluationId
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -50,6 +52,7 @@ class SwitchTaskHandler : AbstractEvaluationAdminHandler(), PostRestHandler<Succ
         val rac = ctx.runActionContext()
         try {
             evaluationManager.goTo(rac, idx)
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.SWITCHED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "task ${idx + 1} of ${evaluationManager.template.tasks.size}")
             return SuccessStatus(
                 "Task for evaluation $evaluationId was successfully moved to '${
                     evaluationManager.currentTaskTemplate(

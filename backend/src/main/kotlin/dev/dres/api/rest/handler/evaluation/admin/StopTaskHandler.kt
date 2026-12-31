@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
 import dev.dres.api.rest.types.status.ErrorStatusException
@@ -55,6 +57,7 @@ class StopTaskHandler : AbstractEvaluationAdminHandler(),
             val task = evaluationManager.currentTaskTemplate(rac)
             evaluationManager.abortTask(rac)
             AuditLogger.taskEnd(evaluationManager.id, task.id!!, AuditLogSource.REST, ctx.sessionToken())
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STOPPED, evaluationManager.id, evaluationManager.name, "Task '${task.name}'", "aborted")
             SuccessStatus("Task '${evaluationManager.currentTaskTemplate(rac).name}' for evaluation $evaluationId was successfully aborted.")
         } catch (e: IllegalStateException) {
             throw ErrorStatusException(

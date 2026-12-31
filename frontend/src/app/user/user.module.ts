@@ -22,9 +22,12 @@ import { MatSortModule } from '@angular/material/sort';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { LoginLogComponent } from './login-log/login-log.component';
 import { SubmissionLogComponent } from './submission-log/submission-log.component';
+import { ChangeLogComponent } from './change-log/change-log.component';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { RouterModule } from '@angular/router';
 
 @NgModule({
-  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent, LoginLogComponent, SubmissionLogComponent],
+  declarations: [LoginComponent, ProfileComponent, AdminUserListComponent, AdminUserCreateOrEditDialogComponent, LoginLogComponent, SubmissionLogComponent, ChangeLogComponent],
   imports: [
     CommonModule,
     MatCardModule,
@@ -43,6 +46,8 @@ import { SubmissionLogComponent } from './submission-log/submission-log.componen
     SharedModule,
     MatSortModule,
     MatSlideToggleModule,
+    MatButtonToggleModule,
+    RouterModule,
     FormsModule,
   ],
   exports: [

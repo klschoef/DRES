@@ -20,9 +20,12 @@ import dev.dres.api.rest.handler.log.ResultLogHandler
 import dev.dres.api.rest.handler.preview.*
 import dev.dres.api.rest.handler.scores.ListEvaluationScoreHandler
 import dev.dres.api.rest.handler.submission.ListSubmissionLogHandler
+import dev.dres.api.rest.handler.submission.ViewAnswerSetHandler
+import dev.dres.api.rest.handler.submission.ViewSubmissionLogEntryHandler
 import dev.dres.api.rest.handler.submission.SubmissionHandler
 import dev.dres.api.rest.handler.system.CurrentTimeHandler
 import dev.dres.api.rest.handler.system.InfoHandler
+import dev.dres.api.rest.handler.system.ListChangeLogHandler
 import dev.dres.api.rest.handler.system.ListLoginLogHandler
 import dev.dres.api.rest.handler.system.LoginHandler
 import dev.dres.api.rest.handler.system.LogoutHandler
@@ -99,6 +102,7 @@ object RestApi {
             ListLoginLogHandler(),
             UnlockLoginHandler(),
             LogoffLoginHandler(),
+            ListChangeLogHandler(),
             ListUsersHandler(),
             ListActiveUsersHandler(),
             ShowCurrentUserHandler(),
@@ -176,6 +180,7 @@ object RestApi {
             // Submission
             SubmissionHandler(store),
             ListSubmissionLogHandler(),
+            ViewSubmissionLogEntryHandler(store),
 
             // Log
             QueryLogHandler(),
@@ -209,6 +214,7 @@ object RestApi {
             StopEvaluationHandler(),
             ListEndedEvaluationsHandler(),
             JudgementOverviewHandler(),
+            ViewAnswerSetHandler(store),
             JudgementHistoryHandler(store),
             JudgementHistoryEventsHandler(),
             JudgementRatingHandler(),

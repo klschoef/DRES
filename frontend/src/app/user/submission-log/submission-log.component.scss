@@ -119,10 +119,34 @@ h2 {
   }
 
   .sl-submitted {
-    min-width: 12rem;
-    max-width: 22rem;
+    min-width: 15rem;
+    max-width: 24rem;
     overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* What was submitted and, next to it, the button that shows it. */
+  .sl-answers {
+    display: inline-block;
+    vertical-align: top;
+    max-width: calc(100% - 5.2rem);
+  }
+
+  .sl-view {
+    float: right;
+    height: 1.5rem;
+    min-width: 0;
+    margin-left: 0.5rem;
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+    line-height: 1.5rem;
+
+    mat-icon {
+      font-size: 1rem;
+      width: 1rem;
+      height: 1rem;
+      margin-right: 0.2rem;
+    }
   }
 
   .sl-result {

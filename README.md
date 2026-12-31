@@ -159,7 +159,7 @@ when DRES starts. Attempts that are refused during a lock make a single entry wi
 written anywhere. What somebody types into the field for the user name is, so a password that ends up there by
 mistake shows as an unknown user name.
 
-#### Logging a client off, and one login per user
+#### Logging a client off, and the number of logins per user
 
 The login log also shows **who is logged in**: a login that has not ended is marked, the page states the number of
 clients that are logged in, and _Logged in only_ lists just those. Each of these rows has a button **Log off**, which,
@@ -170,26 +170,28 @@ answer says why ("You have been logged off by an administrator..."), which the v
 locked: a new login is possible at once. The log notes who logged whom off (_Logged off_ by ...). The own login cannot
 be ended this way (that is what _Logout_ is for). The sessions themselves are never part of the log or its file.
 
-**One login per user** is a setting of an evaluation: _One login per user (the latest login counts)_, in the dialog
-that creates the evaluation and, for synchronous evaluations, under _Settings_ in the admin view of the evaluation
-(`singleLogin` of the run properties). It is **on unless it is switched off**, also for evaluations that exist already.
-While such an evaluation is going on (from its creation until it is terminated), each of its users, i.e., the members
-of its teams, can be logged in once only:
+The **number of logins per user** is a setting of an evaluation: _Number of logins per user_ with the choices 1, 2,
+3, 4 and _unlimited_, in the dialog that creates the evaluation and, for synchronous evaluations, under _Settings_ in
+the admin view of the evaluation (`loginsPerUser` of the run properties; `0` stands for unlimited). It is **1 unless
+something else is chosen**, also for evaluations that exist already (an evaluation for which the former setting _One
+login per user_ was switched off is unlimited). While such an evaluation is going on (from its creation until it is
+terminated), each of its users, i.e., the members of its teams, can be logged in that many times at once:
 
-* When such a user logs in, the earlier logins of that user end: **the most recent login is the one that counts**. A
-  client that was logged in before is told so with its next request (`401`, "You have been logged off, because this
-  user has logged in again elsewhere. Only the latest login of a user counts."); if it logs in again, it takes over
-  in turn. Each login that is ended this way is listed in the login log (_Ended by a new login_, with the address of
-  the new login), and the submission log names the user whose tool keeps submitting with a login that has ended.
+* When such a user logs in and has more logins than the number allows, the earliest of them end: **the most recent
+  logins are the ones that count** (with 1, the latest login replaces the one before it). A client whose login has
+  ended is told so with its next request (`401`, "You have been logged off, because this user has logged in again
+  elsewhere. Only the latest login of a user counts.", or "... Only the latest 2 logins of a user count."); if it logs
+  in again, it takes the place of another one in turn. Each login that is ended this way is listed in the login log
+  (_Ended by a new login_, with the address of the new login), and the submission log names the user whose tool keeps
+  submitting with a login that has ended.
 * A login is a login, whatever the client: **a viewer in a browser and a retrieval tool that log in separately with
-  the same user count as two logins**, also on the same computer, and end each other. Tabs of one browser share one
-  login. Where participants are to use their own viewer next to their tool (e.g., in a test run), switch the setting
-  off for that evaluation.
+  the same user count as two logins**, also on the same computer. Tabs of one browser share one login. Where
+  participants are to use their own viewer next to their tool, choose 2 (or more) for that evaluation.
 * Administrators are not affected, nor are judges and viewers (who are no members of teams), so a viewer account can
   be on several screens. Users who take part in no evaluation that is going on are not restricted either.
-* When the setting takes effect (the evaluation is created, or the setting is switched on), the latest login of each
-  user is kept and the others are ended. A user of several evaluations can be logged in once only as long as one of
-  them asks for it.
+* When the setting takes effect (the evaluation is created, or a smaller number is chosen), the latest logins of each
+  user are kept, as many as the number allows, and the others are ended. A larger number ends no login. For a user of
+  several evaluations that are going on, the smallest of their numbers holds.
 
 ## First Steps
 
@@ -398,7 +400,59 @@ entry per line, an entry that has changed once more; the file is started anew at
 the file never holds up a submission: it is done by a thread of its own. The files of this log and of the login log
 are completed also when DRES is stopped by a signal (e.g., by the service manager) and not with `quit`.
 
+Each entry that names something that can be shown has a button **View**: it opens what was submitted the way the
+judge view shows a submission, i.e., the segment of the video played in a loop (or the picture, or the text), in a
+frame in the colour of the verdict (green, red, blue for undecided, grey while there is none), with the user, the task
+and, if it has one, its description (`GET /api/v2/submission/log/{id}/view`, for administrators only). For an attempt
+that was rejected, it shows what the client has sent, as far as DRES knows the media item, with the reason. Nothing
+can be rated there. Entries of a task that hides its results have no such button while the task is running, and the
+server hands nothing out for them until the task has ended.
+
 A request that cannot be read as a submission is now answered with `400` (it used to be `500`).
+
+#### Judgement overview
+
+The admin view of an evaluation links to its **Judgement overview** (for administrators only): one tile per
+submission that is in judgement, with the user, the task, what was submitted, and whether it waits for a judge, a
+judge is looking at it, or it has its verdict. Administrators can select tiles and rate them, and replay the judgement
+of a task later. In addition:
+
+* Every tile has a button **View**, which opens the submission as the judge view shows it (as described for the
+  submission log above, `GET /api/v2/evaluation/admin/{evaluationId}/judge/view/{answerSetId}`). In the live overview
+  of an evaluation that is going on, a submission that still waits for its verdict can be rated right there as
+  correct, wrong or undecided; in a replay it can only be looked at. A submission that is in judgement can be viewed
+  also if its task hides its results (the overview lists it anyway).
+* The bar above the tiles **sorts and filters** them: _Sort by_ arrival (as before), submitted item (the name of the
+  video, then the start of the segment), user, team, task, state or judge, in either direction; _Show_ all, those
+  waiting for a judge, those with a judge, or those with a verdict; and a filter for the user, team, task, item, text
+  or judge (several words: all of them have to match). Submissions that arrive go to their place in the chosen order.
+  _Select all_ selects the tiles on display, and what is filtered out is not selected. _Reset_ shows everything in
+  the order of arrival again.
+
+#### Change log
+
+Administrators find under **Change Log** in the menu who has changed what and when, the latest first:
+
+* **Evaluation templates**: created, copied, imported and deleted templates, and for each time a template is saved
+  what was changed in it: tasks that were added, modified (with what: name, duration, group, type, collection, target,
+  hints, when a hint is shown, comment) or deleted, the order of the tasks, task groups and task types, teams (name, colour,
+  logo, members) and team groups, judges and viewers, the name and the description of the template. Saving a template
+  without changes notes nothing. What the target or a hint of a task is, is never written to the log, only that it
+  was changed.
+* **Evaluations**: created, started, terminated and deleted evaluations, tasks that were started, aborted or
+  switched (next, previous, a certain task), the time of a running task that was adjusted, settings that were changed
+  (with the old and the new value), and verdicts that an administrator has set or changed. Tasks that end by
+  themselves (their time is over, or all teams have their correct submissions) are noted without a user.
+
+The page fetches the log every five seconds; _All / Templates / Evaluations_ and the filter (user, name of the
+template or evaluation, what was changed, details) are applied by the server, so they find entries beyond those on
+display. The name of a template leads to the template builder. The page is for administrators only
+(`GET /api/v2/change/log`). The latest 10,000 changes are kept; they are written to `changes.jsonl` in the audit
+folder (`auditLocation`, one change per line; the file is started anew at 5 MB and the one before it kept as
+`changes.1.jsonl`) and read again when DRES starts. Changes that were made before this version are not in the log.
+
+With seven items, the menu of the administrators shows its labels in full in windows of 1800 px and wider, with
+shorter names (_Templates_, _Users_, _Collections_) from 1440 px, and as icons with tooltips below that.
 
 ## Examples and API Usage
 

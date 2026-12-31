@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.template.ApiEvaluationStartMessage
 import dev.dres.api.rest.types.evaluation.ApiEvaluationType
@@ -104,7 +106,7 @@ class CreateEvaluationHandler(private val store: TransientEntityStore, private v
                 this.hideHintsFromParticipants = !message.properties.participantCanSeeHints
                 this.judgementOverlap = (message.properties.judgementOverlap ?: 100).coerceIn(ApiRunProperties.MIN_JUDGEMENT_OVERLAP, 100)
                 this.hideWinnerAnimation = message.properties.winnerAnimation == false
-                this.allowMultipleLogins = message.properties.singleLogin == false
+                this.maxLoginsPerUser = ApiRunProperties.storedLogins(message.properties.loginsPerUser ?: 1)
                 this.shuffleTasks = message.properties.shuffleTasks
                 this.limitSubmissionPreviews = message.properties.limitSubmissionPreviews
                 initPermutation()
@@ -121,6 +123,10 @@ class CreateEvaluationHandler(private val store: TransientEntityStore, private v
 
         /* Schedule newly created run manager. IMPORTANT: This MUST take place outside the previous transaction context. */
         RunExecutor.schedule(manager)
+        ChangeLog.evaluation(
+            ChangeLog.userOf(ctx), ApiChangeAction.CREATED, manager.id, message.name, "Evaluation",
+            "from template '${manager.template.name}', ${message.type.name.lowercase()}, logins per user: ${manager.runProperties.loginsPerUser?.takeIf { it > 0 } ?: "unlimited"}"
+        )
         return SuccessStatus("Evaluation '${message.name}' was started and is running with ID ${manager.id}.")
     }
 }

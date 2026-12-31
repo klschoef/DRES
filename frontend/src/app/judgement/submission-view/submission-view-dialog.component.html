@@ -1,0 +1,48 @@
+<div class="sv-frame" [ngClass]="'sv-' + style">
+  <h2 mat-dialog-title class="sv-title">
+    <span class="sv-title-text" *ngIf="view; else waitingTitle">Submission of {{ submitter }}<span class="sv-task-name" *ngIf="view.task"> · {{ view.task }}</span></span>
+    <ng-template #waitingTitle><span class="sv-title-text">{{ data.title || 'Submission' }}</span></ng-template>
+    <span class="sv-spacer"></span>
+    <span class="sv-verdict" *ngIf="view">{{ verdict }}</span>
+    <button mat-icon-button class="sv-close" aria-label="Close" (click)="close()"><mat-icon>close</mat-icon></button>
+  </h2>
+
+  <mat-dialog-content class="sv-content">
+    <p class="sv-loading" *ngIf="!view && !failure">Loading …</p>
+    <p class="sv-error" *ngIf="failure" role="alert">{{ failure }}</p>
+
+    <ng-container *ngIf="view">
+      <p class="sv-task" *ngIf="described"><strong>Description:</strong>&ngsp;<span class="sv-description">{{ view.taskDescription }}</span></p>
+      <p class="sv-line">
+        <span class="sv-what">{{ what }}</span>
+        <ng-container *ngIf="view.timestamp"> · submitted at {{ view.timestamp | date: 'HH:mm:ss' }}</ng-container>
+        <ng-container *ngIf="view.evaluation"> · {{ view.evaluation }}</ng-container>
+      </p>
+      <p class="sv-note" *ngIf="view.note">{{ view.note }}</p>
+
+      <!-- The viewer of the judge view: the segment in a loop, the picture, or the text. -->
+      <div class="sv-media">
+        <app-judgement-media-viewer *ngFor="let answer of answers; let idx = index" [req]="request" answerIndex="{{ idx }}"></app-judgement-media-viewer>
+      </div>
+    </ng-container>
+  </mat-dialog-content>
+
+  <mat-dialog-actions class="sv-actions" align="end">
+    <ng-container *ngIf="ratable">
+      <span class="sv-rate-label">Rate as</span>
+      <button
+        mat-flat-button
+        *ngFor="let v of verdicts"
+        class="sv-rate"
+        [ngClass]="'sv-rate-' + v"
+        [disabled]="saving"
+        (click)="rate(v)"
+        [matTooltip]="'This submission, and all others of the same segment, are rated as ' + word(v).toLowerCase()"
+      >
+        <mat-icon>{{ icon(v) }}</mat-icon> {{ word(v) }}
+      </button>
+      <span class="sv-spacer"></span>
+    </ng-container>
+    <button mat-button class="sv-close-button" (click)="close()">Close</button>
+  </mat-dialog-actions>
+</div>

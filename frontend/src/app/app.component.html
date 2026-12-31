@@ -13,7 +13,7 @@
     matTooltip="Evaluation template builder and overview"
     routerLink="/template/list"
   >
-    <mat-icon>build</mat-icon> <span class="nav-label">Evaluation Template Builder</span>
+    <mat-icon>build</mat-icon> <span class="nav-label"><span class="nav-long">Evaluation Template Builder</span><span class="nav-short">Templates</span></span>
   </button>
 
   <button *ngIf="loggedIn | async" mat-button class="nav-item" aria-label="Ongoing runs" matTooltip="Ongoing runs" routerLink="/evaluation/list">
@@ -21,7 +21,7 @@
   </button>
 
   <button *ngIf="isAdmin | async" mat-button class="nav-item" aria-label="User Management" matTooltip="User Management" routerLink="/user/list">
-    <mat-icon>people</mat-icon> <span class="nav-label">User Management</span>
+    <mat-icon>people</mat-icon> <span class="nav-label"><span class="nav-long">User Management</span><span class="nav-short">Users</span></span>
   </button>
 
   <button
@@ -50,11 +50,22 @@
     *ngIf="isAdmin | async"
     mat-button
     class="nav-item"
+    aria-label="Change log"
+    matTooltip="Change log: who has changed which evaluation template (tasks, teams) and who has created, started and stopped which evaluation and task, and when"
+    routerLink="/changes"
+  >
+    <mat-icon>history</mat-icon> <span class="nav-label">Change Log</span>
+  </button>
+
+  <button
+    *ngIf="isAdmin | async"
+    mat-button
+    class="nav-item"
     aria-label="Media Collection management"
     matTooltip="Media collection management"
     routerLink="/collection/list"
   >
-    <mat-icon>perm_media</mat-icon> <span class="nav-label">Media Collection Management</span>
+    <mat-icon>perm_media</mat-icon> <span class="nav-label"><span class="nav-long">Media Collection Management</span><span class="nav-short">Collections</span></span>
   </button>
 
   <div class="spacer-flex"></div>

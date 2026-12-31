@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import kotlinx.dnq.query.eq
 import kotlinx.dnq.query.firstOrNull
 import kotlinx.dnq.query.query
@@ -125,6 +127,10 @@ class OverrideAnswerSetVerdictHandler(private val store: TransientEntityStore): 
                 } else {
                     ""
                 }
+                ChangeLog.evaluation(
+                    ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, evaluationManager.id, evaluationManager.name, "Verdict",
+                    "a submission of task '${answerSet.task.template.name}' by '${answerSet.submission.user.username}' set to ${apiVerdictStatus.name}"
+                )
                 SuccessStatus("Set status of AnswerSet '$answerSetId' to '${apiVerdictStatus.name}'$more")
             }
         }

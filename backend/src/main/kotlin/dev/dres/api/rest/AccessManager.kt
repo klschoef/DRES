@@ -215,36 +215,31 @@ object AccessManager {
     }
 
     /**
-     * Ends the sessions of a user that are older than the given one: the most recent login is the one that counts.
-     * Logins that came after the given one are left alone (it is theirs to end this one).
+     * Ends the sessions of users who have more of them than they may: of each of the given users, the most recent
+     * sessions stay, as many as stated for that user, and the earlier ones are ended. Sessions of administrators are
+     * left alone. Whoever calls this at the same moment for the same user, the result is the same: the latest logins
+     * are the ones that count.
      *
-     * @param userId The ID of the user.
-     * @param sessionId The [SessionToken] of the session that stays.
-     * @param why What the clients are told when they use their sessions again, and the same for the logs; null for nothing.
+     * @param keep For each user (by ID) the number of sessions that stay (at least one).
+     * @param why For a number of sessions that stay: what the clients are told when they use a session that was ended,
+     * and the same for the logs; null for nothing.
      * @return The tokens and [Session]s that were ended.
      */
-    fun endOlderSessions(userId: UserId, sessionId: SessionToken, why: Pair<String, String>? = null): List<Pair<SessionToken, Session>> = this.locks.write {
-        /* The session that stays is one of that user; with any other, nothing is ended. */
-        val order = this.sessionInfoMap[sessionId]?.takeIf { it.userId == userId }?.order ?: return@write emptyList()
-        val older = this.sessionInfoMap.entries.filter { it.value.userId == userId && it.value.order < order }.map { it.key to it.value }
-        older.forEach { this.end(it.first, why) }
-        older
-    }
-
-    /**
-     * Ends all sessions of the given users but the most recent one of each. Sessions of administrators are left alone.
-     *
-     * @param userIds The IDs of the users.
-     * @param why What the clients are told when they use their sessions again, and the same for the logs; null for nothing.
-     * @return The tokens and [Session]s that were ended.
-     */
-    fun endAllButLatestSessions(userIds: Set<UserId>, why: Pair<String, String>? = null): List<Pair<SessionToken, Session>> = this.locks.write {
+    fun endSessionsBeyond(keep: Map<UserId, Int>, why: (Int) -> Pair<String, String>? = { null }): List<Pair<SessionToken, Session>> = this.locks.write {
         val ended = ArrayList<Pair<SessionToken, Session>>()
-        this.sessionInfoMap.entries.filter { it.value.userId in userIds && it.value.role != ApiRole.ADMIN }.groupBy { it.value.userId }.values.forEach { sessions ->
-            val latest = sessions.maxOf { it.value.order }
-            sessions.filter { it.value.order < latest }.forEach { ended.add(it.key to it.value) }
+        if (keep.isEmpty()) return@write ended
+        this.sessionInfoMap.entries.filter { it.value.userId in keep.keys && it.value.role != ApiRole.ADMIN }.groupBy { it.value.userId }.forEach { (userId, sessions) ->
+            val stay = (keep[userId] ?: return@forEach).coerceAtLeast(1)
+            if (sessions.size > stay) {
+                val reason = why(stay)
+                sessions.sortedByDescending { it.value.order }.drop(stay).forEach {
+                    ended.add(it.key to it.value)
+                    this.end(it.key, reason)
+                }
+            }
         }
-        ended.forEach { this.end(it.first, why) }
+        /* The earliest first, as they are noted in the logs. */
+        ended.sortBy { it.second.order }
         ended
     }
 

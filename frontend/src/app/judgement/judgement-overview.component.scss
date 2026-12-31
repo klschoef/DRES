@@ -157,8 +157,9 @@
 }
 
 .tile {
+  position: relative;
   box-sizing: border-box;
-  min-height: 4.6rem;
+  min-height: 5rem;
   padding: 6px 10px;
   border: 2px solid rgba(128, 128, 128, 0.35);
   border-radius: 8px;
@@ -228,8 +229,93 @@
   opacity: 0.8;
 }
 
+/* The last line leaves room for the button that opens the submission. */
 .tile-state {
-  margin-top: 2px;
+  padding-right: 3.7rem;
+}
+
+.tile-view {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  /* High enough to hit (24 px); the last line of the tile is set off from the one above so that the button is clear of it. */
+  height: 1.5rem;
+  padding: 0 0.4rem 0 0.25rem;
+  border: 1px solid rgba(128, 128, 128, 0.6);
+  border-radius: 0.75rem;
+  background: rgba(128, 128, 128, 0.18);
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+
+  mat-icon {
+    width: 0.95rem;
+    height: 0.95rem;
+    font-size: 0.95rem;
+  }
+
+  &:hover {
+    border-color: #40c4ff;
+    background: rgba(64, 196, 255, 0.25);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #40c4ff;
+    outline-offset: 1px;
+  }
+}
+
+/* On a tile in the colour of its verdict, the button is darker than the tile, so that its white text stands out. */
+.tile.correct .tile-view,
+.tile.wrong .tile-view,
+.tile.unclear .tile-view,
+.tile.ignored .tile-view {
+  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(0, 0, 0, 0.32);
+
+  &:hover {
+    border-color: #fff;
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  &:focus-visible {
+    outline-color: #fff;
+  }
+}
+
+/* Which submissions are shown and in which order. */
+.arrange-bar {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin-top: 0.6rem;
+
+  .arrange-filter {
+    width: 16rem;
+  }
+
+  .arrange-state {
+    width: 12rem;
+  }
+
+  .arrange-sort {
+    width: 11rem;
+  }
+
+  .arrange-count {
+    opacity: 0.9;
+  }
+}
+
+.tile-state {
+  margin-top: 8px;
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
 }

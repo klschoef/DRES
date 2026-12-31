@@ -12,12 +12,14 @@ export interface EvaluationStartDialogResult {
   participantsCanSeeHints: boolean;
   /** Whether the viewers show the winner animation when a task has ended (synchronous evaluations). */
   winnerAnimation: boolean;
-  /** Whether a user of the evaluation can be logged in once only: a later login ends the earlier one. */
-  singleLogin: boolean;
+  /** How many logins a user of the evaluation can have at the same time; 0 for any number. */
+  loginsPerUser: number;
   allowRepeatedTasks: boolean;
   shuffleTasks: boolean;
   limit: number;
 }
+
+import { LOGINS_PER_USER_HINT, LOGINS_PER_USER_OPTIONS, loginsPerUserOf } from '../../run/logins-per-user';
 
 @Component({
     selector: 'app-evaluation-start-dialog',
@@ -27,13 +29,16 @@ export interface EvaluationStartDialogResult {
 })
 export class EvaluationStartDialogComponent {
 
+  readonly loginsPerUserHint = LOGINS_PER_USER_HINT;
+  readonly loginsPerUserOptions = LOGINS_PER_USER_OPTIONS;
+
   form: FormGroup = new FormGroup({
     name: new FormControl('', {nonNullable: true}),
     type: new FormControl('', {nonNullable: true}),
     participantsCanView: new FormControl(true),
     participantsCanSeeHints: new FormControl(true),
     winnerAnimation: new FormControl(true),
-    singleLogin: new FormControl(true),
+    loginsPerUser: new FormControl(1),
     shuffleTasks: new FormControl(false),
     allowRepeatedTasks: new FormControl(false),
     limit: new FormControl(0, {nonNullable: true})
@@ -64,7 +69,7 @@ export class EvaluationStartDialogComponent {
         participantsCanView: this.form.get('participantsCanView').value,
         participantsCanSeeHints: this.form.get('participantsCanSeeHints').value !== false,
         winnerAnimation: this.form.get('winnerAnimation').value !== false,
-        singleLogin: this.form.get('singleLogin').value !== false,
+        loginsPerUser: loginsPerUserOf({ loginsPerUser: this.form.get('loginsPerUser').value }),
         allowRepeatedTasks: this.form.get('allowRepeatedTasks').value,
         shuffleTasks: this.form.get('shuffleTasks').value,
         limit: this.form.get('limit').value,

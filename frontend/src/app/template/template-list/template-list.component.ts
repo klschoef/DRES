@@ -153,7 +153,7 @@ export class TemplateListComponent implements AfterViewInit{
             participantCanView: r.participantsCanView,
             participantCanSeeHints: r.participantsCanSeeHints !== false,
             winnerAnimation: r.winnerAnimation !== false,
-            singleLogin: r.singleLogin !== false,
+            loginsPerUser: r.loginsPerUser ?? 1,
             shuffleTasks: r.shuffleTasks,
             allowRepeatedTasks: r.allowRepeatedTasks,
             limitSubmissionPreviews: r.limit

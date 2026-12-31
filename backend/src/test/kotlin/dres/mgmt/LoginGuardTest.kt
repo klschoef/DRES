@@ -408,6 +408,28 @@ class LoginGuardTest {
     }
 
     @Test
+    @DisplayName("a line that was cut off (the server was stopped while writing) does not take the next entry with it")
+    fun cutOffLine() {
+        val folder = Files.createTempDirectory("dres-login-log")
+        try {
+            LoginGuard.configure(5, 300, folder)
+            LoginGuard.record("aurora1", home, ApiLoginOutcome.SUCCESS, null, t0) { ApiRole.PARTICIPANT }
+            LoginGuard.close()
+            val file = folder.resolve("logins.jsonl")
+            Files.writeString(file, Files.readString(file) + "{\"id\":2,\"timest")
+            LoginGuard.configure(5, 300, folder)
+            assertEquals(1, LoginGuard.log().attempts.size)
+            LoginGuard.record("borealis2", home, ApiLoginOutcome.SUCCESS, null, t0 + 1000) { ApiRole.PARTICIPANT }
+            LoginGuard.close()
+            LoginGuard.configure(5, 300, folder)
+            assertEquals(listOf("borealis2", "aurora1"), LoginGuard.log().attempts.map { it.username })
+        } finally {
+            LoginGuard.reset()
+            Files.walk(folder).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+        }
+    }
+
+    @Test
     @DisplayName("what does not belong into the log is left out: control characters, and whatever is too long")
     fun cleanEntries() {
         LoginGuard.record("  eve\n\"}{\u0000name  ", home, ApiLoginOutcome.UNKNOWN_USER, "agent\r\nX-Injected: 1", t0)

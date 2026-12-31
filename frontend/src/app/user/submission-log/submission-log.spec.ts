@@ -1,4 +1,4 @@
-import { attemptsOf, describeAnswer, describeAnswers, describeTarget, formatPosition, resultLabel, resultOf, SubmissionLogEntry } from './submission-log';
+import { attemptsOf, canView, describeAnswer, describeAnswers, describeTarget, formatPosition, resultLabel, resultOf, SubmissionLogEntry } from './submission-log';
 
 describe('the submission log', () => {
   const entry = (overrides: Partial<SubmissionLogEntry> = {}): SubmissionLogEntry => ({ id: 1, timestamp: 1000, outcome: 'ACCEPTED', address: '192.0.2.10', ...overrides });
@@ -15,6 +15,22 @@ describe('the submission log', () => {
     expect(resultLabel(entry({ verdict: 'INDETERMINATE', verdictNow: 'CORRECT' }))).toBe('Awaiting verdict');
     /* An entry without a verdict (which the server does not send) is not displayed as anything it is not. */
     expect(resultOf(entry())).toBe('INDETERMINATE');
+  });
+
+  it('offers to show what was submitted where there is something to show: an item or a text that is not withheld', () => {
+    expect(canView(entry({ answers: [{ item: 'v_00123', start: 1000, end: 2000 }] }))).toBeTrue();
+    expect(canView(entry({ answers: [{ item: 'image_7' }] }))).toBeTrue();
+    expect(canView(entry({ answers: [{ text: 'a red car' }] }))).toBeTrue();
+    /* Also for an attempt that was rejected: the server looks the item up when asked. */
+    expect(canView(entry({ outcome: 'REJECTED', code: 412, answers: [{ item: 'v_00123' }] }))).toBeTrue();
+    expect(canView(entry({ answers: [{}, { text: 'second' }] }))).toBeTrue();
+    expect(canView(entry())).toBeFalse();
+    expect(canView(entry({ answers: [] }))).toBeFalse();
+    expect(canView(entry({ answers: [{ text: '   ' }] }))).toBeFalse();
+    expect(canView(entry({ answers: [{ start: 1, end: 2 }] }))).toBeFalse();
+    /* Withheld while a task with hidden results runs. */
+    expect(canView(entry({ hidden: true, answers: [{ item: 'v_00123' }] }))).toBeFalse();
+    expect(canView(null)).toBeFalse();
   });
 
   it('writes positions in a video as minutes, seconds and milliseconds', () => {

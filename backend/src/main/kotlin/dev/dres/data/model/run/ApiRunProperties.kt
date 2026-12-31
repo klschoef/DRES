@@ -37,18 +37,30 @@ data class ApiRunProperties (
      */
     val winnerAnimation: Boolean? = null,
     /**
-     * Whether a user of this evaluation (a member of one of its teams) can be logged in once only. This is the case
-     * unless it is switched off: when such a user logs in, the sessions of the earlier logins of that user are ended,
-     * so that the most recent login is the one that counts, and a client that was logged in before has to log in
-     * again (which in turn ends this one). Administrators are not affected, nor are judges and viewers, who are not
-     * members of teams. Switched off, a user can be logged in from any number of clients at the same time.
+     * The number of logins a user of this evaluation (a member of one of its teams) can have at the same time: 1 to
+     * [MAX_LOGINS_PER_USER], or [UNLIMITED_LOGINS] (0) for any number. When such a user logs in and has more logins
+     * than that, the sessions of the earliest ones are ended, so that the most recent logins are the ones that count;
+     * a client that was logged in before has to log in again (which in turn ends another one). Administrators are not
+     * affected, nor are judges and viewers, who are not members of teams.
      *
      * The server always states the value. A request that leaves it out does not change it (see [judgementOverlap]);
      * an evaluation that is created without it allows one login per user.
      */
-    val singleLogin: Boolean? = null
+    val loginsPerUser: Int? = null
 ) {
     companion object {
+        /** The value of [loginsPerUser] that stands for any number of logins. */
+        const val UNLIMITED_LOGINS = 0
+
+        /** The largest number of logins per user that can be set (apart from any number). */
+        const val MAX_LOGINS_PER_USER = 99
+
+        /** True, if the given value can be set as [loginsPerUser]. */
+        fun validLogins(value: Int?): Boolean = value == null || value in UNLIMITED_LOGINS..MAX_LOGINS_PER_USER
+
+        /** The given [loginsPerUser] as it is stored with an evaluation: any number of logins is -1, since 0 is what an evaluation has that was never set. */
+        fun storedLogins(value: Int): Int = if (value <= UNLIMITED_LOGINS) -1 else value.coerceAtMost(MAX_LOGINS_PER_USER)
+
         /** The smallest overlap (in percent) that can be set for automatic rating. */
         const val MIN_JUDGEMENT_OVERLAP = 50
     }

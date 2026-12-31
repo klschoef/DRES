@@ -1,6 +1,7 @@
 package dev.dres.mgmt.admin
 
 import dev.dres.api.rest.types.users.ApiLoginAttempt
+import dev.dres.run.audit.LogFiles
 import dev.dres.api.rest.types.users.ApiLoginLock
 import dev.dres.api.rest.types.users.ApiLoginLog
 import dev.dres.api.rest.types.users.ApiLoginOutcome
@@ -430,8 +431,14 @@ object LoginGuard {
                 Files.createDirectories(folder)
                 val file = folder.resolve(FILE_NAME)
                 this.written = if (Files.exists(file)) Files.size(file) else 0L
+                val cutOff = LogFiles.endsWithoutLineBreak(file)
                 writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
                 this.writer = writer
+                if (cutOff) {
+                    /* The last line was cut off (the server was stopped while writing): the new entry gets a line of its own. */
+                    writer.newLine()
+                    this.written += 1L
+                }
             }
             val line = this.json.encodeToString(attempt)
             writer.write(line)

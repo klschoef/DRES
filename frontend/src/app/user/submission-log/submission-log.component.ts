@@ -4,7 +4,11 @@ import { Subject, Subscription, timer } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 import { AppConfig } from '../../app.config';
 import { describeClient } from '../login-log/login-log';
-import { attemptsOf, describeAnswers, describeTarget, resultLabel, resultOf, SubmissionLog, SubmissionLogEntry, VERDICT_LABELS } from './submission-log';
+import { attemptsOf, canView, describeAnswers, describeTarget, resultLabel, resultOf, SubmissionLog, SubmissionLogEntry, VERDICT_LABELS } from './submission-log';
+
+import { MatDialog } from '@angular/material/dialog';
+import { SubmissionView, SubmissionViewDialogData } from '../../judgement/submission-view/submission-view';
+import { SubmissionViewDialogComponent } from '../../judgement/submission-view/submission-view-dialog.component';
 
 /**
  * The submission log for administrators: every attempt to submit, the latest first, with what has become of it (taken
@@ -49,7 +53,27 @@ export class SubmissionLogComponent implements OnInit, OnDestroy {
   private typing = new Subject<void>();
   private typed: Subscription | null = null;
 
-  constructor(private http: HttpClient, private config: AppConfig) {}
+  constructor(private http: HttpClient, private config: AppConfig, private dialog: MatDialog) {}
+
+  /** True, if there is something to look at for the entry. */
+  viewable(entry: SubmissionLogEntry): boolean {
+    return canView(entry);
+  }
+
+  /**
+   * Shows what was submitted with an entry, the way the judge view shows a submission: the segment of the video, the
+   * picture or the text. The server looks it up when asked (and says so, if there is nothing it can show).
+   */
+  view(entry: SubmissionLogEntry): void {
+    if (!canView(entry)) {
+      return;
+    }
+    const data: SubmissionViewDialogData = {
+      title: [entry.user, entry.task, describeAnswers(entry)[0]].filter((part) => !!part).join(' · '),
+      load: () => this.http.get<SubmissionView>(this.config.resolveApiUrl(`/submission/log/${entry.id}/view`), { withCredentials: true }),
+    };
+    this.dialog.open(SubmissionViewDialogComponent, { data, width: 'min(1100px, 96vw)', maxWidth: '96vw', maxHeight: '96vh', autoFocus: false, panelClass: 'submission-view-panel' });
+  }
 
   ngOnInit(): void {
     this.refresher = timer(0, SubmissionLogComponent.REFRESH_MS).subscribe((n) => {

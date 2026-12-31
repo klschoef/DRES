@@ -97,12 +97,20 @@ abstract class AbstractEvaluation(protected val store: TransientEntityStore, eva
 
 
     /**
-     * Flag indicating that a user of this evaluation can be logged in once only: a new login ends the earlier one (see
-     * ApiRunProperties); true unless switched off.
+     * The number of logins a user of this evaluation can have at the same time; 0 for any number (see
+     * ApiRunProperties.loginsPerUser). One login, unless set otherwise.
      */
-    var singleLogin: Boolean
-        get() = this.store.transactional (true) { !this.dbEvaluation.allowMultipleLogins }
-        internal set(value) { this.dbEvaluation.allowMultipleLogins = !value }
+    var loginsPerUser: Int
+        get() = this.store.transactional (true) {
+            val stored = this.dbEvaluation.maxLoginsPerUser
+            when {
+                stored > 0 -> stored
+                stored < 0 -> ApiRunProperties.UNLIMITED_LOGINS
+                this.dbEvaluation.allowMultipleLogins -> ApiRunProperties.UNLIMITED_LOGINS /* Set with the switch of the version before. */
+                else -> 1
+            }
+        }
+        internal set(value) { this.dbEvaluation.maxLoginsPerUser = ApiRunProperties.storedLogins(value) }
 
     /** Flag indicating that tasks can be repeated.*/
     override var allowRepeatedTasks: Boolean

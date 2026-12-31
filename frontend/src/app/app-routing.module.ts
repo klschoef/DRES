@@ -5,6 +5,7 @@ import { RunViewerComponent } from './viewer/run-viewer.component';
 import { ProfileComponent } from './user/profile/profile.component';
 import { AdminUserListComponent } from './user/admin-user-list/admin-user-list.component';
 import { LoginLogComponent } from './user/login-log/login-log.component';
+import { ChangeLogComponent } from './user/change-log/change-log.component';
 import { SubmissionLogComponent } from './user/submission-log/submission-log.component';
 import { JudgementViewerComponent } from './judgement/judgement-viewer.component';
 import { JudgementOverviewComponent } from './judgement/judgement-overview.component';
@@ -131,6 +132,11 @@ const routes: Routes = [
   {
     path: 'user/logins',
     component: LoginLogComponent,
+    canActivate: [canActivateAdministrator]
+  },
+  {
+    path: 'changes',
+    component: ChangeLogComponent,
     canActivate: [canActivateAdministrator]
   },
   {

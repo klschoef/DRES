@@ -66,7 +66,20 @@
         <td class="sl-submitted">
           <span class="sl-hidden" *ngIf="entry.hidden; else submitted" matTooltip="The task hides its results (HIDDEN_RESULTS) until it ends">Hidden until the task ends</span>
           <ng-template #submitted>
-            <div class="sl-answer" *ngFor="let line of answers(entry)">{{ line }}</div>
+            <div class="sl-answers">
+              <div class="sl-answer" *ngFor="let line of answers(entry)">{{ line }}</div>
+            </div>
+            <!-- Shows what was submitted: the segment of the video, the picture or the text, as the judge view does. -->
+            <button
+              mat-stroked-button
+              class="sl-view"
+              *ngIf="viewable(entry)"
+              (click)="view(entry)"
+              matTooltip="Shows what was submitted: the segment of the video, the picture or the text"
+              [attr.aria-label]="'View what ' + (entry.user || 'somebody') + ' has submitted'"
+            >
+              <mat-icon>visibility</mat-icon> View
+            </button>
           </ng-template>
         </td>
         <td class="sl-result">

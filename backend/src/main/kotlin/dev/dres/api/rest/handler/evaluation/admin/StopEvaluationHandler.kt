@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -60,6 +62,7 @@ class StopEvaluationHandler : AbstractEvaluationAdminHandler(), PostRestHandler<
                 AccessManager.userIdForSession(ctx.sessionToken())!!,
                 ctx.sessionToken()
             )
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.STOPPED, evaluationManager.id, evaluationManager.name, "Evaluation", "terminated")
             return SuccessStatus("Evaluation $evaluationId was successfully stopped.")
         } catch (e: IllegalStateException) {
             throw ErrorStatusException(

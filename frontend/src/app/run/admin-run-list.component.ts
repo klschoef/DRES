@@ -66,8 +66,8 @@ export class AdminRunListComponent extends AbstractRunListComponent implements A
    */
   public toggleParticipantHints(row: RunInfoWithState) {
     const on = !this.participantsSeeHints(row);
-    /* The list may be a few seconds old: the automatic rating of judgements, the winner animation and one login per user are left out, so that the server keeps what is set. */
-    const properties = { ...row.runProperties, participantCanSeeHints: on, judgementOverlap: undefined, winnerAnimation: undefined, singleLogin: undefined } as ApiRunProperties;
+    /* The list may be a few seconds old: the automatic rating of judgements, the winner animation and the number of logins per user are left out, so that the server keeps what is set. */
+    const properties = { ...row.runProperties, participantCanSeeHints: on, judgementOverlap: undefined, winnerAnimation: undefined, loginsPerUser: undefined } as ApiRunProperties;
     this.runAdminService.patchApiV2EvaluationAdminByEvaluationIdProperties(row.id, properties).subscribe(
       () => {
         this.refreshSubject.next();

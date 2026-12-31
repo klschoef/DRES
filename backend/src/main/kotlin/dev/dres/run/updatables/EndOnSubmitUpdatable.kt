@@ -1,5 +1,7 @@
 package dev.dres.run.updatables
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.evaluation.ApiEvaluationState
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
@@ -61,7 +63,9 @@ class EndOnSubmitUpdatable(private val manager: InteractiveRunManager) : Updatab
 
                             /* If all teams have reached the limit, end the task. */
                             if (teams.all { it.value >= limit }) {
+                                val task = try { this.manager.currentTaskTemplate(context).name } catch (e: Exception) { "?" }
                                 this.manager.abortTask(context)
+                                ChangeLog.evaluation(null, ApiChangeAction.STOPPED, this.manager.id, this.manager.name, "Task '$task'", "ended: all teams have their correct submissions")
                             }
                         }
                     }

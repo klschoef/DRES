@@ -1,5 +1,7 @@
 package dev.dres.run
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
 import dev.dres.api.rest.types.ViewerInfo
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
@@ -21,7 +23,7 @@ import dev.dres.data.model.template.task.options.Defaults.VIEWER_TIMEOUT_DEFAULT
 import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.RunManager.Companion.MAXIMUM_RUN_LOOP_ERROR_COUNT
 import dev.dres.run.audit.AuditLogSource
-import dev.dres.mgmt.admin.SingleLogin
+import dev.dres.mgmt.admin.LoginLimit
 import dev.dres.run.audit.AuditLogger
 import dev.dres.run.audit.SubmissionLog
 import dev.dres.run.eventstream.EventStreamProcessor
@@ -83,7 +85,7 @@ class InteractiveSynchronousRunManager(
             this.evaluation.participantCanSeeHints,
             this.evaluation.judgementOverlap,
             this.evaluation.winnerAnimation,
-            this.evaluation.singleLogin
+            this.evaluation.loginsPerUser
         )
 
     /** [EvaluationId] of this [InteractiveSynchronousRunManager]. */
@@ -228,12 +230,12 @@ class InteractiveSynchronousRunManager(
             this.evaluation.participantCanSeeHints = properties.participantCanSeeHints
             properties.judgementOverlap?.let { this.evaluation.judgementOverlap = it } /* Left out: unchanged. */
             properties.winnerAnimation?.let { this.evaluation.winnerAnimation = it } /* Left out: unchanged. */
-            properties.singleLogin?.let { this.evaluation.singleLogin = it } /* Left out: unchanged. */
+            properties.loginsPerUser?.let { this.evaluation.loginsPerUser = it } /* Left out: unchanged. */
         }
         /* With automatic rating by overlap: rate what is in the queues now; later submissions and verdicts are handled as they arrive. */
         this.judgementValidators.forEach { it.rateOverlapping() }
-        /* With one login per user: of the logins there are now, the latest of each user is kept; later logins are handled as they arrive. */
-        SingleLogin.enforce(this)
+        /* With a limit of the logins per user: of the logins there are now, the latest of each user are kept; later logins are handled as they arrive. */
+        LoginLimit.enforce(this)
     }
 
     /**
@@ -673,8 +675,8 @@ class InteractiveSynchronousRunManager(
             }
         }
 
-        /* With one login per user: of the logins there are now, the latest of each user is kept; later logins are handled as they arrive. */
-        SingleLogin.enforce(this)
+        /* With a limit of the logins per user: of the logins there are now, the latest of each user are kept; later logins are handled as they arrive. */
+        LoginLimit.enforce(this)
 
         /** Add this InteractiveSynchronousRunManager as a listener for changes to the data store. */
         this.store.addListener(this)
@@ -779,6 +781,7 @@ class InteractiveSynchronousRunManager(
                 if (timeLeft <= 0) {
                     task.end()
                     AuditLogger.taskEnd(this.id, this.evaluation.currentTaskRun!!.taskId, AuditLogSource.INTERNAL, null)
+                    ChangeLog.evaluation(null, ApiChangeAction.STOPPED, this.id, this.name, "Task '${task.template.name}'", "ended: its time is over")
                     EventStreamProcessor.event(TaskEndEvent(this.id, task.taskId))
 
 //                    /* Enqueue WS message for sending */

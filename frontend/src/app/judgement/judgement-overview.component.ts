@@ -11,11 +11,16 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { of, Subject, Subscription, timer } from 'rxjs';
-import { catchError, exhaustMap, startWith, switchMap } from 'rxjs/operators';
+import { Observable, of, Subject, Subscription, timer } from 'rxjs';
+import { catchError, exhaustMap, map, startWith, switchMap } from 'rxjs/operators';
 import { ApiJudgementHistoryTask, ApiJudgementOverviewEntry, ApiVerdictStatus, EvaluationAdministratorService } from '../../../openapi';
 import { ConfirmationDialogComponent, ConfirmationDialogComponentData } from '../shared/confirmation-dialog/confirmation-dialog.component';
 import { describeSubmission, JudgementReplay, outcomeClass, outcomeLabel, outcomeNote, OverviewTile, ReplayEvent, span } from './judgement-replay';
+
+import { arrangeTiles, OVERVIEW_SORTS, OVERVIEW_STATES, OverviewSort, OverviewState } from './judgement-overview-arrange';
+import { SubmissionView, SubmissionViewDialogData, SubmissionViewDialogResult } from './submission-view/submission-view';
+import { SubmissionViewDialogComponent } from './submission-view/submission-view-dialog.component';
+import { MatInputModule } from '@angular/material/input';
 
 /**
  * The judgement overview for administrators: one tile per submission that is in judgement, with the user who has
@@ -38,6 +43,7 @@ import { describeSubmission, JudgementReplay, outcomeClass, outcomeLabel, outcom
     MatButtonModule,
     MatButtonToggleModule,
     MatFormFieldModule,
+    MatInputModule,
     MatIconModule,
     MatSelectModule,
     MatSlideToggleModule,
@@ -76,7 +82,18 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
   message: string | null = null;
 
   mode: 'live' | 'replay' = 'live';
+  /** The tiles that are shown: those that match the filter, in the chosen order. */
   tiles: OverviewTile[] = [];
+  /** All submissions that are in judgement, in the order of their arrival. */
+  private allTiles: OverviewTile[] = [];
+
+  /* Sorting and filtering. */
+  readonly sorts = OVERVIEW_SORTS;
+  readonly states = OVERVIEW_STATES;
+  sort: OverviewSort = 'arrival';
+  descending = false;
+  filter = '';
+  state: OverviewState = 'all';
   /** Numbers that go with the tiles. */
   waiting = 0;
   withJudge = 0;
@@ -142,7 +159,7 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.stop();
+    this.halt();
   }
 
   /** Switches between the live overview and the replay. */
@@ -168,7 +185,7 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
   // ------------------------------------------------------------------------------------------------ live
 
   private startLive() {
-    this.stop();
+    this.halt();
     this.mode = 'live';
     this.message = null;
     this.show([], 0, 0);
@@ -184,7 +201,7 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
                 /* The evaluation has ended: what is left is the replay. */
                 this.active = false;
                 this.message = 'The evaluation is not running anymore.';
-                this.stop();
+                this.halt();
                 this.show([], 0, 0);
               } else {
                 this.message = `The server does not answer (${err?.error?.description ?? err?.status ?? 'no answer'}).`;
@@ -352,7 +369,7 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
    * @param taskId The ID of the task; the most recent one with a history if null (or unknown).
    */
   private startReplay(taskId: string | null) {
-    this.stop();
+    this.halt();
     this.mode = 'replay';
     this.message = null;
     this.replay = null;
@@ -475,15 +492,21 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
   // ------------------------------------------------------------------------------------------------ display
 
   private show(tiles: OverviewTile[], submissions: number, verdicts: number) {
-    this.tiles = tiles;
+    this.allTiles = tiles;
     this.submissions = submissions;
     this.verdicts = verdicts;
     this.waiting = tiles.filter((t) => !t.verdict && !t.judge).length;
     this.withJudge = tiles.filter((t) => !t.verdict && !!t.judge).length;
     this.judges = Array.from(new Set(tiles.filter((t) => !t.verdict && !!t.judge).map((t) => t.judge))).sort();
+    this.arrange();
+  }
 
-    /* Only submissions that still wait for their verdict stay selected. */
-    const pending = new Set(tiles.filter((t) => this.canSelect(t)).map((t) => t.id));
+  /** Sorts and filters the tiles as chosen; called whenever the tiles or the choice have changed. */
+  arrange() {
+    this.tiles = arrangeTiles(this.allTiles, this.sort, this.descending, this.filter, this.state);
+
+    /* Only submissions that are on display and still wait for their verdict stay selected. */
+    const pending = new Set(this.tiles.filter((t) => this.canSelect(t)).map((t) => t.id));
     this.selectable = pending.size;
     this.selected.forEach((id) => {
       if (!pending.has(id)) {
@@ -495,11 +518,82 @@ export class JudgementOverviewComponent implements OnInit, OnDestroy {
     }
   }
 
-  private stop() {
+  private halt() {
     this.liveSub?.unsubscribe();
     this.liveSub = null;
     this.liveTiles = [];
     this.pause();
+  }
+
+  /** The number of submissions in judgement, of which [tiles] are shown. */
+  get inJudgement(): number {
+    return this.allTiles.length;
+  }
+
+  /** True, if not everything is shown, or not in the order of arrival. */
+  get arranged(): boolean {
+    return this.sort !== 'arrival' || this.descending || this.state !== 'all' || this.filter.trim().length > 0;
+  }
+
+  /** Shows everything again, in the order of arrival. */
+  resetArrangement() {
+    this.sort = 'arrival';
+    this.descending = false;
+    this.filter = '';
+    this.state = 'all';
+    this.arrange();
+  }
+
+  toggleDirection() {
+    this.descending = !this.descending;
+    this.arrange();
+  }
+
+  /** What the button for the direction says: for the order of arrival, which end is first. */
+  get directionHint(): string {
+    if (this.sort === 'arrival') {
+      return this.descending ? 'The latest first (click for the earliest first)' : 'The earliest first (click for the latest first)';
+    }
+    return this.descending ? 'Descending (click for ascending)' : 'Ascending (click for descending)';
+  }
+
+  sortHint(): string {
+    return this.sorts.find((s) => s.value === this.sort)?.hint ?? '';
+  }
+
+  // ------------------------------------------------------------------------------------------------ looking at a submission
+
+  /**
+   * Opens a submission the way the judge view shows it: the description of the task and the segment of the video
+   * (or the picture, or the text). In the live overview, a submission that waits for its verdict can be rated there.
+   */
+  view(tile: OverviewTile, event?: Event) {
+    /* The click is for the button, not for the tile it is on (which it would select). */
+    event?.stopPropagation();
+    event?.preventDefault();
+    const data: SubmissionViewDialogData = {
+      title: `${tile.user} · ${tile.task} · ${describeSubmission(tile)}`,
+      load: () => this.service.getApiV2EvaluationAdminByEvaluationIdJudgeViewByAnswerSetId(this.runId, tile.id) as Observable<SubmissionView>,
+      rate:
+        this.mode === 'live' && this.active
+          ? (verdict) => this.service.postApiV2EvaluationAdminByEvaluationIdJudgeVerdict(this.runId, { answerSets: [tile.id], verdict }).pipe(map((status) => status?.description ?? 'Done.'))
+          : undefined,
+    };
+    this.dialog
+      .open(SubmissionViewDialogComponent, { data, width: 'min(1100px, 96vw)', maxWidth: '96vw', maxHeight: '96vh', autoFocus: false, panelClass: 'submission-view-panel' })
+      .afterClosed()
+      .subscribe((result: SubmissionViewDialogResult | undefined) => {
+        if (result?.rated) {
+          this.selected.delete(tile.id);
+          this.snackBar.open(result.message, null, { duration: 5000 });
+          this.refresh.next();
+        }
+      });
+  }
+
+  /** Keys on the button are for the button, not for the tile it is on. */
+  stop(event: Event) {
+    event.stopPropagation();
   }
 
   trackTile(index: number, tile: OverviewTile) {

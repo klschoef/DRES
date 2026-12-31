@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.template
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.template.ApiCreateEvaluation
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -49,6 +51,7 @@ class CreateEvaluationTemplateHandler : AbstractEvaluationTemplateHandler(), Pos
         }
 
         val template = TemplateManager.createEvaluationTemplate(createRequest.name, createRequest.description)
+        ChangeLog.template(ChangeLog.userOf(ctx), ApiChangeAction.CREATED, template.id, template.name, "Template")
 
         return SuccessStatus("Evaluation template with ID ${template.id} was created successfully.")
     }

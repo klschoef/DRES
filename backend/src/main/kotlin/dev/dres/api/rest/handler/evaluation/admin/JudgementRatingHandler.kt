@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
 import dev.dres.api.rest.types.judgement.ApiJudgementRating
@@ -98,6 +100,9 @@ class JudgementRatingHandler : AbstractEvaluationAdminHandler(), PostRestHandler
             decided += result.decided
             ignored += result.ignored
             result.tokens.forEach { AuditLogger.judgement(manager.id, validator, it, rating.verdict, AuditLogSource.REST, ctx.sessionToken()) }
+        }
+        if (decided > 0) {
+            ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.MODIFIED, manager.id, manager.name, "Verdict", "$decided submission(s) in judgement rated as ${rating.verdict.name} from the judgement overview")
         }
         return SuccessStatus(describe(rating.verdict, selected.size, decided - ignored, ignored))
     }

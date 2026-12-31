@@ -10,7 +10,7 @@ import dev.dres.api.rest.types.users.ApiLoginOutcome
 import dev.dres.api.rest.types.users.ApiUser
 import dev.dres.data.model.admin.Password
 import dev.dres.mgmt.admin.LoginGuard
-import dev.dres.mgmt.admin.SingleLogin
+import dev.dres.mgmt.admin.LoginLimit
 import dev.dres.mgmt.admin.UserManager
 import dev.dres.run.audit.AuditLogSource
 import dev.dres.run.audit.AuditLogger
@@ -110,7 +110,7 @@ class LoginHandler() : RestHandler, PostRestHandler<ApiUser> {
         AuditLogger.login(loginRequest.username, AuditLogSource.REST, sessionToken)
 
         /* One login per user: for the users of an evaluation that is set that way, this login ends the earlier ones of the user. */
-        SingleLogin.afterLogin(user, sessionToken, address)
+        LoginLimit.afterLogin(user, sessionToken, address)
 
         //explicitly set cookie on login
         ctx.cookie(AccessManager.SESSION_COOKIE_NAME, sessionToken, AccessManager.SESSION_COOKIE_LIFETIME)

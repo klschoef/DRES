@@ -31,11 +31,13 @@
       <mat-checkbox formControlName="winnerAnimation"> Winner animation at the end of a task </mat-checkbox>
     </p>
 
-    <p
-      style="width: 100%"
-      matTooltip="A user of this evaluation (a member of one of its teams) can be logged in once only: when the user logs in again, from another computer, browser or tool, the earlier login ends and that client has to log in again. A viewer in a browser and a retrieval tool that log in separately with the same user count as two logins. Administrators, judges and viewers are not affected. Switched off, a user can be logged in from any number of clients at the same time. Can be changed later in the settings of the evaluation (synchronous evaluations)."
-    >
-      <mat-checkbox formControlName="singleLogin"> One login per user (the latest login counts) </mat-checkbox>
+    <p style="width: 100%">
+      <mat-form-field style="width: 100%" [matTooltip]="loginsPerUserHint + ' Can be changed later in the settings of the evaluation (synchronous evaluations).'">
+        <mat-label>Number of logins per user</mat-label>
+        <mat-select formControlName="loginsPerUser">
+          <mat-option *ngFor="let option of loginsPerUserOptions" [value]="option.value">{{ option.label }}</mat-option>
+        </mat-select>
+      </mat-form-field>
     </p>
 
     <p style="width: 100%" matTooltip="Whether a task can be started multiple times.">

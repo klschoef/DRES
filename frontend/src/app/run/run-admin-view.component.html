@@ -72,14 +72,18 @@
             >
               Winner animation at the end of a task
             </mat-checkbox>
-            <mat-checkbox
-              class="single-login-toggle"
-              [checked]="singleLoginOf(current)"
-              (change)="setSingleLogin($event, singleLoginOf(current))"
-              matTooltip="A user of this evaluation (a member of one of its teams) can be logged in once only: when the user logs in again, from another computer, browser or tool, the earlier login ends and that client has to log in again. A viewer in a browser and a retrieval tool that log in separately with the same user count as two logins. Administrators, judges and viewers are not affected. Switched off, a user can be logged in from any number of clients at the same time. The logins that are ended are listed in the login log."
-            >
-              One login per user (the latest login counts)
-            </mat-checkbox>
+            <p class="logins-per-user-label">Number of logins per user:</p>
+            <mat-form-field class="logins-per-user" subscriptSizing="dynamic">
+              <mat-select
+                class="logins-per-user-select"
+                aria-label="Number of logins per user"
+                [value]="loginsPerUserOf(current)"
+                (selectionChange)="setLoginsPerUser($event, loginsPerUserOf(current))"
+                [matTooltip]="loginsPerUserHint"
+              >
+                <mat-option *ngFor="let option of loginsPerUserOptions(loginsPerUserOf(current))" [value]="option.value">{{ option.label }}</mat-option>
+              </mat-select>
+            </mat-form-field>
           </mat-card-content>
         </mat-card>
       </ng-container>

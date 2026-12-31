@@ -70,6 +70,15 @@
   align-items: flex-start;
 }
 
+/* As the other selection box of this page: its label above it, the box as wide as the card. */
+.settings-card .logins-per-user-label {
+  margin: 0.75rem 0 0.25rem 0;
+}
+
+.settings-card .logins-per-user {
+  width: 100%;
+}
+
 .judgement-overlap-label {
   margin: 0.5rem 0 0.25rem 0;
 }

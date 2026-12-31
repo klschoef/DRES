@@ -1,0 +1,72 @@
+<div class="cl-header">
+  <app-back-button></app-back-button>
+  <h1>Change Log</h1>
+  <div class="cl-spacer"></div>
+  <mat-form-field appearance="fill" class="cl-filter" subscriptSizing="dynamic">
+    <mat-label>Filter</mat-label>
+    <input matInput type="text" [(ngModel)]="filterValue" (ngModelChange)="filterChanged()" (keyup.enter)="refresh()" placeholder="User, template, evaluation, task …" />
+    <button *ngIf="filterValue" matSuffix mat-icon-button aria-label="Clear" (click)="clearFilter()">
+      <mat-icon>close</mat-icon>
+    </button>
+  </mat-form-field>
+  <mat-button-toggle-group class="cl-kind" [(ngModel)]="kind" (ngModelChange)="refresh()" aria-label="Which changes are shown">
+    <mat-button-toggle value="ALL">All</mat-button-toggle>
+    <mat-button-toggle value="TEMPLATE" matTooltip="Changes of evaluation templates only">Templates</mat-button-toggle>
+    <mat-button-toggle value="EVALUATION" matTooltip="Changes of evaluations (runs) only">Evaluations</mat-button-toggle>
+  </mat-button-toggle-group>
+  <mat-slide-toggle class="cl-toggle cl-auto" [(ngModel)]="autoRefresh" matTooltip="Fetch the log every five seconds">Auto refresh</mat-slide-toggle>
+  <mat-form-field appearance="fill" class="cl-limit" subscriptSizing="dynamic">
+    <mat-label>Show</mat-label>
+    <mat-select [(ngModel)]="limit" (ngModelChange)="refresh()">
+      <mat-option *ngFor="let n of limits" [value]="n">last {{ n }}</mat-option>
+    </mat-select>
+  </mat-form-field>
+  <button mat-icon-button aria-label="Refresh" matTooltip="Refresh" (click)="refresh()">
+    <mat-icon>refresh</mat-icon>
+  </button>
+</div>
+
+<p class="cl-error" *ngIf="error">{{ error }}</p>
+<p class="cl-rule" *ngIf="log">
+  Who has changed what, the latest first: evaluation templates (tasks, task types and groups, teams, judges and viewers that were added, modified or deleted) and
+  evaluations (created, started and stopped, tasks started and stopped, settings and verdicts changed). The server keeps the last {{ log.total }} changes.
+</p>
+
+<div class="cl-entries" *ngIf="log">
+  <h2>
+    Changes
+    <span class="cl-count">
+      {{ rows.length }} shown<ng-container *ngIf="log.matching > rows.length"> of {{ log.matching }} {{ filtered ? 'that match' : 'kept by the server' }}</ng-container>
+    </span>
+  </h2>
+  <table class="cl-table">
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>User</th>
+        <th>Template or evaluation</th>
+        <th>Change</th>
+        <th>Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr *ngFor="let change of rows; trackBy: trackChange" class="cl-change" [ngClass]="['cl-' + change.kind, 'cl-' + change.action]" [attr.aria-label]="sentence(change)">
+        <td class="cl-time">{{ change.timestamp | date: 'yyyy-MM-dd HH:mm:ss' }}</td>
+        <td class="cl-user" [class.cl-server]="automatic(change)" [matTooltip]="automatic(change) ? 'The server did this by itself' : ''">{{ user(change) }}</td>
+        <td class="cl-target">
+          <span class="cl-kind-chip">{{ kindOf(change) }}</span>
+          <a *ngIf="link(change) as to; else plain" class="cl-name" [routerLink]="to" [title]="'Open the template ' + (change.target || '')">{{ change.target || '–' }}</a>
+          <ng-template #plain><span class="cl-name" [title]="change.target || ''">{{ change.target || '–' }}</span></ng-template>
+        </td>
+        <td class="cl-what">
+          <span class="cl-chip">{{ action(change) }}</span>
+          <span class="cl-subject">{{ change.what }}</span>
+        </td>
+        <td class="cl-details">{{ change.details }}</td>
+      </tr>
+      <tr *ngIf="rows.length === 0" class="cl-empty">
+        <td colspan="5">{{ filtered ? 'No change matches.' : 'Nothing has been changed since the log was started.' }}</td>
+      </tr>
+    </tbody>
+  </table>
+</div>

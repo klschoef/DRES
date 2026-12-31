@@ -1,5 +1,7 @@
 package dev.dres.api.rest.handler.evaluation.admin
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
 import dev.dres.api.rest.handler.PostRestHandler
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
@@ -72,6 +74,7 @@ class NextTaskHandler : AbstractEvaluationAdminHandler(),
 
         return try {
             if (evaluationManager.next(rac)) {
+                ChangeLog.evaluation(ChangeLog.userOf(ctx), ApiChangeAction.SWITCHED, evaluationManager.id, evaluationManager.name, "Task '${evaluationManager.currentTaskTemplate(rac).name}'", "next task")
                 SuccessStatus(
                     "Task for evaluation $evaluationId was successfully moved to '${
                         evaluationManager.currentTaskTemplate(

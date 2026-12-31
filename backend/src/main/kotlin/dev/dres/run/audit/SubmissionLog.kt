@@ -431,6 +431,14 @@ object SubmissionLog {
         return ApiSubmissionLog(result, matching, snapshot.size, accepted, rejected, now)
     }
 
+    /**
+     * Returns the entry with the given number, as it is by now.
+     *
+     * @return The entry; null, if the log does not have it (anymore).
+     */
+    @Synchronized
+    fun entry(id: Long): ApiSubmissionLogEntry? = this.entries.firstOrNull { it.entry.id == id }?.entry
+
     /** Hands everything that is not in the file of the log yet to the file, and closes it. Called when the server stops. */
     @Synchronized
     fun close() {
@@ -577,8 +585,14 @@ object SubmissionLog {
                     Files.createDirectories(this.folder)
                     val file = this.folder.resolve(FILE_NAME)
                     this.bytes = if (Files.exists(file)) Files.size(file) else 0L
+                    val cutOff = LogFiles.endsWithoutLineBreak(file)
                     writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
                     this.writer = writer
+                    if (cutOff) {
+                        /* The last line was cut off (the server was stopped while writing): the new entry gets a line of its own. */
+                        writer.newLine()
+                        this.bytes += 1L
+                    }
                 }
                 val line = json.encodeToString(entry)
                 writer.write(line)

@@ -1,5 +1,7 @@
 package dev.dres.run
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
 import dev.dres.api.rest.AccessManager
 import dev.dres.api.rest.types.ViewerInfo
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
@@ -20,7 +22,7 @@ import dev.dres.data.model.template.team.DbTeam
 import dev.dres.data.model.template.team.TeamId
 import dev.dres.run.RunManager.Companion.MAXIMUM_RUN_LOOP_ERROR_COUNT
 import dev.dres.run.audit.AuditLogSource
-import dev.dres.mgmt.admin.SingleLogin
+import dev.dres.mgmt.admin.LoginLimit
 import dev.dres.run.audit.AuditLogger
 import dev.dres.run.audit.SubmissionLog
 import dev.dres.run.exceptions.IllegalRunStateException
@@ -77,7 +79,7 @@ class InteractiveAsynchronousRunManager(
             this.evaluation.participantCanSeeHints,
             this.evaluation.judgementOverlap,
             this.evaluation.winnerAnimation,
-            this.evaluation.singleLogin
+            this.evaluation.loginsPerUser
         )
 
     private val teamIds = this.evaluation.template.teams.asSequence().map { it.teamId }.toList()
@@ -678,8 +680,8 @@ class InteractiveAsynchronousRunManager(
             }
         }
 
-        /* With one login per user: of the logins there are now, the latest of each user is kept; later logins are handled as they arrive. */
-        SingleLogin.enforce(this)
+        /* With a limit of the logins per user: of the logins there are now, the latest of each user are kept; later logins are handled as they arrive. */
+        LoginLimit.enforce(this)
 
         /** Add this InteractiveAsynchronousRunManager as a listener for changes to the data store. */
         this.store.addListener(this)
@@ -773,6 +775,10 @@ class InteractiveAsynchronousRunManager(
                         if (timeLeft <= 0) {
                             task.end()
                             AuditLogger.taskEnd(this.id, task.taskId, AuditLogSource.INTERNAL, null)
+                            ChangeLog.evaluation(
+                                null, ApiChangeAction.STOPPED, this.id, this.name, "Task '${task.template.name}'",
+                                "ended for team '${this.template.teams.find { it.id == teamId }?.name ?: teamId}': its time is over"
+                            )
 
 //                        /* Enqueue WS message for sending */
 //                        RunExecutor.broadcastWsMessage(

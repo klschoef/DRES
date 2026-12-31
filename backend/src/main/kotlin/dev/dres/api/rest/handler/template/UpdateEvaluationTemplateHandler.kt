@@ -1,5 +1,9 @@
 package dev.dres.api.rest.handler.template
 
+import dev.dres.api.rest.types.system.ApiChangeAction
+import dev.dres.run.audit.ChangeLog
+import dev.dres.mgmt.admin.UserManager
+import dev.dres.mgmt.TemplateChanges
 import dev.dres.api.rest.handler.PatchRestHandler
 import dev.dres.api.rest.types.template.ApiEvaluationTemplate
 import dev.dres.api.rest.types.status.ErrorStatus
@@ -62,6 +66,17 @@ class UpdateEvaluationTemplateHandler :
             TemplateManager.updateTemplate(apiValue)
         } catch (e: IllegalArgumentException) {
             throw ErrorStatusException(404, e.message ?: "", ctx)
+        }
+
+        /* For the change log: what is different now (tasks, teams and so on that were added, modified or deleted). */
+        try {
+            val user = ChangeLog.userOf(ctx)
+            val now = System.currentTimeMillis()
+            TemplateChanges.between(existing, apiValue) { id -> UserManager.get(id = id)?.username }.forEach {
+                ChangeLog.template(user, it.action, apiValue.id, apiValue.name, it.what, it.details, now)
+            }
+        } catch (e: Exception) {
+            /* The template is saved; that the change could not be described must not make the request fail. */
         }
 
         return SuccessStatus("Evaluation template with ID ${apiValue.id} was updated successfully.")

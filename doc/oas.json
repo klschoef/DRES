@@ -1925,6 +1925,88 @@
         "security" : [ ]
       }
     },
+    "/api/v2/evaluation/admin/{evaluationId}/judge/view/{answerSetId}" : {
+      "get" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Returns a submission of the evaluation by the ID of its answer set, with its media items, so that it can be looked at as in the judge view. This is a method for administrators.",
+        "operationId" : "getApiV2EvaluationAdminByEvaluationIdJudgeViewByAnswerSetId",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "answerSetId",
+          "in" : "path",
+          "description" : "The ID of the answer set.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiSubmissionView"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/evaluation/admin/{evaluationId}/judge/verdict" : {
       "post" : {
         "tags" : [ "Evaluation Administrator" ],
@@ -4960,6 +5042,69 @@
         "security" : [ ]
       }
     },
+    "/api/v2/change/log" : {
+      "get" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Returns the change log: the most recent changes of evaluation templates and of evaluations, with who made them and when. This is a method for administrators.",
+        "operationId" : "getApiV2ChangeLog",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "description" : "The number of entries to return at most (the most recent ones that match), up to 5000. Default: 500.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "filter",
+          "in" : "query",
+          "description" : "Only entries that contain this text (user, name of the template or evaluation, what was changed, details).",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "kind",
+          "in" : "query",
+          "description" : "TEMPLATE for changes of evaluation templates only, EVALUATION for changes of evaluations only.",
+          "required" : false,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiChangeLog"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/logout" : {
       "get" : {
         "tags" : [ "User" ],
@@ -5920,6 +6065,79 @@
           },
           "401" : {
             "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
+    "/api/v2/submission/log/{id}/view" : {
+      "get" : {
+        "tags" : [ "Submission" ],
+        "summary" : "Returns what was submitted with an entry of the submission log, with its media items, so that it can be looked at. This is a method for administrators.",
+        "operationId" : "getApiV2SubmissionLogByIdView",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "description" : "The number of the entry of the submission log.",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiSubmissionView"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Forbidden",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -7346,6 +7564,75 @@
           }
         },
         "required" : [ "username" ]
+      },
+      "ApiChangeKind" : {
+        "type" : "string",
+        "enum" : [ "TEMPLATE", "EVALUATION" ]
+      },
+      "ApiChangeAction" : {
+        "type" : "string",
+        "enum" : [ "CREATED", "ADDED", "MODIFIED", "DELETED", "STARTED", "STOPPED", "SWITCHED" ]
+      },
+      "ApiChange" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "timestamp" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/ApiChangeKind"
+          },
+          "action" : {
+            "$ref" : "#/components/schemas/ApiChangeAction"
+          },
+          "user" : {
+            "type" : "string"
+          },
+          "targetId" : {
+            "type" : "string"
+          },
+          "target" : {
+            "type" : "string"
+          },
+          "what" : {
+            "type" : "string"
+          },
+          "details" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "timestamp", "kind", "action", "what" ]
+      },
+      "ApiChangeLog" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "changes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiChange"
+            }
+          },
+          "matching" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "now" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "changes", "matching", "total", "now" ]
       },
       "ApiCollectionIssue" : {
         "type" : "object",
@@ -8827,6 +9114,50 @@
         },
         "required" : [ "entries", "matching", "total", "accepted", "rejected", "now" ]
       },
+      "ApiSubmissionView" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "evaluationId" : {
+            "type" : "string"
+          },
+          "evaluation" : {
+            "type" : "string"
+          },
+          "taskId" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          },
+          "taskDescription" : {
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
+          },
+          "team" : {
+            "type" : "string"
+          },
+          "timestamp" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "answerSet" : {
+            "$ref" : "#/components/schemas/ApiAnswerSet"
+          },
+          "verdict" : {
+            "$ref" : "#/components/schemas/ApiVerdictStatus"
+          },
+          "waiting" : {
+            "type" : "boolean"
+          },
+          "note" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "evaluationId", "answerSet" ]
+      },
       "ApiVerdictStatus" : {
         "type" : "string",
         "enum" : [ "CORRECT", "WRONG", "INDETERMINATE", "UNDECIDABLE" ]
@@ -9881,8 +10212,9 @@
           "winnerAnimation" : {
             "type" : "boolean"
           },
-          "singleLogin" : {
-            "type" : "boolean"
+          "loginsPerUser" : {
+            "type" : "integer",
+            "format" : "int32"
           }
         },
         "required" : [ "participantCanView", "shuffleTasks", "allowRepeatedTasks", "limitSubmissionPreviews" ]

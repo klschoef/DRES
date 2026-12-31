@@ -18,6 +18,7 @@ import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { FormsModule } from "@angular/forms";
 import { RouterModule } from '@angular/router';
 import { JudgementOwnComponent } from './judgement-own.component';
+import { SubmissionViewDialogComponent } from './submission-view/submission-view-dialog.component';
 
 @NgModule({
   declarations: [
@@ -26,6 +27,7 @@ import { JudgementOwnComponent } from './judgement-own.component';
     JudgementDialogComponent,
     JudgementVotingViewerComponent,
     JudgementOwnComponent,
+    SubmissionViewDialogComponent,
   ],
   imports: [
     CommonModule,
@@ -43,6 +45,6 @@ import { JudgementOwnComponent } from './judgement-own.component';
     FormsModule,
     RouterModule
   ],
-  exports: [JudgementViewerComponent],
+  exports: [JudgementViewerComponent, SubmissionViewDialogComponent],
 })
 export class JudgementModule {}

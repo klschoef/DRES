@@ -4,6 +4,7 @@ import dev.dres.api.cli.Cli
 import dev.dres.api.cli.OpenApiCommand
 import dev.dres.api.rest.RestApi
 import dev.dres.run.audit.JudgementHistory
+import dev.dres.run.audit.ChangeLog
 import dev.dres.run.audit.SubmissionLog
 import dev.dres.data.model.admin.DbRole
 import dev.dres.data.model.admin.DbUser
@@ -118,6 +119,7 @@ object DRES {
         UserManager.init(store)
         LoginGuard.configure(CONFIG.loginMaxAttempts, CONFIG.loginLockSeconds, AUDIT_LOG_ROOT)
         SubmissionLog.configure(AUDIT_LOG_ROOT)
+        ChangeLog.configure(AUDIT_LOG_ROOT)
         /*
          * The files of the two logs are completed also when DRES is stopped from outside (e.g., by the service manager,
          * which sends a signal) and not with 'quit': what they have counted but not written yet would be lost otherwise.
@@ -125,6 +127,7 @@ object DRES {
         Runtime.getRuntime().addShutdownHook(Thread({
             LoginGuard.close()
             SubmissionLog.close()
+            ChangeLog.close()
         }, "LogCloser"))
         MediaCollectionManager.init(store)
         MediaCollectionMaintenance.init(store) { CONFIG.cache.ffmpegPath() }
@@ -160,6 +163,7 @@ object DRES {
         JudgementHistory.stop()
         LoginGuard.close()
         SubmissionLog.close()
+        ChangeLog.close()
         AuditLogger.stop()
     }
 
