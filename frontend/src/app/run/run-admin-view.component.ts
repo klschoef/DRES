@@ -39,7 +39,7 @@ export class RunAdminViewComponent {
   runId: Observable<string>;
   run: Observable<CombinedRun>;
 
-  /** The choices for the automatic rating of submissions in the judgement queue (overlap in percent). */
+  /** The choices for the automatic rating of submissions whose segment a judge has rated, in the queue and on arrival (overlap in percent). */
   readonly judgementOverlapOptions = [
     { value: 100, label: 'equal segments only' },
     { value: 95, label: 'at least 95 % overlap' },
@@ -245,7 +245,7 @@ export class RunAdminViewComponent {
     return item.viewersId;
   }
 
-  /** The overlap (in percent) from which submissions in the judgement queue are rated automatically; 100: only equal segments. */
+  /** The overlap (in percent) from which submissions are rated automatically, those in the judgement queue and those that arrive later; 100: only equal segments. */
   public judgementOverlapOf(run: CombinedRun): number {
     return this.chosenJudgementOverlap ?? run?.info?.properties?.judgementOverlap ?? 100;
   }
@@ -276,7 +276,7 @@ export class RunAdminViewComponent {
           this.snackBar.open(
             overlap >= 100
               ? 'Only submissions of exactly the same segment share a verdict.'
-              : `Submissions in the queue that overlap at least ${overlap} % with a rated segment now receive its verdict automatically.`,
+              : `Submissions that overlap at least ${overlap} % with a rated segment receive its verdict automatically: those in the queue now, and those that arrive later.`,
             null,
             { duration: 5000 }
           );

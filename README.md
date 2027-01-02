@@ -345,8 +345,9 @@ task is prepared once for all viewers, so that a video hint does not have to be 
 
 If the server is stopped (or crashes) while a task is running, the task continues after the restart with the time that
 was left: its duration is extended by the time the server was not running. Everybody has to log in again. The
-submissions that wait for a judge are in the queue again; the judges cannot change verdicts from before the restart
-anymore. For a known-item search task, note what this means for the points: the share of the time that enters the
+submissions that wait for a judge are in the queue again, and what the judges have decided before the restart holds
+for the submissions that arrive after it (see _Verdicts of judges hold for the whole task_ below); the judges cannot
+change verdicts from before the restart anymore. For a known-item search task, note what this means for the points: the share of the time that enters the
 score is calculated with the extended duration, and the time the server was down counts as time that has passed. A
 correct submission right after the restart therefore receives fewer points than one right before the server stopped
 (by 500 x downtime / new duration). The tasks with judges (AVS) are not scored by time.
@@ -428,6 +429,40 @@ from somebody who was not logged in), the dialog says so and lists what the clie
 there.
 
 A request that cannot be read as a submission is now answered with `400` (it used to be `500`).
+
+#### Verdicts of judges hold for the whole task
+
+In a task with judges (ad-hoc search, question answering), a judge decides about a _segment_ (or an answer text), not
+about a single submission. The verdict holds for every submission of that segment in the task:
+
+* the submissions of the segment that **wait in the queue** receive it together with the one the judge has seen, and
+* every submission of the segment that **arrives later** receives it on arrival, without a judge (the client is
+  told the verdict in the answer to the submission; the judgement overview and the history of the judgement list it
+  as rated automatically).
+
+_Automatically rate submissions, waiting and future ones, with_ in the admin view of a synchronous evaluation says
+which segments count as the same: _equal segments only_ (the default), or segments of the same video that overlap
+_at least 95 %_ or _at least 90 %_. The overlap is the part two segments have in common, as a share of the longer
+one, so a short segment inside a long one does not overlap much with it, and submissions of a single time (start =
+end) only count if they are equal. The setting can be changed at any time; what waits in the queue is rated at once
+with the new setting. Some details:
+
+* A verdict is taken over from a segment **a judge has rated** (or an administrator in the judgement overview), not
+  from one that has itself taken a verdict over: verdicts do not wander from segment to segment.
+* If a segment overlaps enough with two judged segments whose verdicts differ, a judge decides.
+* A segment that is with a judge while an overlapping one is rated is left to that judge. If it comes back to the
+  queue without a verdict (the judge has not decided in time), it takes the verdict over then and is not handed
+  out again.
+* The rules for the number of submissions per member and for repeated items apply to verdicts that are taken over as
+  they do to verdicts of judges.
+* **After a restart of the server** the verdicts are known again, also in the middle of a task: the server reads
+  them from the stored submissions of the task and from the history of its judgement when it loads the task (the log
+  says for how many segments). A submission that waited for a judge while its verdict became known receives it then.
+  Submissions that a rule has ignored say nothing about their segment. Where an administrator has changed the
+  verdicts of single submissions so that those of one segment differ, the segment keeps the verdict from judgement.
+  Evaluations from before there was a history of the judgement are restored from the stored submissions alone.
+* The verdicts hold for the task as it runs. A task that is started again (_Repeated tasks_) is a new run, whose
+  segments are judged anew.
 
 #### Judgement overview
 

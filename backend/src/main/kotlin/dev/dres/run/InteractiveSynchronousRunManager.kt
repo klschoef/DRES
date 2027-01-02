@@ -177,13 +177,12 @@ class InteractiveSynchronousRunManager(
             }
         }
 
-        /** Trigger score updates and re-enqueue pending submissions for judgement (if any). */
+        /*
+         * Re-enqueue the submissions that wait for a verdict (if any), in the order of their arrival. Those whose
+         * verdict is known by now receive it here (see BasicJudgementValidator.restore).
+         */
         this.evaluation.taskRuns.forEach { task ->
-            task.getDbSubmissions().forEach { sub ->
-                sub.answerSets.filter { v -> v.status eq DbVerdictStatus.INDETERMINATE }.asSequence().forEach {
-                    task.validator.validate(it)
-                }
-            }
+            task.pendingAnswerSets().forEach { task.validator.validate(it) }
         }
     }
 

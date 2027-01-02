@@ -6,6 +6,7 @@ import dev.dres.api.rest.types.template.tasks.ApiTaskTemplate
 import dev.dres.data.model.run.interfaces.Run
 import dev.dres.data.model.run.interfaces.TaskRun
 import dev.dres.data.model.submissions.DbAnswerSet
+import dev.dres.data.model.submissions.DbVerdictStatus
 import dev.dres.data.model.submissions.DbSubmission
 import dev.dres.data.model.template.TemplateId
 import dev.dres.data.model.template.task.TaskTemplateId
@@ -170,6 +171,19 @@ abstract class AbstractTask(
     }.mapDistinct {
         it.submission
     }.asSequence()
+
+    /**
+     * Returns the [DbAnswerSet]s of this [AbstractTask] that wait for a verdict, in the order of their submission.
+     * Requires an ongoing transaction.
+     *
+     * This goes from the task to its answer sets and looks at the status of each. Asking the database for the
+     * waiting answer sets of one submission after the other takes much longer: every such question makes it go
+     * through the answer sets of all evaluations that wait for a verdict.
+     */
+    fun pendingAnswerSets(): List<DbAnswerSet> = this.dbTask.answerSets.asSequence()
+        .filter { it.status == DbVerdictStatus.INDETERMINATE }
+        .sortedBy { it.submission.timestamp }
+        .toList()
 
     /** Map of [TeamGroupId] to [TeamAggregatorImpl]. */
     val teamGroupAggregators: Map<TeamGroupId, TeamAggregatorImpl> by lazy {

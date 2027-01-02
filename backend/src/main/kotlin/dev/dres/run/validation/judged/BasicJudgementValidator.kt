@@ -158,6 +158,13 @@ open class BasicJudgementValidator(
     /** Helper structure to keep track when a request needs to be re-scheduled */
     private val timeouts = mutableListOf<Pair<Long, String>>()
 
+    /**
+     * The [ItemRange]s that have come back from a judge without a verdict (see [checkTimeOuts]) and have not been
+     * looked at since: with automatic rating by overlap, a verdict that was given while they were with their judge may
+     * hold for them (see [nextInternal]).
+     */
+    private val returned = LinkedHashSet<ItemRange>()
+
     /** Internal map of known [ItemRange]s to associated [DbVerdictStatus]. */
     private val cache: MutableMap<ItemRange, DbVerdictStatus> = ConcurrentHashMap()
 
@@ -264,6 +271,111 @@ open class BasicJudgementValidator(
     init {
         knownCorrectRanges.forEach { this.cache[it] = DbVerdictStatus.CORRECT; this.sources[it] = null }
         knownWrongRanges.forEach { this.cache[it] = DbVerdictStatus.WRONG; this.sources[it] = null }
+    }
+
+    /**
+     * Tells this validator what has been decided for its task so far.
+     *
+     * A validator remembers the verdicts it has seen being given: a submission that arrives later receives the
+     * verdict of its segment or, with automatic rating by overlap, that of a judged segment that overlaps enough. A
+     * validator that is created for a task that has submissions already (the server has been restarted) has seen
+     * nothing. With this, it knows the verdicts again, so that judges are not asked about a segment a second time.
+     *
+     * The verdicts are those of the stored answer sets. The history of the judgement of the task, if there is one,
+     * tells how each of them came about. That matters in three places:
+     *
+     * - A verdict of a judge is passed on to segments that overlap enough; a verdict that was itself taken over is not
+     *   (see [sources]). Without a history, every segment with a verdict passes it on.
+     * - An answer set that a rule has ignored is undecidable like one that a judge has left undecided, but it says
+     *   nothing about its segment. Without a history, an undecidable answer set only counts as a verdict where no such
+     *   rule is in place. The answer sets a rule has ignored are remembered as such again (see [ignoredByRule]).
+     * - Where an administrator has changed the verdicts of single submissions, so that those of a segment differ, the
+     *   segment keeps the verdict it has from judgement. Without a history, such a segment has no verdict that is
+     *   known: a judge decides about the next submission of it.
+     *
+     * Answer sets that still wait for a verdict are left alone; whoever creates the validator hands them to
+     * [validate] again. The verdicts judges can still revise (see [judged]) are not restored: their tokens are gone.
+     *
+     * Called before anybody else uses the validator. Requires an ongoing transaction.
+     *
+     * @param answerSets The stored answer sets of the task.
+     * @param history The history of the judgement of the task in its order; empty if there is none.
+     * @return The number of segments whose verdict is known from this.
+     */
+    fun restore(answerSets: Sequence<DbAnswerSet>, history: List<JudgementRecord> = emptyList()): Int = this.updateLock.write {
+        /* What has set the verdict of an answer set last, and which answer sets a judge has judged. */
+        val last = HashMap<AnswerSetId, JudgementRecord>()
+        val byJudge = HashSet<AnswerSetId>()
+        for (record in history) {
+            when (record.type) {
+                JudgementRecordType.VERDICT -> record.answerSets.forEach { last[it] = record; byJudge.add(it) }
+                JudgementRecordType.AUTOMATIC,
+                JudgementRecordType.REVISED,
+                JudgementRecordType.IGNORED -> record.answerSets.forEach { last[it] = record }
+                /* The answer set waits for a verdict (again, if a changed verdict has brought it back). */
+                JudgementRecordType.QUEUED -> record.answerSets.forEach { last.remove(it) }
+                else -> { /* Who has looked at what says nothing about verdicts. */ }
+            }
+        }
+
+        /* The stored answer sets by segment, as validate() sees them. */
+        class Stored(val id: AnswerSetId, val status: ApiVerdictStatus)
+        val segments = LinkedHashMap<ItemRange, MutableList<Stored>>()
+        for (answerSet in answerSets) {
+            val range = try {
+                ItemRange(answerSet.answers.firstOrNull() ?: continue)
+            } catch (e: Exception) {
+                continue /* An answer without what a segment is made of. */
+            }
+            segments.getOrPut(range) { mutableListOf() }.add(Stored(answerSet.id, answerSet.status.toApi()))
+        }
+
+        val rules = this.ignoreRepeatedItems || this.memberLimit != null
+        var known = 0
+        var passedOn = 0
+        for ((range, stored) in segments) {
+            if (this.cache.containsKey(range)) continue /* Known from the task itself. */
+
+            /* The answer sets whose verdict says something about the segment. */
+            val decided = ArrayList<Stored>()
+            for (entry in stored) {
+                val how = last[entry.id]
+                when (entry.status) {
+                    ApiVerdictStatus.CORRECT,
+                    ApiVerdictStatus.WRONG -> decided.add(entry)
+                    ApiVerdictStatus.UNDECIDABLE -> when {
+                        how?.type == JudgementRecordType.IGNORED -> this.ignoredByRule.add(entry.id)
+                        how != null && how.verdict == ApiVerdictStatus.UNDECIDABLE -> decided.add(entry)
+                        how == null && !rules -> decided.add(entry)
+                        else -> { /* A rule or a judge: not known, so it says nothing. */ }
+                    }
+                    else -> { /* It waits for a verdict. */ }
+                }
+            }
+            if (decided.isEmpty()) continue
+            var verdicts = decided.map { it.status }.toSet()
+            if (verdicts.size > 1) {
+                /* An administrator has changed single submissions: the segment has the verdict it has from judgement. */
+                verdicts = decided.filter { entry ->
+                    last[entry.id]?.let { (it.type == JudgementRecordType.VERDICT || it.type == JudgementRecordType.AUTOMATIC) && it.verdict == entry.status } ?: false
+                }.map { it.status }.toSet()
+            }
+            val verdict = verdicts.singleOrNull() ?: continue
+            this.cache[range] = verdict.toDb()
+            known++
+            /* A verdict of a judge is passed on by overlap; so is one of which the history knows nothing. */
+            if (decided.any { it.id in byJudge } || decided.none { last.containsKey(it.id) }) {
+                this.sources[range] = null
+                passedOn++
+            }
+        }
+        if (known > 0 || this.ignoredByRule.isNotEmpty()) {
+            LOGGER.info(
+                "Judgement of task '${this.taskTemplate.name}': the verdicts of $known segment(s) are known again ($passedOn of them can be taken over by segments that overlap enough); " +
+                    "${this.ignoredByRule.size} submission(s) are known to have been ignored by a rule."
+            )
+        }
+        known
     }
 
     /** The most recent verdicts of this [BasicJudgementValidator], oldest first. */
@@ -458,6 +570,23 @@ open class BasicJudgementValidator(
     /** See [next]. The caller holds the lock of the evaluation: an entry whose verdict is known by now receives it here. */
     private fun nextInternal(judge: String?): Pair<String, ApiAnswerSet>? = this.updateLock.write {
         checkTimeOuts()
+
+        /*
+         * With automatic rating by overlap, a judged segment that overlaps enough says what the verdict is. That is
+         * looked at when a submission arrives and when a segment is judged, but a segment that is with a judge at
+         * that time is left to that judge. If it comes back without a verdict, it takes the verdict over now, wherever
+         * it is in the queue, instead of going to a judge once more.
+         */
+        if (this.returned.isNotEmpty()) {
+            val back = this.returned.toList()
+            this.returned.clear()
+            val presented = this.waiting.values.map { it.second }.toSet()
+            for (range in back) {
+                if (range in presented || this.cache[range] != null || this.queuedItemRanges[range].isNullOrEmpty()) continue
+                this.takeOver(range)
+            }
+        }
+
         var remaining = this.queue.size
         while (remaining-- > 0) {
             val polled = this.queue.poll() ?: break
@@ -473,6 +602,11 @@ open class BasicJudgementValidator(
             val known = this.cache[range]
             if (known != null) {
                 this.resolve(range, known)
+                continue
+            }
+
+            /* Nothing is handed to a judge for which a judged segment that overlaps enough says what the verdict is (see above). */
+            if (this.takeOver(range)) {
                 continue
             }
 
@@ -504,6 +638,43 @@ open class BasicJudgementValidator(
             return@write token to answerSet
         }
         null
+    }
+
+    /**
+     * With automatic rating by overlap: makes an entry of the queue take over the verdict of a judged segment it
+     * overlaps with enough (see [sourceFor]), if there is one.
+     *
+     * The caller must hold the write lock; the entry of the range is not with a judge. It leaves the queue, unless
+     * some of its answer sets are not in the database yet (see [settle]).
+     *
+     * @param range The [ItemRange] of the entry.
+     * @return True, if the entry has taken a verdict over, so that there is nothing to judge.
+     */
+    private fun takeOver(range: ItemRange): Boolean {
+        /* The usual case needs no transaction: only equal segments share a verdict, or nothing has been judged. */
+        if (this.sources.isEmpty() || this.threshold() >= 100 || range.length <= 0L) return false
+        var source: ItemRange? = null
+        var verdict: DbVerdictStatus? = null
+        var apiVerdict: ApiVerdictStatus? = null
+        var result: Rated? = null
+        val ignored = this.store.transactional {
+            val withdrawn = mutableListOf<AnswerSetId>()
+            val from = this.sourceFor(range, this.threshold()) ?: return@transactional withdrawn
+            val known = this.cache[from] ?: return@transactional withdrawn
+            source = from
+            verdict = known
+            apiVerdict = known.toApi()
+            result = this.rate(range, known, withdrawn)
+            withdrawn
+        }
+        val rated = result ?: return false
+        val taken = verdict ?: return false
+        this.settle(range, taken, source?.let { this.sources[it] }?.let { token -> this.judged[token] }, rated.missing)
+        this.note(JudgementRecordType.AUTOMATIC, rated.rated, verdict = apiVerdict)
+        this.note(JudgementRecordType.REMOVED, rated.others - ignored.toSet())
+        this.note(JudgementRecordType.IGNORED, ignored)
+        this.dequeue(ignored)
+        return true
     }
 
     /**
@@ -1394,6 +1565,7 @@ open class BasicJudgementValidator(
         this.waiting.clear()
         this.holders.clear()
         this.queue.clear()
+        this.returned.clear()
     }
 
     /**
@@ -1407,6 +1579,7 @@ open class BasicJudgementValidator(
             holders.remove(it.second)
             if (submission != null) {
                 queue.offer(submission)
+                this.returned.add(submission.second)
                 this.note(JudgementRecordType.RETURNED, this.queuedItemRanges[submission.second] ?: listOf(submission.first))
             }
         }

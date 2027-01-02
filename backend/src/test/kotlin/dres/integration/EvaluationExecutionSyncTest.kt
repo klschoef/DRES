@@ -1,7 +1,18 @@
 package dres.integration
 
+import dev.dres.DRES
 import dev.dres.run.validation.judged.BasicJudgementValidator
 import dev.dres.api.rest.types.evaluation.ApiTaskStatus
+import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
+import dev.dres.data.model.admin.DbUser
+import dev.dres.data.model.media.DbMediaItem
+import dev.dres.data.model.submissions.DbAnswer
+import dev.dres.data.model.submissions.DbAnswerSet
+import dev.dres.data.model.submissions.DbAnswerType
+import dev.dres.data.model.submissions.DbSubmission
+import dev.dres.data.model.submissions.DbVerdictStatus
+import dev.dres.data.model.template.team.DbTeam
+import dev.dres.run.audit.JudgementHistory
 import dev.dres.data.model.run.DbEvaluationType
 import dev.dres.data.model.run.DbTask
 import dev.dres.data.model.run.DbTaskStatus
@@ -9,12 +20,14 @@ import dev.dres.data.model.run.InteractiveSynchronousEvaluation
 import dev.dres.data.model.template.task.DbTaskTemplate
 import dev.dres.data.model.template.task.options.DbScoreOption
 import dev.dres.data.model.template.task.options.DbTargetOption
+import kotlinx.dnq.query.asSequence
 import kotlinx.dnq.query.eq
 import kotlinx.dnq.query.filter
 import kotlinx.dnq.query.first
 import kotlinx.dnq.query.size
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
 import java.util.UUID
 
 /**
@@ -267,6 +280,97 @@ class EvaluationExecutionSyncTest : AbstractDresIntegrationTest() {
         reloaded.goTo(1)
         assertDoesNotThrow { createISTaskRun(reloaded, tmplId1, prepare = true) }
         assertEquals(2, reloaded.taskRuns.size)
+    }
+
+    /** Stores a submission of the segment [start, start + 10 s] of the video for the task; it waits for a verdict. */
+    private fun storeSubmission(task: DbTask, team: DbTeam, user: DbUser, video: DbMediaItem, start: Long, timestamp: Long): DbAnswerSet = store.transactional {
+        val submission = DbSubmission.new {
+            this.timestamp = timestamp
+            this.team = team
+            this.user = user
+        }
+        val answerSet = DbAnswerSet.new {
+            this.submission = submission
+            this.status = DbVerdictStatus.filter { it.description eq "INDETERMINATE" }.first()
+            this.task = task
+        }
+        DbAnswer.new {
+            this.answerSet = answerSet
+            this.type = DbAnswerType.filter { it.description eq "TEMPORAL" }.first()
+            this.item = video
+            this.start = start
+            this.end = start + 10_000L
+        }
+        answerSet
+    }
+
+    @Test
+    fun `reloading an evaluation brings back what the judges have decided for a task`() {
+        try {
+            DRES.AUDIT_LOG_ROOT
+        } catch (e: UninitializedPropertyAccessException) {
+            DRES.AUDIT_LOG_ROOT = Files.createTempDirectory("dres-test-audit-")
+        }
+        val col = createTestCollection()
+        val template = createTemplateShell("sync-known-${UUID.randomUUID()}", teamCount = 2)
+        val group = addTaskTypeAndGroup(template, "AVS", "AVS", "AVS", "JUDGEMENT")
+        addTask(template, group, col, "Judge-Task")
+        val dbEval = createEvaluation(template, "sync-known-run-${UUID.randomUUID()}", "INTERACTIVE_SYNCHRONOUS")
+        val eval = store.transactional { InteractiveSynchronousEvaluation(store, dbEval) }
+        store.transactional { eval.start() }
+        val tmplId = store.transactional(true) { eval.getCurrentTaskTemplate().id!! }
+        val team = store.transactional(true) { dbEval.template.teams.asSequence().first() }
+        val video = store.transactional(true) { col.items.asSequence().first { it.name == "video1" } }
+        val users = (1..5).map { createTestUser("known-$it-${UUID.randomUUID().toString().take(6)}") }
+        fun status(answerSet: DbAnswerSet) = store.transactional(true) { answerSet.status.description }
+
+        val task = createISTaskRun(eval, tmplId, prepare = true)
+        store.transactional { task.start() }
+        val dbTask = store.transactional(true) { DbTask.filter { it.id eq task.taskId }.first() }
+        val validator = task.validator as BasicJudgementValidator
+
+        /* Three segments are submitted; a judge rates the first two, the third one waits (it arrived last, but is stored first among those that wait). */
+        val a = storeSubmission(dbTask, team, users[0], video, 0L, 10L).also { validator.validate(it) }
+        val b = storeSubmission(dbTask, team, users[1], video, 20_000L, 20L).also { validator.validate(it) }
+        val late = storeSubmission(dbTask, team, users[2], video, 60_000L, 40L)
+        val early = storeSubmission(dbTask, team, users[3], video, 40_000L, 30L)
+        validator.validate(early)
+        validator.validate(late)
+        validator.judge(validator.next()!!.first, ApiVerdictStatus.CORRECT)
+        validator.judge(validator.next()!!.first, ApiVerdictStatus.WRONG)
+        assertEquals(listOf("CORRECT", "WRONG", "INDETERMINATE", "INDETERMINATE"), listOf(a, b, early, late).map { status(it) })
+        JudgementHistory.flush()
+
+        /* Simulates a restart of DRES: the evaluation is loaded again, and with it the task and its validator. */
+        val reloaded = store.transactional { InteractiveSynchronousEvaluation(store, eval.dbEvaluation) }
+        val again = reloaded.taskRuns.single()
+        assertEquals(task.taskId, again.taskId)
+        val restored = again.validator as BasicJudgementValidator
+        assertNotSame(validator, restored)
+
+        /* What waits for a verdict is found through the task, in the order of submission; the run manager hands it to the validator again. */
+        val waiting = store.transactional(true) { again.pendingAnswerSets().map { it.id } }
+        assertEquals(store.transactional(true) { listOf(early.id, late.id) }, waiting)
+        store.transactional(true) { again.pendingAnswerSets() }.forEach { restored.validate(it) }
+        assertEquals(2, restored.pending)
+
+        /* A submission of a segment that was judged before the restart receives its verdict on arrival. */
+        val c = storeSubmission(dbTask, team, users[4], video, 0L, 50L).also { restored.validate(it) }
+        val d = storeSubmission(dbTask, team, users[4], video, 20_000L, 60L).also { restored.validate(it) }
+        assertEquals(listOf("CORRECT", "WRONG"), listOf(c, d).map { status(it) })
+        assertEquals(2, restored.pending)
+        assertEquals(store.transactional(true) { early.id }, restored.next()!!.second.id)
+
+        /* A task that is started again is a new run: its segments are judged anew. */
+        store.transactional { again.end() }
+        val repeated = createISTaskRun(reloaded, tmplId, prepare = true)
+        val fresh = repeated.validator as BasicJudgementValidator
+        val dbRepeated = store.transactional(true) { DbTask.filter { it.id eq repeated.taskId }.first() }
+        val e = storeSubmission(dbRepeated, team, users[0], video, 0L, 70L).also { fresh.validate(it) }
+        assertEquals("INDETERMINATE", status(e))
+        assertEquals(1, fresh.pending)
+        assertTrue(store.transactional(true) { repeated.pendingAnswerSets().map { it.id } } == store.transactional(true) { listOf(e.id) })
+        JudgementHistory.delete(store.transactional(true) { dbEval.id })
     }
 
     // ── Scoreboard ─────────────────────────────────────────────────────────────

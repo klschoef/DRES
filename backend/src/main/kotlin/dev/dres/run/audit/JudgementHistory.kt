@@ -5,6 +5,7 @@ import dev.dres.api.rest.types.judgement.ApiJudgementHistoryEvent
 import dev.dres.api.rest.types.judgement.ApiJudgementHistoryTask
 import dev.dres.api.rest.types.judgement.ApiJudgementHistoryType
 import dev.dres.run.validation.interfaces.JudgementRecord
+import dev.dres.run.validation.interfaces.JudgementRecordType
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
@@ -118,6 +119,24 @@ object JudgementHistory {
         val file = this.file(evaluationId, taskId) ?: return emptyList()
         this.flush()
         return this.read(file)
+    }
+
+    /**
+     * Returns the history of the judgement of a task as the [JudgementRecord]s it was recorded from (without the
+     * descriptions of the submissions): what a validator needs in order to know again what has been decided for its
+     * task, after a restart of the server.
+     *
+     * @param evaluationId The ID of the evaluation.
+     * @param taskId The ID of the task.
+     * @return The records in their order; empty if there is no history.
+     */
+    fun records(evaluationId: String, taskId: String): List<JudgementRecord> = this.events(evaluationId, taskId).mapNotNull { event ->
+        val type = try {
+            JudgementRecordType.valueOf(event.type.name)
+        } catch (e: IllegalArgumentException) {
+            return@mapNotNull null
+        }
+        JudgementRecord(type, event.timestamp, event.answerSets, null, event.judge, event.verdict)
     }
 
     /**

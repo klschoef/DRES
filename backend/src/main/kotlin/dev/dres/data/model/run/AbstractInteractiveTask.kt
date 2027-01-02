@@ -13,6 +13,7 @@ import dev.dres.run.validation.judged.BasicVoteValidator
 import dev.dres.run.validation.judged.ItemRange
 import jetbrains.exodus.database.TransientEntityStore
 import kotlinx.dnq.query.*
+import org.slf4j.LoggerFactory
 
 /**
  * An abstract [DbTask] implementation for interactive [DbTask], i.e. [DbTask]s that rely on human interaction, such as [DbSubmission]s
@@ -21,6 +22,10 @@ import kotlinx.dnq.query.*
  * @version 1.0.0
  */
 abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask) : AbstractTask(store, task, TaskSubmissions.FULL_RELOAD_MS) {
+
+    companion object {
+        private val LOGGER = LoggerFactory.getLogger(AbstractInteractiveTask::class.java)
+    }
 
 
     /** The total duration in seconds of this task. Usually determined by the [DbTaskTemplate] but can be adjusted! */
@@ -72,7 +77,7 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
                         overlapThreshold = { (this.evaluationRun as? AbstractEvaluation)?.judgementOverlap ?: 100 },
                         recorder = recorder,
                         lock = lock
-                    )
+                    ).also { this.restoreVerdicts(it, task, evaluationId, taskId) }
                 }
 
                 DbTargetOption.VOTE -> {
@@ -85,10 +90,29 @@ abstract class AbstractInteractiveTask(store: TransientEntityStore, task: DbTask
                         template.taskGroup.type.configurations.query(DbConfiguredOption::key.startsWith("${targetOption.description}."))
                             .asSequence().associate { it.key to it.value }
                     BasicVoteValidator(template.toApi(), this.store, template.taskGroup.type.toApi(), knownCorrectRanges = knownRanges, parameters = parameters, recorder = recorder, lock = lock)
+                        .also { this.restoreVerdicts(it, task, evaluationId, taskId) }
                 }
 
                 else -> throw IllegalStateException("The provided target option ${targetOption.description} is not supported by interactive tasks.")
             }
+        }
+    }
+
+    /**
+     * Tells the validator of a task that has submissions already, i.e., of a task that is loaded after a restart of
+     * the server, what has been decided for the task so far (see [BasicJudgementValidator.restore]): submissions that
+     * arrive from now on receive the verdicts that are known for their segments, as they would have without the
+     * restart. A task that is new has nothing to be known. Requires an ongoing transaction.
+     *
+     * Whatever goes wrong here must not keep the task from loading: the validator then starts without the verdicts,
+     * and judges decide again.
+     */
+    private fun restoreVerdicts(validator: BasicJudgementValidator, task: DbTask, evaluationId: String, taskId: String) {
+        try {
+            if (task.answerSets.isEmpty) return
+            validator.restore(task.answerSets.asSequence(), JudgementHistory.records(evaluationId, taskId))
+        } catch (e: Exception) {
+            LOGGER.warn("The verdicts of task $taskId of evaluation $evaluationId could not be restored for its judgement: ${e.message}", e)
         }
     }
 

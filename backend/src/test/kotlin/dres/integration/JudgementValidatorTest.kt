@@ -4,6 +4,7 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import dev.dres.DRES
 import dev.dres.api.rest.types.evaluation.submission.ApiAnswerSet
 import dev.dres.api.rest.types.evaluation.submission.ApiVerdictStatus
+import dev.dres.api.rest.types.template.tasks.ApiTaskTemplate
 import dev.dres.api.rest.types.template.tasks.ApiTaskType
 import dev.dres.api.rest.types.template.tasks.options.ApiHintOption
 import dev.dres.api.rest.types.template.tasks.options.ApiScoreOption
@@ -52,7 +53,11 @@ import java.util.UUID
  */
 class JudgementValidatorTest : AbstractDresIntegrationTest() {
 
-    private class Fixture(val task: DbTask, val team: DbTeam, val user: DbUser, val video: DbMediaItem, val validator: BasicJudgementValidator, val records: MutableList<JudgementRecord>, val lock: Any)
+    private class Fixture(
+        val task: DbTask, val team: DbTeam, val user: DbUser, val video: DbMediaItem, val validator: BasicJudgementValidator, val records: MutableList<JudgementRecord>, val lock: Any,
+        /** What a validator for the task is made of, for the one that is created when the server is restarted (see [restart]). */
+        val template: ApiTaskTemplate? = null, val type: ApiTaskType? = null, val overlap: () -> Int = { 100 }
+    )
 
     /** Handing out a judgement request is written to the audit log, which needs a folder. */
     @BeforeAll
@@ -88,7 +93,27 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         val records = Collections.synchronizedList(mutableListOf<JudgementRecord>())
         /* The lock of the evaluation: the server holds it while it processes a submission, the validator takes it for verdicts. */
         val lock = Any()
-        return Fixture(task, team, user, video, BasicJudgementValidator(apiTemplate, store, type, overlapThreshold = overlap, recorder = { records.add(it) }, lock = lock), records, lock)
+        return Fixture(task, team, user, video, BasicJudgementValidator(apiTemplate, store, type, overlapThreshold = overlap, recorder = { records.add(it) }, lock = lock), records, lock, apiTemplate, type, overlap)
+    }
+
+    /**
+     * The server is restarted: the task gets a new validator, which has seen nothing of what was decided. As the
+     * server does when it loads the task, the validator is told what has been decided so far, and the answer sets that
+     * still wait for a verdict are handed to it again in the order of their arrival.
+     *
+     * @param history The history of the judgement the server finds: what was recorded so far, or nothing (null).
+     * @param restore False, to leave the validator without what has been decided, as it was before it could be told.
+     */
+    private fun restart(f: Fixture, history: List<JudgementRecord>? = f.records.toList(), restore: Boolean = true, overlap: () -> Int = f.overlap): Fixture {
+        val validator = BasicJudgementValidator(f.template!!, store, f.type!!, overlapThreshold = overlap, recorder = { f.records.add(it) }, lock = f.lock)
+        if (restore) {
+            store.transactional(true) { validator.restore(f.task.answerSets.asSequence(), history ?: emptyList()) }
+        }
+        val waiting = store.transactional(true) {
+            f.task.answerSets.asSequence().filter { it.status.description == "INDETERMINATE" }.sortedBy { it.submission.timestamp }.toList()
+        }
+        waiting.forEach { validator.validate(it) }
+        return Fixture(f.task, f.team, f.user, f.video, validator, f.records, f.lock, f.template, f.type, overlap)
     }
 
     /** Creates a submission of [user] for the segment [start, start + length] of the video that waits for a verdict. Requires a transaction. */
@@ -1471,5 +1496,493 @@ class JudgementValidatorTest : AbstractDresIntegrationTest() {
         assertTrue(event.revised)
         assertEquals(ApiVerdictStatus.WRONG, event.verdict)
         assertTrue(event.id > f.validator.events.first().id)
+    }
+
+    /* ------------------------------------------------------------------ after a restart of the server */
+
+    @Test
+    fun `without being told, a validator knows nothing of what was decided before a restart`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L, 1)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals("CORRECT", statusOf(submit(f, newUser("b"), 1_000L, 2)))
+        /* This is what used to happen: the same segment goes to a judge again. */
+        val g = restart(f, restore = false)
+        val c = submit(g, newUser("c"), 1_000L, 3)
+        assertEquals("INDETERMINATE", statusOf(c))
+        assertEquals(idOf(c), g.validator.next()!!.second.id)
+        assertEquals("CORRECT", statusOf(a))
+    }
+
+    @Test
+    fun `after a restart a submission of a segment that was judged receives its verdict`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L, 1)
+        val b = submit(f, newUser("b"), 5_000L, 2)
+        val waits = submit(f, newUser("w"), 9_000L, 3)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.WRONG, "judge")
+        assertEquals(listOf("CORRECT", "WRONG", "INDETERMINATE"), listOf(a, b, waits).map { statusOf(it) })
+
+        val g = restart(f)
+        /* What waits still waits, and it is the only thing that does. */
+        assertEquals(1, g.validator.pending)
+        /* The same segments again, by other users: nobody is asked. */
+        val c = submit(g, newUser("c"), 1_000L, 4)
+        val d = submit(g, newUser("d"), 5_000L, 5)
+        assertEquals(listOf("CORRECT", "WRONG"), listOf(c, d).map { statusOf(it) })
+        assertEquals(1, g.validator.pending)
+        /* The history says that they were rated without a judge. */
+        val automatic = g.records.filter { it.type == JudgementRecordType.AUTOMATIC }.takeLast(2)
+        assertEquals(listOf(listOf(idOf(c)) to ApiVerdictStatus.CORRECT, listOf(idOf(d)) to ApiVerdictStatus.WRONG), automatic.map { it.answerSets to it.verdict })
+        /* A segment nobody has judged goes to a judge, after the one that has waited since before the restart. */
+        val e = submit(g, newUser("e"), 13_000L, 6)
+        assertEquals(idOf(waits), g.validator.next()!!.second.id)
+        assertEquals(idOf(e), g.validator.next()!!.second.id)
+        assertNull(g.validator.next())
+
+        /* The same without a history of the judgement (e.g., an evaluation from before there was one). */
+        val h = restart(g, history = null)
+        assertEquals(listOf("CORRECT", "WRONG"), listOf(submit(h, newUser("x"), 1_000L, 7), submit(h, newUser("y"), 5_000L, 8)).map { statusOf(it) })
+        assertEquals(2, h.validator.pending)
+    }
+
+    @Test
+    fun `after a restart the verdict of a judge is passed on by overlap, one that was taken over is not`() {
+        val f = createFixture(overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 2.0, 2)       /* 90 % with a: takes the verdict over */
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals(listOf("CORRECT", "CORRECT"), listOf(a, b).map { statusOf(it) })
+
+        val g = restart(f)
+        assertEquals(0, g.validator.pending)
+        /* 95 % with the judged segment: rated on arrival, as before the restart. */
+        assertEquals("CORRECT", statusOf(submit10(g, newUser("c"), 1.5, 3)))
+        /* The segment that took the verdict over has it, too: the same segment again. */
+        assertEquals("CORRECT", statusOf(submit10(g, newUser("d"), 2.0, 4)))
+        /* 80 % with the judged segment, 90 % with the one that took the verdict over: a judge decides. */
+        val e = submit10(g, newUser("e"), 3.0, 5)
+        assertEquals("INDETERMINATE", statusOf(e))
+        assertEquals(1, g.validator.pending)
+        /* The judge says it is wrong; that verdict is passed on from then on. */
+        g.validator.judge(g.validator.next()!!.first, ApiVerdictStatus.WRONG, "judge")
+        assertEquals("WRONG", statusOf(submit10(g, newUser("f"), 3.5, 6)))       /* 95 % with e; 75 % with a */
+        /* 2.5 s overlaps 95 % with e (wrong) and 85 % with a (correct): only e counts at 90 %. */
+        assertEquals("WRONG", statusOf(submit10(g, newUser("h"), 2.5, 7)))
+
+        /* Once more, with both judged segments known from the history. */
+        val h = restart(g)
+        assertEquals("CORRECT", statusOf(submit10(h, newUser("i"), 0.5, 8)))     /* 95 % with a */
+        assertEquals("WRONG", statusOf(submit10(h, newUser("j"), 3.9, 9)))       /* 91 % with e */
+        assertEquals("INDETERMINATE", statusOf(submit10(h, newUser("k"), 6.0, 10)))
+    }
+
+    @Test
+    fun `after a restart the setting of the evaluation decides which segments take a verdict over`() {
+        var overlap = 100
+        val f = createFixture(overlap = { overlap })
+        submit10(f, f.user, 1.0, 1)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        val g = restart(f)
+        /* Equal segments only. */
+        assertEquals("CORRECT", statusOf(submit10(g, newUser("b"), 1.0, 2)))
+        val c = submit10(g, newUser("c"), 1.4, 3)       /* 96 % */
+        assertEquals("INDETERMINATE", statusOf(c))
+        /* 95 %: the setting can be changed after the restart as it could before, and rates what waits. */
+        overlap = 95
+        assertEquals(1, g.validator.rateOverlapping())
+        assertEquals("CORRECT", statusOf(c))
+        assertEquals("CORRECT", statusOf(submit10(g, newUser("d"), 1.5, 4)))     /* 95 % */
+        val e = submit10(g, newUser("e"), 1.8, 5)       /* 92 % */
+        assertEquals("INDETERMINATE", statusOf(e))
+        overlap = 90
+        assertEquals(1, g.validator.rateOverlapping())
+        assertEquals("CORRECT", statusOf(e))
+    }
+
+    @Test
+    fun `without a history every segment with a verdict passes it on after a restart`() {
+        val f = createFixture(overlap = { 90 })
+        submit10(f, f.user, 1.0, 1)
+        submit10(f, newUser("b"), 2.0, 2)               /* 90 % with the first: takes the verdict over */
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        val g = restart(f, history = null)
+        /* 80 % with the judged segment, 90 % with the one that took the verdict over; which is which is not known. */
+        assertEquals("CORRECT", statusOf(submit10(g, newUser("c"), 3.0, 3)))
+        /* What has taken a verdict over since the restart does not pass it on: 70 % with the first, 80 % with the second. */
+        assertEquals("INDETERMINATE", statusOf(submit10(g, newUser("d"), 4.0, 4)))
+    }
+
+    @Test
+    fun `after a restart a submission a rule has ignored says nothing about its segment`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val first = submit(f, f.user, 1_000L, 1)
+        val second = submit(f, f.user, 5_000L, 2)       /* Ignored once the first one is correct. */
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals(listOf("CORRECT", "UNDECIDABLE"), listOf(first, second).map { statusOf(it) })
+
+        val g = restart(f)
+        assertEquals(0, g.validator.pending)
+        /* Another user submits the segment of the ignored submission: it is not undecidable, a judge decides. */
+        val other = submit(g, newUser("o"), 5_000L, 3)
+        assertEquals("INDETERMINATE", statusOf(other))
+        assertEquals(idOf(other), g.validator.next()!!.second.id)
+
+        /* Without a history it is not known whether a rule or a judge has left it undecided: a judge decides as well. */
+        val h = restart(g, history = null)
+        assertEquals(1, h.validator.pending)
+        assertEquals("INDETERMINATE", statusOf(submit(h, newUser("p"), 5_000L, 4)))
+    }
+
+    @Test
+    fun `after a restart a segment a judge has left undecided is undecided for later submissions`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        submit(f, f.user, 1_000L, 1)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.UNDECIDABLE, "judge")
+        assertEquals("UNDECIDABLE", statusOf(submit(f, newUser("b"), 1_000L, 2)))      /* Taken over, before the restart. */
+        val g = restart(f)
+        assertEquals("UNDECIDABLE", statusOf(submit(g, newUser("c"), 1_000L, 3)))
+        assertEquals(0, g.validator.pending)
+
+        /* Where no rule can have ignored a submission, the history is not needed for that. */
+        val plain = createFixture()
+        submit(plain, plain.user, 1_000L, 1)
+        plain.validator.judge(plain.validator.next()!!.first, ApiVerdictStatus.UNDECIDABLE, "judge")
+        val again = restart(plain, history = null)
+        assertEquals("UNDECIDABLE", statusOf(submit(again, newUser("d"), 1_000L, 2)))
+    }
+
+    @Test
+    fun `after a restart a changed verdict still brings back the submissions a rule has ignored because of it`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val first = submit(f, f.user, 1_000L, 1)
+        val second = submit(f, f.user, 5_000L, 2)
+        val third = submit(f, f.user, 9_000L, 3)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals(listOf("CORRECT", "UNDECIDABLE", "UNDECIDABLE"), listOf(first, second, third).map { statusOf(it) })
+
+        val g = restart(f)
+        /* An administrator finds that the first one is wrong: the two that were ignored because of it return. */
+        assertEquals(JudgementOutcome(0, 0, 2), g.validator.overrideVerdict(idOf(first), ApiVerdictStatus.WRONG, null))
+        assertEquals(listOf("WRONG", "INDETERMINATE", "INDETERMINATE"), listOf(first, second, third).map { statusOf(it) })
+        assertEquals(idOf(second), g.validator.next()!!.second.id)
+
+        /* Without a history, the validator does not know which submissions a rule has ignored: they stay as they are. */
+        val plain = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER))
+        val one = submit(plain, plain.user, 1_000L, 1)
+        val two = submit(plain, plain.user, 5_000L, 2)
+        plain.validator.judge(plain.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        val again = restart(plain, history = null)
+        assertEquals(JudgementOutcome(0, 0, 0), again.validator.overrideVerdict(idOf(one), ApiVerdictStatus.WRONG, null))
+        assertEquals(listOf("WRONG", "UNDECIDABLE"), listOf(one, two).map { statusOf(it) })
+    }
+
+    @Test
+    fun `after a restart a segment keeps the verdict of its judgement where an administrator has changed single submissions`() {
+        val f = createFixture()
+        val a = submit(f, f.user, 1_000L, 1)
+        val b = submit(f, newUser("b"), 1_000L, 2)
+        val c = submit(f, newUser("c"), 1_000L, 3)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.WRONG, "judge")
+        /* The administrator makes one of them correct; the segment stays wrong, as a later submission shows. */
+        f.validator.overrideVerdict(idOf(b), ApiVerdictStatus.CORRECT, null)
+        assertEquals(listOf("WRONG", "CORRECT", "WRONG"), listOf(a, b, c).map { statusOf(it) })
+        assertEquals("WRONG", statusOf(submit(f, newUser("d"), 1_000L, 4)))
+
+        val g = restart(f)
+        assertEquals("WRONG", statusOf(submit(g, newUser("e"), 1_000L, 5)))
+        assertEquals(listOf("WRONG", "CORRECT", "WRONG"), listOf(a, b, c).map { statusOf(it) })
+
+        /* Without a history, it is not known which verdict is the one of the segment: a judge decides, and only about the new submission. */
+        val h = restart(g, history = null)
+        val late = submit(h, newUser("x"), 1_000L, 6)
+        assertEquals("INDETERMINATE", statusOf(late))
+        h.validator.judge(h.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        assertEquals("CORRECT", statusOf(late))
+        assertEquals(listOf("WRONG", "CORRECT", "WRONG"), listOf(a, b, c).map { statusOf(it) })
+    }
+
+    @Test
+    fun `after a restart the verdict an administrator has placed for a waiting submission holds for its segment`() {
+        val f = createFixture(overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        f.validator.overrideVerdict(idOf(a), ApiVerdictStatus.CORRECT, null)
+        assertEquals("CORRECT", statusOf(a))
+        assertEquals(0, f.validator.pending)
+        val g = restart(f)
+        /* The same segment has that verdict; it is not a verdict of the judgement, so it is not passed on by overlap. */
+        assertEquals("CORRECT", statusOf(submit10(g, newUser("b"), 1.0, 2)))
+        assertEquals("INDETERMINATE", statusOf(submit10(g, newUser("c"), 1.5, 3)))
+    }
+
+    @Test
+    fun `after a restart a judge who changes a verdict that was revised before the restart is turned away, and nothing is lost`() {
+        val f = createFixture(overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 2.0, 2)
+        val next = f.validator.next()!!
+        f.validator.judge(next.first, ApiVerdictStatus.CORRECT, "judge")
+        f.validator.judge(next.first, ApiVerdictStatus.WRONG, "judge")       /* Revised: both follow. */
+        assertEquals(listOf("WRONG", "WRONG"), listOf(a, b).map { statusOf(it) })
+
+        val g = restart(f)
+        /* The revised verdict is the one that is known. */
+        assertEquals("WRONG", statusOf(submit10(g, newUser("c"), 1.0, 3)))
+        assertEquals("WRONG", statusOf(submit10(g, newUser("d"), 1.5, 4)))
+        assertEquals("WRONG", statusOf(submit10(g, newUser("e"), 2.0, 5)))
+        /* The token of the judgement is from before the restart. */
+        assertThrows(JudgementTimeoutException::class.java) { g.validator.judge(next.first, ApiVerdictStatus.CORRECT, "judge") }
+        assertEquals(listOf("WRONG", "WRONG"), listOf(a, b).map { statusOf(it) })
+    }
+
+    @Test
+    fun `after a restart what waits for a verdict receives one that is known, and the rest waits in the order of arrival`() {
+        val f = createFixture(overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 20.0, 2)
+        val c = submit10(f, newUser("c"), 40.0, 3)
+        /* Two judges: one looks at a, the other one at b; c waits. */
+        val first = f.validator.next("judge1")!!
+        val second = f.validator.next("judge2")!!
+        assertEquals(idOf(b), second.second.id)
+        f.validator.judge(first.first, ApiVerdictStatus.CORRECT, "judge1")
+        /* A segment that overlaps with a arrives and is rated; one that overlaps with b waits with it. */
+        assertEquals("CORRECT", statusOf(submit10(f, newUser("d"), 1.5, 4)))
+        val e = submit10(f, newUser("e"), 20.5, 5)
+
+        /* The server stops while judge2 still looks at b. */
+        val g = restart(f)
+        assertEquals(listOf("CORRECT", "INDETERMINATE", "INDETERMINATE", "INDETERMINATE"), listOf(a, b, c, e).map { statusOf(it) })
+        assertEquals(3, g.validator.pending)
+        /* The verdict of judge2 comes too late for the token: it belongs to the time before the restart. */
+        assertThrows(JudgementTimeoutException::class.java) { g.validator.judge(second.first, ApiVerdictStatus.WRONG, "judge2") }
+        /* They are handed out again in the order of their arrival; the one that overlaps follows its judged segment. */
+        val again = g.validator.next("judge2")!!
+        assertEquals(idOf(b), again.second.id)
+        assertEquals(JudgementOutcome(1, 0, 0), g.validator.judgeWithOutcome(again.first, ApiVerdictStatus.WRONG, "judge2"))
+        assertEquals(listOf("WRONG", "INDETERMINATE", "WRONG"), listOf(b, c, e).map { statusOf(it) })
+        assertEquals(idOf(c), g.validator.next("judge2")!!.second.id)
+        assertNull(g.validator.next("judge1"))
+    }
+
+    @Test
+    fun `after a restart a submission that waited while its verdict became known receives it when the task is loaded`() {
+        val f = createFixture(overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 1.5, 2)       /* 95 % with a */
+        /* Two judges look at the two at the same time: the verdict for a leaves b to its judge. */
+        val first = f.validator.next("judge1")!!
+        f.validator.next("judge2")!!
+        f.validator.judge(first.first, ApiVerdictStatus.CORRECT, "judge1")
+        assertEquals(listOf("CORRECT", "INDETERMINATE"), listOf(a, b).map { statusOf(it) })
+
+        /* The server is restarted before judge2 has decided: b is not with a judge anymore, and the verdict for a holds for it. */
+        val g = restart(f)
+        assertEquals("CORRECT", statusOf(b))
+        assertEquals(0, g.validator.pending)
+        assertNull(g.validator.next("judge2"))
+    }
+
+    @Test
+    fun `a verdict that is known from the task itself is not replaced by what is stored`() {
+        val f = createFixture()
+        val known = store.transactional(true) { ItemRange(f.video, 1_000L, 2_000L) }
+        val records = Collections.synchronizedList(mutableListOf<JudgementRecord>())
+        /* As the server does it: a validator with verdicts that are known from the task is created within a transaction. */
+        val validator = store.transactional(true) { BasicJudgementValidator(f.template!!, store, f.type!!, knownCorrectRanges = listOf(known), recorder = { records.add(it) }, lock = f.lock) }
+        val first = Fixture(f.task, f.team, f.user, f.video, validator, records, f.lock, f.template, f.type)
+        val a = submit(first, f.user, 1_000L, 1)
+        assertEquals("CORRECT", statusOf(a))
+        /* An administrator makes this one wrong; the segment is still known to be correct. */
+        validator.overrideVerdict(idOf(a), ApiVerdictStatus.WRONG, null)
+        val again = store.transactional(true) { BasicJudgementValidator(f.template!!, store, f.type!!, knownCorrectRanges = listOf(known), recorder = { records.add(it) }, lock = f.lock) }
+        assertEquals(0, store.transactional(true) { again.restore(f.task.answerSets.asSequence(), records.toList()) })
+        val second = Fixture(f.task, f.team, f.user, f.video, again, records, f.lock, f.template, f.type)
+        assertEquals("CORRECT", statusOf(submit(second, newUser("b"), 1_000L, 2)))
+    }
+
+    @Test
+    fun `telling a validator what was decided counts the segments and changes nothing that is stored`() {
+        val f = createFixture(overlap = { 90 })
+        val sets = listOf(submit10(f, f.user, 1.0, 1), submit10(f, newUser("b"), 2.0, 2), submit10(f, newUser("c"), 20.0, 3), submit10(f, newUser("d"), 40.0, 4))
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")     /* 1 s, and 2 s with it */
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.WRONG, "judge")       /* 20 s */
+        val before = sets.map { statusOf(it) }
+        assertEquals(listOf("CORRECT", "CORRECT", "WRONG", "INDETERMINATE"), before)
+        val recorded = f.records.size
+
+        val validator = BasicJudgementValidator(f.template!!, store, f.type!!, overlapThreshold = { 90 }, recorder = { f.records.add(it) }, lock = f.lock)
+        /* Three segments with a verdict; the one that waits is not among them. */
+        assertEquals(3, store.transactional(true) { validator.restore(f.task.answerSets.asSequence(), f.records.toList()) })
+        assertEquals(before, sets.map { statusOf(it) })
+        assertEquals(recorded, f.records.size)
+        assertEquals(0, validator.pending)
+        assertTrue(validator.overview().isEmpty())
+        /* A task without submissions, or a history without them: nothing to be known. */
+        val empty = createFixture()
+        assertEquals(0, store.transactional(true) { empty.validator.restore(empty.task.answerSets.asSequence(), f.records.toList()) })
+        assertEquals(0, store.transactional(true) { empty.validator.restore(emptySequence()) })
+    }
+
+    @Test
+    fun `the history of a task can be read back as the records it was made from`() {
+        val f = createFixture()
+        val evaluationId = "eval-${UUID.randomUUID()}"
+        val taskId = "task-${UUID.randomUUID()}"
+        val a = submit(f, f.user, 1_000L, 1)
+        val b = submit(f, newUser("b"), 1_000L, 2)
+        f.validator.judge(f.validator.next()!!.first, ApiVerdictStatus.CORRECT, "judge")
+        f.records.toList().forEach { JudgementHistory.record(evaluationId, taskId, "AVS 1", it) }
+        val read = JudgementHistory.records(evaluationId, taskId)
+        assertEquals(f.records.map { it.type }, read.map { it.type })
+        assertEquals(f.records.map { it.answerSets }, read.map { it.answerSets })
+        assertEquals(f.records.map { it.verdict }, read.map { it.verdict })
+        assertEquals(f.records.map { it.timestamp }, read.map { it.timestamp })
+        val verdict = read.single { it.type == JudgementRecordType.VERDICT }
+        assertEquals(setOf(idOf(a), idOf(b)), verdict.answerSets.toSet())
+        assertEquals(ApiVerdictStatus.CORRECT, verdict.verdict)
+        /* A validator that is told what was decided from these records knows the verdict. */
+        val g = restart(f, history = read)
+        assertEquals("CORRECT", statusOf(submit(g, newUser("c"), 1_000L, 3)))
+        assertEquals(emptyList<JudgementRecord>(), JudgementHistory.records(evaluationId, "task-${UUID.randomUUID()}"))
+        JudgementHistory.delete(evaluationId)
+    }
+
+    @Test
+    fun `a task with thousands of submissions is known again within a moment`() {
+        val f = createFixture(taskOptions = listOf(ApiTaskOption.IGNORE_ITEM_AFTER_CORRECT_PER_MEMBER), overlap = { 95 })
+        val users = (1..100).map { newUser("u$it") }
+        val correct = store.transactional(true) { DbVerdictStatus.filter { it.description eq "CORRECT" }.first() }
+        val wrong = store.transactional(true) { DbVerdictStatus.filter { it.description eq "WRONG" }.first() }
+        val undecidable = store.transactional(true) { DbVerdictStatus.filter { it.description eq "UNDECIDABLE" }.first() }
+        /* 6000 submissions of 1500 segments: for each segment, a judge has rated the first submission, two have taken the verdict over, one was ignored by a rule. */
+        val history = ArrayList<JudgementRecord>()
+        var time = 1L
+        for (block in 0 until 15) {
+            val created = store.transactional {
+                (0 until 100).map { i ->
+                    val segment = block * 100 + i
+                    (0 until 4).map { k ->
+                        val answerSet = create(f, users[(i + k) % users.size], segment * 20_000L, time++, 10_000L)
+                        answerSet.status = when {
+                            k == 3 -> undecidable
+                            segment % 2 == 0 -> correct
+                            else -> wrong
+                        }
+                        answerSet
+                    }
+                }
+            }
+            store.transactional(true) {
+                for ((i, sets) in created.withIndex()) {
+                    val verdict = if ((block * 100 + i) % 2 == 0) ApiVerdictStatus.CORRECT else ApiVerdictStatus.WRONG
+                    sets.forEach { history.add(JudgementRecord(JudgementRecordType.QUEUED, time++, listOf(it.id))) }
+                    history.add(JudgementRecord(JudgementRecordType.VERDICT, time++, listOf(sets[0].id), null, "judge", verdict))
+                    history.add(JudgementRecord(JudgementRecordType.AUTOMATIC, time++, listOf(sets[1].id, sets[2].id), null, null, verdict))
+                    history.add(JudgementRecord(JudgementRecordType.IGNORED, time++, listOf(sets[3].id), null, null, ApiVerdictStatus.UNDECIDABLE))
+                }
+            }
+        }
+        /* The history goes through its file, as it does when the server is started. */
+        val evaluationId = "eval-${UUID.randomUUID()}"
+        val taskId = "task-${UUID.randomUUID()}"
+        history.forEach { JudgementHistory.record(evaluationId, taskId, "AVS 1", it) }
+        var started = System.currentTimeMillis()
+        val read = JudgementHistory.records(evaluationId, taskId)
+        val reading = System.currentTimeMillis() - started
+        assertEquals(history.size, read.size)
+
+        val validator = BasicJudgementValidator(f.template!!, store, f.type!!, overlapThreshold = { 95 }, recorder = { f.records.add(it) }, lock = f.lock)
+        started = System.currentTimeMillis()
+        val known = store.transactional(true) { validator.restore(f.task.answerSets.asSequence(), read) }
+        val restoring = System.currentTimeMillis() - started
+        println("6000 submissions of 1500 segments: the history of ${read.size} records is read in $reading ms, the verdicts are known again in $restoring ms")
+        assertEquals(1500, known)
+        assertTrue(reading < 10_000 && restoring < 10_000, "reading $reading ms, restoring $restoring ms")
+
+        /* A submission of one of them, and one that overlaps 96 %: rated on arrival; looking for a judged segment among 1500 takes no time. */
+        val g = Fixture(f.task, f.team, f.user, f.video, validator, f.records, f.lock, f.template, f.type, { 95 })
+        started = System.currentTimeMillis()
+        assertEquals("CORRECT", statusOf(submit(g, newUser("late"), 0L, time++, 10_000L)))
+        assertEquals("WRONG", statusOf(submit(g, newUser("late"), 20_400L, time++, 10_000L)))
+        assertEquals("INDETERMINATE", statusOf(submit(g, newUser("late"), 45_000L, time++, 10_000L)))
+        val arriving = System.currentTimeMillis() - started
+        assertTrue(arriving < 5_000, "three submissions took $arriving ms")
+        assertEquals(1, validator.pending)
+        JudgementHistory.delete(evaluationId)
+    }
+
+    /* ------------------------------------------------------------------ an entry that comes back from a judge */
+
+    /** The time the judges have for their verdicts is over: what they are looking at returns to the queue with the next request. */
+    @Suppress("UNCHECKED_CAST")
+    private fun expire(validator: BasicJudgementValidator) {
+        val field = BasicJudgementValidator::class.java.getDeclaredField("timeouts").apply { isAccessible = true }
+        val timeouts = field.get(validator) as MutableList<Pair<Long, String>>
+        val due = timeouts.map { 0L to it.second }
+        timeouts.clear()
+        timeouts.addAll(due)
+    }
+
+    @Test
+    fun `a segment that comes back from a judge without a verdict takes over the one that was given in the meantime`() {
+        val f = createFixture(overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 1.5, 2)       /* 95 % with a */
+        val c = submit10(f, newUser("c"), 30.0, 3)
+        val first = f.validator.next("judge1")!!
+        val second = f.validator.next("judge2")!!       /* b is with judge2 when a is judged: it is left to that judge. */
+        assertEquals(JudgementOutcome(0, 0, 0), f.validator.judgeWithOutcome(first.first, ApiVerdictStatus.CORRECT, "judge1"))
+        assertEquals("INDETERMINATE", statusOf(b))
+
+        /* Judge2 does not decide in time: b returns to the queue. */
+        expire(f.validator)
+        assertFalse(f.validator.keepAlive(second.first, false))
+        assertEquals(2, f.validator.pending)
+        /* The next judge who asks is not shown b again: its verdict is known from a. The judge gets c. */
+        val third = f.validator.next("judge1")!!
+        assertEquals(idOf(c), third.second.id)
+        assertEquals("CORRECT", statusOf(b))
+        assertEquals(1, f.validator.pending)
+        val automatic = f.records.last { it.type == JudgementRecordType.AUTOMATIC }
+        assertEquals(listOf(idOf(b)) to ApiVerdictStatus.CORRECT, automatic.answerSets to automatic.verdict)
+        /* The late verdict of judge2 is turned away. */
+        assertThrows(JudgementTimeoutException::class.java) { f.validator.judge(second.first, ApiVerdictStatus.WRONG, "judge2") }
+        assertEquals("CORRECT", statusOf(b))
+        /* A verdict that is changed afterwards reaches it like the others that took it over. */
+        f.validator.judge(first.first, ApiVerdictStatus.WRONG, "judge1")
+        assertEquals(listOf("WRONG", "WRONG"), listOf(a, b).map { statusOf(it) })
+    }
+
+    @Test
+    fun `a segment that comes back from a judge goes to a judge again where only equal segments share a verdict`() {
+        val f = createFixture()
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 1.5, 2)
+        val first = f.validator.next("judge1")!!
+        f.validator.next("judge2")!!
+        f.validator.judge(first.first, ApiVerdictStatus.CORRECT, "judge1")
+        expire(f.validator)
+        assertEquals(idOf(b), f.validator.next("judge1")!!.second.id)
+        assertEquals(listOf("CORRECT", "INDETERMINATE"), listOf(a, b).map { statusOf(it) })
+    }
+
+    @Test
+    fun `a segment that comes back from a judge goes to a judge again where judged segments disagree about it`() {
+        val f = createFixture(overlap = { 90 })
+        val a = submit10(f, f.user, 1.0, 1)
+        val b = submit10(f, newUser("b"), 2.0, 2)       /* 90 % with a */
+        val c = submit10(f, newUser("c"), 1.5, 3)       /* 95 % with both */
+        val first = f.validator.next("judge1")!!
+        val second = f.validator.next("judge2")!!
+        val third = f.validator.next("judge3")!!
+        assertEquals(idOf(c), third.second.id)
+        f.validator.judge(first.first, ApiVerdictStatus.CORRECT, "judge1")
+        f.validator.judge(second.first, ApiVerdictStatus.WRONG, "judge2")
+        expire(f.validator)
+        /* One judged segment says correct, the other one wrong: a judge has to look at it. */
+        assertEquals(idOf(c), f.validator.next("judge1")!!.second.id)
+        assertEquals(listOf("CORRECT", "WRONG", "INDETERMINATE"), listOf(a, b, c).map { statusOf(it) })
     }
 }

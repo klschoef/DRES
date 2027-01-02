@@ -33,13 +33,13 @@
         </mat-card-header>
         <mat-card-content>
           <ng-container *ngIf="current.info.type === 'SYNCHRONOUS'">
-            <p class="judgement-overlap-label">Automatically rate submissions in queue with:</p>
+            <p class="judgement-overlap-label">Automatically rate submissions, waiting and future ones, with:</p>
             <mat-form-field class="judgement-overlap" subscriptSizing="dynamic">
               <mat-select
-                aria-label="Automatically rate submissions in queue with"
+                aria-label="Automatically rate submissions, waiting and future ones, with"
                 [value]="judgementOverlapOf(current)"
                 (selectionChange)="setJudgementOverlap($event, judgementOverlapOf(current))"
-                matTooltip="When a judge has rated a segment, submissions in the queue for the same video receive that verdict without a judge, if their segment is equal or overlaps at least this much. The overlap is the part two segments have in common, as a share of the longer one."
+                matTooltip="When a judge has rated a segment, other submissions for the same video receive that verdict without a judge, if their segment is equal or overlaps at least this much: those that wait in the queue, and those that arrive later in the task (also after a restart of the server). The overlap is the part two segments have in common, as a share of the longer one."
               >
                 <mat-option *ngFor="let option of judgementOverlapOptions" [value]="option.value">{{ option.label }}</mat-option>
               </mat-select>
