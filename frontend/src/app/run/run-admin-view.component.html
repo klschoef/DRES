@@ -84,6 +84,51 @@
                 <mat-option *ngFor="let option of loginsPerUserOptions(loginsPerUserOf(current))" [value]="option.value">{{ option.label }}</mat-option>
               </mat-select>
             </mat-form-field>
+            <!--
+              The logos of the teams: an evaluation has its own copy of the teams of its template. A logo that is added
+              to the template later reaches the evaluation with this button.
+            -->
+            <button
+              mat-stroked-button
+              class="update-logos"
+              [disabled]="updatingLogos"
+              (click)="updateLogos()"
+              matTooltipPosition="above"
+              matTooltip="Takes over the logos that are new in the evaluation template since this evaluation was created. Nothing else is changed: the teams, their names and members stay. If the teams of the template have changed, a warning says so."
+            >
+              <mat-icon>image</mat-icon> Update team logos
+            </button>
+            <div class="logo-report" *ngIf="logoReport as report" role="status" aria-live="polite">
+              <div class="logo-status" [class.logo-status-changed]="report.changed">
+                <mat-icon aria-hidden="true">{{ report.changed ? 'check_circle' : 'info' }}</mat-icon>
+                <span class="logo-status-text">{{ report.status }}</span>
+                <button mat-icon-button class="logo-dismiss" aria-label="Put this message away" matTooltip="Put this message away" (click)="dismissLogoReport()">
+                  <mat-icon>close</mat-icon>
+                </button>
+              </div>
+              <p class="logo-note" *ngFor="let note of report.notes">{{ note }}</p>
+              <div class="logo-warning" *ngIf="report.warning" role="alert">
+                <div class="logo-warning-head">
+                  <mat-icon aria-hidden="true">warning</mat-icon>
+                  <span>{{ report.warning }}</span>
+                </div>
+                <ul>
+                  <li *ngFor="let difference of report.differences">{{ difference }}</li>
+                </ul>
+                <p class="logo-advice">{{ report.advice }}</p>
+              </div>
+            </div>
+            <div class="logo-report" *ngIf="logoError as error" role="alert">
+              <div class="logo-warning">
+                <div class="logo-warning-head">
+                  <mat-icon aria-hidden="true">error</mat-icon>
+                  <span>{{ error }}</span>
+                  <button mat-icon-button class="logo-dismiss" aria-label="Put this message away" matTooltip="Put this message away" (click)="dismissLogoReport()">
+                    <mat-icon>close</mat-icon>
+                  </button>
+                </div>
+              </div>
+            </div>
           </mat-card-content>
         </mat-card>
       </ng-container>

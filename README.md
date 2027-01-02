@@ -297,13 +297,45 @@ Then, navigate to _Evaluation Template Builder_ and create a new competition. Fo
 ### Create Competition Run
 
 An evaluation template serves as the template for one or more _evaluation runs_.
-Please keep in mind, that once a _run_ was created, changes on the template are not reflected in that run.
+Please keep in mind, that once a _run_ was created, changes on the template are not reflected in that run. The one
+exception are the logos of the teams (see _Updating the logos of the teams_ below).
 
 Evaluation runs are created from the _Evaluation Template Overview_ view, where one uses the "Exit" (a running person) button to create a new one.
 
 In a non distributed setting, it might be desirable, that participants cannot view the actual run from the frontend,
 but require an external source for the query hints (e.g. a large monitor). This could be achieved by unchecking the corresponding option in the dialog.
 A run must be of either type `SYNCHRONOUS` or `ASYNCHRONOUS`. The former has task presentation and task execution syncrhonised for all participants and the latter enables task execution individually per participant.
+
+#### Updating the logos of the teams
+
+A run works with its own copy of the teams of its template, logos included. A team that hands in its logo after the
+run was created therefore has it in the template only. _Update team logos_ in the _Settings_ of the admin view of a
+(synchronous) run brings such logos to the run: it looks into the evaluation template the run was created from and
+takes over every logo that is new there or has been replaced
+(`POST /api/v2/evaluation/admin/{evaluationId}/logos`, for administrators only; the request also works for an
+asynchronous run).
+
+Afterwards the page says for which teams the logo has been updated, or that there are no new logos, and which teams
+still have none. The list of the teams next to it shows the new logos at once. The logos are not kept by browsers;
+a viewer that is open shows the new ones once its page is loaded again.
+
+Nothing but logos is changed: the teams of the run, their names, colours and members stay as they were when the run
+was created. If the teams of the template are not those of the run anymore, a **warning** lists the differences:
+
+* teams that have another name in the template. Such a team is recognised by its members (or by a name that only
+  differs in upper and lower case), provided it is clear which team it is; its logo is updated like the others, under
+  the name the team has in the run;
+* teams of the run that the template does not have anymore (their logos are not touched), and teams that only the
+  template has;
+* teams with other members in the template.
+
+For these changes to take effect, a new run has to be created from the template. A logo that has been removed from
+the template is not removed from the run.
+
+The run knows which template it was created from. A run from before this was stored finds its template by the time
+the template was created (which stays when a template is renamed) or else by its name, if that leads to exactly one
+template. If the template has been deleted, nothing is changed, and the page says so. An update that has changed
+logos is listed in the change log.
 
 ### Runnig the evaluation
 

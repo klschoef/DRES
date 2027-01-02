@@ -52,6 +52,14 @@ class DbEvaluation(entity: Entity) : PersistentEntity(entity), Evaluation {
     /** The [DbEvaluationTemplate] backing this [DbEvaluation]. */
     var template by xdLink1(DbEvaluationTemplate)
 
+    /**
+     * The ID of the evaluation template this [DbEvaluation] was created from. The [template] is a copy of it that
+     * belongs to this [DbEvaluation]; this tells where to look when something is to be taken over from the template
+     * later (the logos of the teams, see dev.dres.mgmt.TeamLogoUpdate). Not set for evaluations from before it was
+     * stored.
+     */
+    var sourceTemplateId by xdStringProp()
+
     /** Timestamp of when this [DbEvaluation] was created. */
     var created by xdRequiredLongProp()
 

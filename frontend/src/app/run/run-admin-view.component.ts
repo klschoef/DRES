@@ -23,6 +23,7 @@ export interface CombinedRun {
 }
 
 import { LOGINS_PER_USER_HINT, loginsPerUserNote, loginsPerUserOf, loginsPerUserOptions } from './logins-per-user';
+import { describeLogoUpdate, LogoUpdateReport } from './team-logo-update';
 
 @Component({
     selector: 'app-run-admin-view',
@@ -54,6 +55,18 @@ export class RunAdminViewComponent {
 
   /** The number of logins per user that has been chosen on this page; null as long as the setting of the evaluation is shown as loaded. */
   private chosenLoginsPerUser: number | null = null;
+
+  /** What the last update of the logos of the teams has come to; null before the first one and after it has been put away. */
+  logoReport: LogoUpdateReport | null = null;
+
+  /** Why the logos could not be updated; null if they could. */
+  logoError: string | null = null;
+
+  /** True while the server is asked to update the logos. */
+  updatingLogos = false;
+
+  /** Counts the updates on this page that have brought new logos: part of the addresses of the logos, so that the browser loads them anew. */
+  private logoVersion = 0;
   runOverview: Observable<RunInfoOverviewTuple>;
   viewers: Observable<ApiViewerInfo[]>;
   refreshSubject: Subject<void> = new Subject();
@@ -226,7 +239,46 @@ export class RunAdminViewComponent {
    * Generates a URL for the logo of the team.
    */
   public teamLogo(team: ApiTeam): string {
-    return this.config.resolveApiUrl(`/template/logo/${team.id}`);
+    const url = this.config.resolveApiUrl(`/template/logo/${team.id}`);
+    return this.logoVersion > 0 ? `${url}?v=${this.logoVersion}` : url;
+  }
+
+  /**
+   * Updates the logos of the teams of this evaluation from its evaluation template: a team that has handed in its
+   * logo after the evaluation was created has it in the template only. Says afterwards which teams have received
+   * another logo, and warns if the teams of the template are not those of this evaluation anymore.
+   */
+  public updateLogos() {
+    if (this.updatingLogos) {
+      return;
+    }
+    this.updatingLogos = true;
+    this.runId
+      .pipe(
+        take(1),
+        switchMap((runId) => this.runAdminService.postApiV2EvaluationAdminByEvaluationIdLogos(runId))
+      )
+      .subscribe({
+        next: (answer) => {
+          this.updatingLogos = false;
+          this.logoError = null;
+          this.logoReport = describeLogoUpdate(answer);
+          if (this.logoReport.changed) {
+            this.logoVersion++; /* The list of the teams on this page shows the new logos at once. */
+          }
+        },
+        error: (r) => {
+          this.updatingLogos = false;
+          this.logoReport = null;
+          this.logoError = r?.error?.description ?? 'The logos could not be updated: the server did not answer.';
+        },
+      });
+  }
+
+  /** Puts away what the last update of the logos has come to. */
+  public dismissLogoReport() {
+    this.logoReport = null;
+    this.logoError = null;
   }
 
   resolveTeamByName(idx: number, item: ApiTeam) {

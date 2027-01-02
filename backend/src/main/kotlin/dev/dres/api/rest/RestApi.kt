@@ -229,6 +229,7 @@ object RestApi {
             StopTaskHandler(),
             AdjustDurationHandler(),
             AdjustPropertiesHandler(),
+            UpdateTeamLogosHandler(store),
             OverrideAnswerSetVerdictHandler(store),
             ForceViewerHandler(),
             ListViewersHandler(),

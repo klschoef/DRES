@@ -101,6 +101,7 @@ class CreateEvaluationHandler(private val store: TransientEntityStore, private v
             val evaluation = DbEvaluation.new {
                 this.name = message.name
                 this.template = template.toInstance()
+                this.sourceTemplateId = template.id
                 this.type = message.type.toDb()
                 this.allowRepeatedTasks = message.properties.allowRepeatedTasks
                 this.participantCanView = message.properties.participantCanView

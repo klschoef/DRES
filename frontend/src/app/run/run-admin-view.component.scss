@@ -87,3 +87,94 @@
   width: 100%;
   margin-bottom: 0.75rem;
 }
+
+/* The button that updates the logos of the teams, and what is said afterwards. */
+.settings-card .update-logos {
+  margin-top: 1rem;
+}
+
+.logo-report {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+.logo-status,
+.logo-warning-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.logo-status > mat-icon,
+.logo-warning-head > mat-icon {
+  flex: 0 0 auto;
+}
+
+.logo-status-changed > mat-icon {
+  color: #2e7d32;
+}
+
+.logo-status-text,
+.logo-warning-head > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+/* The button that puts the message away is small and does not make the first line higher. */
+.logo-dismiss {
+  flex: 0 0 auto;
+  margin: -12px -12px -12px 0;
+}
+
+.logo-note {
+  margin: 0.35rem 0 0 2rem;
+  font-size: 0.9em;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+
+.logo-warning {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-left: 4px solid #b26a00;
+  border-radius: 4px;
+  background: rgba(255, 179, 0, 0.16);
+}
+
+.logo-warning-head {
+  font-weight: 500;
+}
+
+.logo-warning-head > mat-icon {
+  color: #b26a00;
+}
+
+.logo-warning ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+.logo-warning li {
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.logo-advice {
+  margin: 0;
+  font-size: 0.9em;
+  opacity: 0.9;
+}
+
+:host-context(.dark-theme) .logo-status-changed > mat-icon {
+  color: #81c784;
+}
+
+:host-context(.dark-theme) .logo-warning {
+  border-left-color: #ffb300;
+}
+
+:host-context(.dark-theme) .logo-warning-head > mat-icon {
+  color: #ffb300;
+}

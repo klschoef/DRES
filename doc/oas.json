@@ -2079,6 +2079,58 @@
         "security" : [ ]
       }
     },
+    "/api/v2/evaluation/admin/{evaluationId}/logos" : {
+      "post" : {
+        "tags" : [ "Evaluation Administrator" ],
+        "summary" : "Updates the logos of the teams of an evaluation from its evaluation template, and reports which teams have received another logo and how the teams of the template differ from those of the evaluation.",
+        "operationId" : "postApiV2EvaluationAdminByEvaluationIdLogos",
+        "parameters" : [ {
+          "name" : "evaluationId",
+          "in" : "path",
+          "description" : "The evaluation ID",
+          "required" : true,
+          "deprecated" : false,
+          "allowEmptyValue" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiLogoUpdate"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "Unauthorized",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "Not Found",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorStatus"
+                }
+              }
+            }
+          }
+        },
+        "deprecated" : false,
+        "security" : [ ]
+      }
+    },
     "/api/v2/evaluation/admin/{evaluationId}/map" : {
       "get" : {
         "tags" : [ "Evaluation Administrator" ],
@@ -7920,6 +7972,61 @@
         },
         "required" : [ "deleted", "blocked", "blockedCount" ]
       },
+      "ApiLogoUpdate" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "templateId" : {
+            "type" : "string"
+          },
+          "templateName" : {
+            "type" : "string"
+          },
+          "updated" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "unchanged" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "withoutLogo" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "onlyInEvaluation" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "onlyInTemplate" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "renamed" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ApiTeamRename"
+            }
+          },
+          "membersChanged" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "templateId", "templateName" ]
+      },
       "ApiMediaMapLevel" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -8212,6 +8319,19 @@
           }
         },
         "required" : [ "collection", "items" ]
+      },
+      "ApiTeamRename" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "to" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "from", "to" ]
       },
       "ApiTemporalPoint" : {
         "type" : "object",
