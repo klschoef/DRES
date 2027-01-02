@@ -1,4 +1,10 @@
-<div class="flex flex-row content-between align-start">
+<!--
+  The list keeps to the window: the heading with "Add task" stays where it is, and the tasks scroll below it, under
+  the names of their columns. The editor next to the list opens at the top of the page, so the page must not have to
+  be scrolled to the place of a task in a long list and back (see fit() of the component).
+-->
+<div class="tl-frame">
+<div class="tl-head flex flex-row content-between align-start">
   <h2>Tasks</h2>
   <div class="spacer-flex"></div>
   <mat-menu #taskMenu="matMenu">
@@ -12,6 +18,7 @@
     Add task
   </button>
 </div>
+<div #pane class="tl-scroll" cdkScrollable>
 <table #taskTable mat-table [dataSource]="tasks | async" [style.width]="'100%'" cdkDropList (cdkDropListDropped)="dropTable($event)">
   <ng-container matColumnDef="name">
     <th mat-header-cell *matHeaderCellDef>Name</th>
@@ -56,7 +63,9 @@
     </td>
   </ng-container>
 
-  <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+  <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
   <tr mat-row [class.dres-selected-row]="selection.isSelected(task)" *matRowDef="let task; columns: displayedColumns" cdkDrag>
   </tr>
 </table>
+</div>
+</div>

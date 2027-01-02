@@ -1,4 +1,4 @@
-import { Component, Input, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { AfterViewInit, Component, ElementRef, Input, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { AbstractTemplateBuilderComponent } from "../abstract-template-builder.component";
 import { TemplateBuilderService } from "../../template-builder.service";
 import {
@@ -22,6 +22,7 @@ import { MatDialog } from "@angular/material/dialog";
 import { ActivatedRoute } from "@angular/router";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import {CdkDragDrop, moveItemInArray} from '@angular/cdk/drag-drop';
+import { appended, fitTaskList, scrollToShow, TASK_LIST_TOP_PX } from "./task-list-fit";
 
 export interface TaskTemplateEditorLauncher {
   editTask(taskType: ApiTaskType, taskGroup: ApiTaskGroup, task?: ApiTaskTemplate);
@@ -33,7 +34,7 @@ export interface TaskTemplateEditorLauncher {
     styleUrls: ["./task-templates-list.component.scss"],
     standalone: false
 })
-export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent implements OnInit, OnDestroy {
+export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent implements OnInit, AfterViewInit, OnDestroy {
 
   @Input()
   editorLauncher: TaskTemplateEditorLauncher;
@@ -42,6 +43,10 @@ export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent
 
   @ViewChild("taskTable")
   taskTable: MatTable<ApiTaskTemplate>;
+
+  /** The part of the list that scrolls: the table of the tasks. */
+  @ViewChild("pane")
+  pane: ElementRef<HTMLElement>;
   tasks: Observable<ApiTaskTemplate[]>;
   displayedColumns = ["name", "comment", "group", "type", "duration", "actions"];
 
@@ -52,11 +57,26 @@ export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent
 
   private selectedTaskSub: Subscription;
 
+  /** The template and its tasks as they were when the list was last looked at: to tell when tasks have been added at the end. */
+  private lastTemplate: ApiEvaluationTemplate = null;
+  private lastTasks: ApiTaskTemplate[] = [];
+
+  /** The heights the list has been given (see fit()). */
+  private height = -1;
+  private flow = -1;
+
+  /** The pending request to fit the list to the window, if any. */
+  private frame = 0;
+  private observer: ResizeObserver = null;
+  private readonly refit = () => this.fitSoon();
+
   constructor(builder: TemplateBuilderService,
               route: ActivatedRoute,
               templateService: TemplateService,
               snackBar: MatSnackBar,
-              private dialog: MatDialog) {
+              private dialog: MatDialog,
+              private host: ElementRef<HTMLElement>,
+              private zone: NgZone) {
     super(builder,route,templateService,snackBar);
   }
 
@@ -71,8 +91,109 @@ export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent
     });
   }
 
+  ngAfterViewInit(): void {
+    /*
+     * The list reaches down to the bottom of the window. How much room that is changes with the window, with the page
+     * above the list, and when the page is scrolled. None of this needs change detection.
+     */
+    this.zone.runOutsideAngular(() => {
+      window.addEventListener('scroll', this.refit, { passive: true });
+      window.addEventListener('resize', this.refit, { passive: true });
+      if (typeof ResizeObserver !== 'undefined') {
+        /* The list itself: it is laid out when its tab is opened. The page: what is above the list can become higher or lower. */
+        this.observer = new ResizeObserver(this.refit);
+        this.observer.observe(this.host.nativeElement);
+        this.observer.observe(document.body);
+      }
+    });
+    this.fit();
+  }
+
   ngOnDestroy(): void {
     this.onDestroy();
+    this.selectedTaskSub?.unsubscribe();
+    window.removeEventListener('scroll', this.refit);
+    window.removeEventListener('resize', this.refit);
+    this.observer?.disconnect();
+    this.observer = null;
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+  }
+
+  /** Fits the list to the window before the next frame is drawn; any number of calls until then make one fit. */
+  private fitSoon() {
+    if (this.frame) {
+      return;
+    }
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.fit();
+    });
+  }
+
+  /**
+   * Gives the list the height that is left in the window below its top (see fitTaskList()). The tasks scroll within
+   * that height, so that the page does not become as long as the list.
+   */
+  private fit() {
+    const host = this.host.nativeElement;
+    if (!host.isConnected) {
+      return;
+    }
+    const box = host.getBoundingClientRect();
+    if (box.width === 0 && box.height === 0) {
+      return; /* Not on display: another tab of the builder is open. */
+    }
+    const fit = fitTaskList(window.innerHeight, box.top, window.scrollY);
+    if (fit.height !== this.height) {
+      this.height = fit.height;
+      host.style.setProperty('--tl-height', `${fit.height}px`);
+    }
+    if (fit.flow !== this.flow) {
+      this.flow = fit.flow;
+      host.style.setProperty('--tl-flow', `${fit.flow}px`);
+    }
+  }
+
+  /**
+   * Scrolls the list, if necessary, so that the row of the task at the given index is in view. Only the list is
+   * scrolled, never the page.
+   */
+  private reveal(index: number) {
+    const pane = this.pane?.nativeElement;
+    const row = pane && index >= 0 ? pane.querySelectorAll<HTMLElement>('tr.mat-mdc-row')[index] : null;
+    if (!row) {
+      return;
+    }
+    const box = pane.getBoundingClientRect();
+    const header = pane.querySelector<HTMLElement>('tr.mat-mdc-header-row')?.getBoundingClientRect().height ?? 0;
+    const place = row.getBoundingClientRect();
+    const distance = scrollToShow(box.top + header, box.top + pane.clientHeight, place.top, place.bottom);
+    if (distance !== 0) {
+      pane.scrollTop += distance;
+    }
+  }
+
+  /**
+   * After a task has been opened in the editor: the editor opens at the top of the page, next to the top of this
+   * list. If that is out of view (the page has been scrolled down in a long editor), the page is brought back to
+   * it, and the row of the task is kept in view in the list.
+   */
+  private opened(task: ApiTaskTemplate) {
+    this.zone.runOutsideAngular(() => setTimeout(() => {
+      const host = this.host.nativeElement;
+      if (!host.isConnected) {
+        return;
+      }
+      const top = host.getBoundingClientRect().top;
+      if (top < 0) {
+        window.scrollBy(0, top - TASK_LIST_TOP_PX);
+      }
+      this.fit();
+      this.reveal(this.builderService.hasTemplate() ? this.builderService.getTemplate().tasks.indexOf(task) : -1);
+    }));
   }
 
   public logTasks() {
@@ -97,11 +218,13 @@ export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent
     newTask.taskType = this.builderService.findTypeForGroup(group).name;
     this.builderService.selectTaskTemplate(newTask);
     this.selection.toggle(newTask);
+    this.opened(newTask);
   }
 
   public editTask(task: ApiTaskTemplate) {
     this.builderService.selectTaskTemplate(task);
     this.selection.toggle(task);
+    this.opened(task);
   }
 
   public copyTask(task: ApiTaskTemplate){
@@ -142,6 +265,15 @@ export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent
 
   onChange() {
     this.taskTable?.renderRows();
+    /* Tasks that have been added at the end (a new task, a copy, imported tasks) are shown: the list scrolls to the last one. */
+    const template = this.builderService.hasTemplate() ? this.builderService.getTemplate() : null;
+    const tasks = template?.tasks ?? [];
+    const added = template != null && template === this.lastTemplate && appended(this.lastTasks, tasks);
+    this.lastTemplate = template;
+    this.lastTasks = tasks.slice();
+    if (added) {
+      this.zone.runOutsideAngular(() => setTimeout(() => this.reveal(tasks.length - 1)));
+    }
   }
 
   public dropTable(event: CdkDragDrop<any, any>) {

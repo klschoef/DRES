@@ -47,6 +47,7 @@ import { MatChipsModule } from "@angular/material/chips";
 import { MatDialogModule } from "@angular/material/dialog";
 import { ColorPickerModule } from "ngx-color-picker";
 import {CdkDrag, CdkDropList} from '@angular/cdk/drag-drop';
+import {CdkScrollable} from '@angular/cdk/scrolling';
 import { MatCardModule } from "@angular/material/card";
 import { ViewersListComponent } from './viewers-list/viewers-list.component';
 import { UserListFilterPipe } from './team-builder-dialog/user-list-filter.pipe';
@@ -108,6 +109,7 @@ import { MatCheckbox } from "@angular/material/checkbox";
     ColorPickerModule,
     CdkDropList,
     CdkDrag,
+    CdkScrollable,
     MatCardModule,
     MatSortModule,
     MatCheckbox

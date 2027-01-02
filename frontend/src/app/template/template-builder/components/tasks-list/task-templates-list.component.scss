@@ -1,3 +1,43 @@
+/*
+ * The list of tasks keeps to the window and scrolls in itself, so that the page does not become as long as the list
+ * and the editor next to it, which opens at the top, stays in view.
+ *
+ * Two heights, both set by the component (see fit() there; the values here hold until it has run):
+ *
+ * --tl-height  what the list may have right now: from where it is in the window down to the bottom of the window.
+ *              It grows when the page is scrolled and the list moves up with it.
+ * --tl-flow    what the list counts for in the page: what it may have when the page is not scrolled. The part
+ *              of the list beyond that hangs over its box, so that the list never makes the page longer than it is
+ *              with the editor alone (a page that got longer as it was scrolled would never come to rest).
+ */
+:host {
+  display: block;
+  max-height: var(--tl-flow, none);
+}
+
+.tl-frame {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--tl-height, calc(100vh - 300px));
+  min-height: 0;
+}
+
+.tl-head {
+  flex: 0 0 auto;
+}
+
+.tl-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The names of the columns stay at the top of the pane; rows must not show through them. */
+.tl-scroll .mat-mdc-header-row .mat-mdc-header-cell {
+  background: var(--mat-table-background-color, var(--mat-sys-surface));
+}
+
 .mat-column-name {
   width: 15%;
 }
@@ -6,14 +46,40 @@
   width: 15%;
 }
 
+/*
+ * The three buttons of a task stay next to each other: a button that moved to a second line would make every row,
+ * and with it the list, much longer. Their column is as wide as they are, not wider: the scroll bar of the list
+ * takes a little of its width, and this gives it back, so that the other columns are as wide as without the scroll
+ * bar (and the types of the tasks need no more lines than before).
+ */
 .mat-column-actions{
-  width: 25%;
+  width: 1%;
+  white-space: nowrap;
 }
 
+td.mat-column-actions {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+/*
+ * The row under the pointer and the row of the task that is open in the editor. In a list that scrolls, the latter
+ * tells where one is; it has to be visible in the light theme as well (a white veil on white is not).
+ */
 .mat-mdc-row:hover {
+  background: rgba(0,0,0,0.06);
+}
+
+.dres-selected-row,
+.dres-selected-row:hover {
+  background: rgba(0,0,0,0.12);
+}
+
+:host-context(.dark-theme) .mat-mdc-row:hover {
   background: rgba(255,255,255,0.1);
 }
 
-.dres-selected-row {
+:host-context(.dark-theme) .dres-selected-row,
+:host-context(.dark-theme) .dres-selected-row:hover {
   background: rgba(255,255,255,0.2);
 }
