@@ -60,6 +60,9 @@ export class TaskTemplateEditorComponent  implements OnInit, OnDestroy {
   private imagePreviewMap = new Set<number>();
   private taskSub: Subscription;
 
+  /** The task the form was made for. The form stays when the editor is closed (see isFormValid()); its task tells whether it still counts. */
+  private formTask: ApiTaskTemplate = null;
+
   taskGroupOptions: ApiTaskGroup[]
 
   constructor(private builderService: TemplateBuilderService,
@@ -102,6 +105,7 @@ export class TaskTemplateEditorComponent  implements OnInit, OnDestroy {
   public init(){
     this.formBuilder = new TaskTemplateFormBuilder(this.taskGroup, this.taskType, this.collectionService, this.builderService, this.task);
     this.form = this.formBuilder.form;
+    this.formTask = this.task;
     this.form.valueChanges.subscribe(newValue => {
       this.formBuilder.storeFormData();
       this.builderService.markDirty();
@@ -114,6 +118,14 @@ export class TaskTemplateEditorComponent  implements OnInit, OnDestroy {
 
   public isFormValid(){
     if(this.builderService.hasTouchedTasks()){
+      /*
+       * The form is that of the task that was opened last, also after the editor has been closed. If that task is
+       * no longer part of the template (it has been removed, e.g., a task that was added by mistake and never
+       * filled in), its form says nothing about the template and must not keep the template from being saved.
+       */
+      if (this.formTask && !(this.builderService.hasTemplate() && this.builderService.getTemplate().tasks?.includes(this.formTask))) {
+        return true;
+      }
       return this.form ? this.form.valid : true;
     }else{
       return true;

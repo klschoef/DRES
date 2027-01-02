@@ -149,7 +149,7 @@ export class TemplateBuilderComponent extends AbstractTemplateBuilderComponent i
       this.snackBar.open(s.description, null, {duration: 5000});
       this.builderService.unmarkDirty();
       /* Keep isSaving until the saved template (with its new modification timestamp) has been reloaded; otherwise a second save would fail with 409. */
-      this.reload(() => this.isSaving = false);
+      this.reload(() => this.isSaving = false, true);
     }, (r) => {
       console.log(r)
       this.snackBar.open(`Error: ${r?.error?.description}`, null, {duration: 5000})
@@ -173,6 +173,23 @@ export class TemplateBuilderComponent extends AbstractTemplateBuilderComponent i
     delete event.returnValue;
   }
 
+  /**
+   * Finds a task again among the tasks of the template as the server has returned it after saving.
+   *
+   * @param tasks The tasks of the reloaded template.
+   * @param task The task as it was before.
+   * @param index The place the task had among the tasks before.
+   * @return The task, or null if it cannot be told which one it is.
+   */
+  static sameTask(tasks: ApiTaskTemplate[], task: ApiTaskTemplate, index: number): ApiTaskTemplate | null {
+    if (task.id) {
+      return tasks.find((t) => t.id === task.id) ?? null;
+    }
+    /* A task that was new when the template was saved has received its ID only now: it is the one at the same place, with the same name. */
+    const candidate = index >= 0 && index < tasks.length ? tasks[index] : null;
+    return candidate && candidate.name === task.name ? candidate : null;
+  }
+
   refresh() {
     if(this.builderService.checkDirty()){
       this.reload();
@@ -180,8 +197,13 @@ export class TemplateBuilderComponent extends AbstractTemplateBuilderComponent i
     }
   }
 
-  /** Reloads the template from the server (without re-registering subscriptions, which would leak). */
-  private reload(done?: () => void) {
+  /**
+   * Reloads the template from the server (without re-registering subscriptions, which would leak).
+   *
+   * @param done Called when the template has been reloaded, or could not be.
+   * @param keepEditor True after saving: the task that is open in the editor stays open.
+   */
+  private reload(done?: () => void, keepEditor = false) {
     const id = this.builderService.getTemplate()?.id;
     if (!id) {
       done?.();
@@ -189,7 +211,18 @@ export class TemplateBuilderComponent extends AbstractTemplateBuilderComponent i
     }
     this.templateService.getApiV2TemplateByTemplateId(id).subscribe({
       next: (t) => {
+        /*
+         * The tasks of the reloaded template are new objects. The editor must go on with the new object of its task:
+         * what is typed into the editor is written to the object the editor was opened with, and the old one is no
+         * longer part of the template, so that everything changed after saving would be lost with the next save,
+         * without any notice. If the task cannot be found again, the editor is closed.
+         */
+        const open = keepEditor ? this.builderService.getSelectedTaskTemplate() : null;
+        const index = open ? this.builderService.getTemplate().tasks.indexOf(open) : -1;
         this.builderService.initialise(t);
+        if (open) {
+          this.builderService.selectTaskTemplate(TemplateBuilderComponent.sameTask(t?.tasks ?? [], open, index));
+        }
         done?.();
       },
       error: (r) => {

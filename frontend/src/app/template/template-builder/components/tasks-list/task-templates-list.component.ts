@@ -84,8 +84,11 @@ export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent
     this.onInit();
     this.tasks = this.builderService.taskTemplatesAsObservable();
     this.groups = this.builderService.taskGroupsAsObservable();
+    /* The row that is marked is that of the task that is open in the editor, whoever has opened it. */
     this.selectedTaskSub = this.builderService.selectedTaskTemplateAsObservable().subscribe((t) => {
-      if (!t) {
+      if (t) {
+        this.selection.select(t);
+      } else {
         this.selection.clear();
       }
     });
@@ -217,13 +220,11 @@ export class TaskTemplatesListComponent extends AbstractTemplateBuilderComponent
     newTask.hints = [];
     newTask.taskType = this.builderService.findTypeForGroup(group).name;
     this.builderService.selectTaskTemplate(newTask);
-    this.selection.toggle(newTask);
     this.opened(newTask);
   }
 
   public editTask(task: ApiTaskTemplate) {
     this.builderService.selectTaskTemplate(task);
-    this.selection.toggle(task);
     this.opened(task);
   }
 
